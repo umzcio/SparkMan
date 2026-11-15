@@ -634,6 +634,8 @@ export interface CoolingState {
   fans: Fan[]
   policy: CoolingPolicy
   maxRpm: number
+  /** the shelf the fans cool */
+  shelf: number
 }
 
 export interface CoolingPoint {

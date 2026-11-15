@@ -16,11 +16,11 @@ function heat(node: FleetNode, curve: CoolingState['policy']['curve']): string {
 }
 
 /**
- * The top shelf with the fans standing in front of it. Fans are physical, so they keep their places;
+ * The fan shelf with the fans standing in front of it. Fans are physical, so they keep their places;
  * which fan a box follows (its zone) shows as the coloured bar above it.
  */
 export function ShelfHero({ cooling, nodes }: { cooling: CoolingState; nodes: FleetNode[] }) {
-  const shelf = nodes.filter((n) => n.rack.shelf === 1).sort((a, b) => a.rack.slot - b.rack.slot)
+  const shelf = nodes.filter((n) => n.rack.shelf === cooling.shelf).sort((a, b) => a.rack.slot - b.rack.slot)
   const color = (fanId: string) => FAN_COLORS[cooling.fans.findIndex((f) => f.id === fanId) % FAN_COLORS.length]
   return (
     <div className="overflow-hidden rounded-xl border bg-card p-3 md:p-5" data-testid="shelf-hero">

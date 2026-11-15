@@ -171,6 +171,7 @@ export class CoolingSim {
       ),
       policy: structuredClone(this.policy),
       maxRpm: FAN_MAX_RPM,
+      shelf: 1,
     }
   }
 

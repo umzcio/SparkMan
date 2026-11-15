@@ -95,7 +95,8 @@ export class FleetService {
     this.alerts.muted = (id) => this.inMaintenance(id)
     this.cooling = opts.cooling
       ? new CoolingManager({
-          fanShelf: () => this.cfg.hosts.filter((h) => h.rack.shelf === 1).sort((a, b) => a.rack.slot - b.rack.slot).map((h) => h.id),
+          shelf: this.cfg.fanShelf,
+          fanShelf: () => this.cfg.hosts.filter((h) => h.rack.shelf === this.cfg.fanShelf).sort((a, b) => a.rack.slot - b.rack.slot).map((h) => h.id),
           thermal: (id) => {
             const rt = this.nodes.get(id)
             const status = rt ? this.statusOf(rt) : 'offline'

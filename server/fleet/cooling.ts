@@ -148,7 +148,9 @@ export class SerialPicoLink implements PicoLink {
 
 /** What the cooling loop needs from the fleet. */
 export interface CoolingHost {
-  /** shelf-1 boxes in rack order */
+  /** the shelf the fans cool */
+  shelf: number
+  /** that shelf's boxes in rack order */
   fanShelf(): string[]
   /** null when the box is offline, rebooting or silent */
   thermal(nodeId: string): Thermal
@@ -311,6 +313,7 @@ export class CoolingManager {
       ),
       policy: structuredClone(this.policy),
       maxRpm: FAN_MAX_RPM,
+      shelf: this.host.shelf,
     }
   }
 

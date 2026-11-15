@@ -80,7 +80,7 @@ export interface SparkManClient {
   setFanOverride(fanId: string, duty: number | null): Promise<void>
   /** Rejects (invalid) when the merged policy fails validation. */
   setCoolingPolicy(patch: Partial<CoolingPolicy>): Promise<void>
-  /** Every fan id → its shelf-1 boxes; a box may sit in one zone only. */
+  /** Every fan id → its boxes on the fan shelf; a box may sit in one zone only. */
   setFanZones(zones: Record<string, string[]>): Promise<void>
   /** The fleet's switches (read-only): their health, every port and what is on it, and each node's own links. */
   getNetwork(): Promise<NetworkState>

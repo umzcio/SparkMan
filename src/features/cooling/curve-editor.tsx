@@ -16,7 +16,7 @@ const TEMP_TICKS = [30, 45, 60, 75, 90]
 const DUTY_TICKS = [0, 25, 50, 75, 100]
 const same = (a: CoolingPolicy, b: CoolingPolicy) => JSON.stringify(a) === JSON.stringify(b)
 
-export function CurveEditor({ policy, nodes }: { policy: CoolingPolicy; nodes: FleetNode[] }) {
+export function CurveEditor({ policy, nodes, shelf: fanShelf }: { policy: CoolingPolicy; nodes: FleetNode[]; shelf: number }) {
   const save = useSetCoolingPolicy()
   const [draft, setDraft] = useState(policy)
   const [dragging, setDragging] = useState<number | null>(null)
@@ -76,7 +76,7 @@ export function CurveEditor({ policy, nodes }: { policy: CoolingPolicy; nodes: F
 
   const path = draft.curve.map((p, i) => `${i ? 'L' : 'M'}${toPx(p, BOX).x},${toPx(p, BOX).y}`).join(' ')
   const ends = `M${BOX.pad},${toPx(draft.curve[0], BOX).y} L${toPx(draft.curve[0], BOX).x},${toPx(draft.curve[0], BOX).y} M${toPx(draft.curve.at(-1)!, BOX).x},${toPx(draft.curve.at(-1)!, BOX).y} L${BOX.w - BOX.pad},${toPx(draft.curve.at(-1)!, BOX).y}`
-  const shelf = nodes.filter((n) => n.rack.shelf === 1 && n.live)
+  const shelf = nodes.filter((n) => n.rack.shelf === fanShelf && n.live)
 
   return (
     <Card className="gap-3 py-4" data-testid="curve-editor">

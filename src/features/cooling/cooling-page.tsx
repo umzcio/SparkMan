@@ -35,11 +35,11 @@ export function CoolingPage() {
                 ))}
               </div>
               <div className="grid items-start gap-4 lg:grid-cols-[2fr_1fr]">
-                {nodes.data && <CurveEditor policy={c.policy} nodes={nodes.data} />}
+                {nodes.data && <CurveEditor policy={c.policy} nodes={nodes.data} shelf={c.shelf} />}
                 <ControllerCard controller={c.controller} now={now} onEditZones={() => setZonesOpen(true)} />
               </div>
               <CoolingHistory fans={c.fans} />
-              {nodes.data && <ZonesDialog open={zonesOpen} onOpenChange={setZonesOpen} fans={c.fans} nodes={nodes.data} />}
+              {nodes.data && <ZonesDialog open={zonesOpen} onOpenChange={setZonesOpen} fans={c.fans} nodes={nodes.data} shelf={c.shelf} />}
             </>
           )}
         </QueryState>

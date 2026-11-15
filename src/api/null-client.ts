@@ -91,6 +91,7 @@ export class NullClient implements SparkManClient {
       fans: [],
       policy: structuredClone(DEFAULT_POLICY),
       maxRpm: 0,
+      shelf: 1,
     }
   }
   async getCoolingSeries(): Promise<CoolingPoint[]> { return [] }

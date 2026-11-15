@@ -8,10 +8,10 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 const NONE = 'none'
 
-/** One row per top-shelf box; pick the fan in front of it. */
-export function ZonesDialog({ open, onOpenChange, fans, nodes }: { open: boolean; onOpenChange: (o: boolean) => void; fans: Fan[]; nodes: FleetNode[] }) {
+/** One row per fan-shelf box; pick the fan in front of it. */
+export function ZonesDialog({ open, onOpenChange, fans, nodes, shelf: fanShelf }: { open: boolean; onOpenChange: (o: boolean) => void; fans: Fan[]; nodes: FleetNode[]; shelf: number }) {
   const save = useSetFanZones()
-  const shelf = nodes.filter((n) => n.rack.shelf === 1).sort((a, b) => a.rack.slot - b.rack.slot)
+  const shelf = nodes.filter((n) => n.rack.shelf === fanShelf).sort((a, b) => a.rack.slot - b.rack.slot)
   const current = () => Object.fromEntries(shelf.map((n) => [n.id, fans.find((f) => f.nodeIds.includes(n.id))?.id ?? null]))
   const [pick, setPick] = useState<Record<string, string | null>>(current)
   // start from the live zones each time the dialog opens

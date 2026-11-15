@@ -4,6 +4,7 @@
   "leasesFile": "/etc/dnsmasq.fleet-hosts",
   "stateDir": "/var/lib/fleet/hosts",
   "toolsDir": "/opt/dgx_spark_management",
+  "fanShelf": 1,
   "nodes": [
     {
       "id": "spark-01",

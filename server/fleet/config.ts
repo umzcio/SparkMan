@@ -19,6 +19,8 @@ export interface FleetFileConfig {
   toolsDir?: string
   /** ConnectX-7 groups (pairs, rings), head node first: a model served by the head spans the group */
   groups?: { id: string; nodeIds: string[] }[]
+  /** the shelf the front fans cool (default 1, the top shelf) */
+  fanShelf?: number
   /** update rings default to ring1 */
   nodes: { id: string; rack: RackPosition; model?: NodeModel; ip?: string; ring?: UpdateRing }[]
   /** switches the network page reads (read-only): the fleet LAN switch, the ConnectX-7 fabric switch */
@@ -45,6 +47,7 @@ export interface FleetConfigResolved {
   toolsDir: string
   hosts: FleetHost[]
   switches: SwitchConfig[]
+  fanShelf: number
 }
 
 export const DEFAULT_CONFIG_PATH = '/etc/sparkman/fleet.json'
@@ -113,5 +116,5 @@ export function loadFleetConfig(file = process.env.SPARKMAN_FLEET_CONFIG ?? DEFA
     }
     return s
   })
-  return { groups: (cfg.groups ?? []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1), sshUser: cfg.sshUser, sshKeyPath: cfg.sshKeyPath, toolsDir: cfg.toolsDir ?? '/opt/dgx_spark_management', hosts, switches }
+  return { groups: (cfg.groups ?? []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1), sshUser: cfg.sshUser, sshKeyPath: cfg.sshKeyPath, toolsDir: cfg.toolsDir ?? '/opt/dgx_spark_management', hosts, switches, fanShelf: Number.isInteger(cfg.fanShelf) ? cfg.fanShelf! : 1 }
 }
