@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { NodeModel, RackPosition, UpdateRing } from '../../src/api/types.ts'
+import { DEFAULT_JOBS_DIR } from './jobs.ts'
 import type { SwitchConfig } from './switches.ts'
 
 /**
@@ -25,6 +26,8 @@ export interface FleetFileConfig {
   nodes: { id: string; rack: RackPosition; model?: NodeModel; ip?: string; ring?: UpdateRing }[]
   /** switches the network page reads (read-only): the fleet LAN switch, the ConnectX-7 fabric switch */
   switches?: SwitchConfig[]
+  /** background jobs started with `pnpm job run` (the Jobs page); default /var/lib/sparkman/jobs */
+  jobsDir?: string
 }
 
 export interface FleetHost {
@@ -48,6 +51,8 @@ export interface FleetConfigResolved {
   hosts: FleetHost[]
   switches: SwitchConfig[]
   fanShelf: number
+  /** where `pnpm job run` records jobs (see resolveJobsDir) */
+  jobsDir?: string
 }
 
 export const DEFAULT_CONFIG_PATH = '/etc/sparkman/fleet.json'
@@ -81,6 +86,17 @@ function readJson(file: string): Record<string, unknown> | null {
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/**
+ * The jobs directory, read the same way by the server and by `pnpm job` (which runs from a plain shell without
+ * the service's environment file, so this deliberately doesn't follow SPARKMAN_FLEET_DB_DIR): `jobsDir` in the
+ * site config, else SPARKMAN_JOBS_DIR, else /var/lib/sparkman/jobs.
+ */
+export function resolveJobsDir(file = process.env.SPARKMAN_FLEET_CONFIG ?? DEFAULT_CONFIG_PATH, env: NodeJS.ProcessEnv = process.env): string {
+  const fromFile = existsSync(file) ? readJson(file)?.jobsDir : undefined
+  if (typeof fromFile === 'string' && fromFile.trim()) return fromFile
+  return env.SPARKMAN_JOBS_DIR || DEFAULT_JOBS_DIR
+}
 
 export function loadFleetConfig(file = process.env.SPARKMAN_FLEET_CONFIG ?? DEFAULT_CONFIG_PATH): FleetConfigResolved | null {
   if (!existsSync(file)) return null
@@ -116,5 +132,5 @@ export function loadFleetConfig(file = process.env.SPARKMAN_FLEET_CONFIG ?? DEFA
     }
     return s
   })
-  return { groups: (cfg.groups ?? []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1), sshUser: cfg.sshUser, sshKeyPath: cfg.sshKeyPath, toolsDir: cfg.toolsDir ?? '/opt/dgx_spark_management', hosts, switches, fanShelf: Number.isInteger(cfg.fanShelf) ? cfg.fanShelf! : 1 }
+  return { groups: (cfg.groups ?? []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1), sshUser: cfg.sshUser, sshKeyPath: cfg.sshKeyPath, toolsDir: cfg.toolsDir ?? '/opt/dgx_spark_management', hosts, switches, fanShelf: Number.isInteger(cfg.fanShelf) ? cfg.fanShelf! : 1, jobsDir: resolveJobsDir(file) }
 }

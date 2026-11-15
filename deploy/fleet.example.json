@@ -5,6 +5,7 @@
   "stateDir": "/var/lib/fleet/hosts",
   "toolsDir": "/opt/dgx_spark_management",
   "fanShelf": 1,
+  "jobsDir": "/var/lib/sparkman/jobs",
   "nodes": [
     {
       "id": "spark-01",

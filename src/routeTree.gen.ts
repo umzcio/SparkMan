@@ -17,6 +17,7 @@ import { Route as CodexRouteImport } from './routes/codex'
 import { Route as CoolingRouteImport } from './routes/cooling'
 import { Route as DeploymentsRouteImport } from './routes/deployments'
 import { Route as GatewayRouteImport } from './routes/gateway'
+import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as KeysRouteImport } from './routes/keys'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as NetworkRouteImport } from './routes/network'
@@ -64,6 +65,11 @@ const DeploymentsRoute = DeploymentsRouteImport.update({
 const GatewayRoute = GatewayRouteImport.update({
   id: '/gateway',
   path: '/gateway',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JobsRoute = JobsRouteImport.update({
+  id: '/jobs',
+  path: '/jobs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KeysRoute = KeysRouteImport.update({
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/cooling': typeof CoolingRoute
   '/deployments': typeof DeploymentsRoute
   '/gateway': typeof GatewayRoute
+  '/jobs': typeof JobsRoute
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
@@ -134,6 +141,7 @@ export interface FileRoutesByTo {
   '/cooling': typeof CoolingRoute
   '/deployments': typeof DeploymentsRoute
   '/gateway': typeof GatewayRoute
+  '/jobs': typeof JobsRoute
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
@@ -153,6 +161,7 @@ export interface FileRoutesById {
   '/cooling': typeof CoolingRoute
   '/deployments': typeof DeploymentsRoute
   '/gateway': typeof GatewayRoute
+  '/jobs': typeof JobsRoute
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
@@ -173,6 +182,7 @@ export interface FileRouteTypes {
     | '/cooling'
     | '/deployments'
     | '/gateway'
+    | '/jobs'
     | '/keys'
     | '/logs'
     | '/network'
@@ -191,6 +201,7 @@ export interface FileRouteTypes {
     | '/cooling'
     | '/deployments'
     | '/gateway'
+    | '/jobs'
     | '/keys'
     | '/logs'
     | '/network'
@@ -209,6 +220,7 @@ export interface FileRouteTypes {
     | '/cooling'
     | '/deployments'
     | '/gateway'
+    | '/jobs'
     | '/keys'
     | '/logs'
     | '/network'
@@ -228,6 +240,7 @@ export interface RootRouteChildren {
   CoolingRoute: typeof CoolingRoute
   DeploymentsRoute: typeof DeploymentsRoute
   GatewayRoute: typeof GatewayRoute
+  JobsRoute: typeof JobsRoute
   KeysRoute: typeof KeysRoute
   LogsRoute: typeof LogsRoute
   NetworkRoute: typeof NetworkRoute
@@ -294,6 +307,13 @@ declare module '@tanstack/react-router' {
       path: '/gateway'
       fullPath: '/gateway'
       preLoaderRoute: typeof GatewayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jobs': {
+      id: '/jobs'
+      path: '/jobs'
+      fullPath: '/jobs'
+      preLoaderRoute: typeof JobsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/keys': {
@@ -364,6 +384,7 @@ const rootRouteChildren: RootRouteChildren = {
   CoolingRoute: CoolingRoute,
   DeploymentsRoute: DeploymentsRoute,
   GatewayRoute: GatewayRoute,
+  JobsRoute: JobsRoute,
   KeysRoute: KeysRoute,
   LogsRoute: LogsRoute,
   NetworkRoute: NetworkRoute,

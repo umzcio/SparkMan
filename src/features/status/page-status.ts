@@ -1,4 +1,4 @@
-import { useBenchRuns, useCooling, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useUsage } from '@/api/hooks'
+import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useUsage } from '@/api/hooks'
 import type { StatusItem } from '@/components/status-line'
 import { BENCH_KIND_LABEL } from '@/lib/bench'
 import { reasonText } from '@/lib/cooling'
@@ -79,6 +79,20 @@ export function useBenchmarksStatus(): StatusItem[] | null {
   return [
     running.length ? { text: `${plural(running.length, 'bench', 'benches')} running`, tone: 'info' } : { text: 'Nothing running', tone: 'muted' },
     last ? { text: `Last: ${BENCH_KIND_LABEL[last.kind]} on ${where(last)} ${formatRelative(last.finishedAt ?? last.startedAt, now)}` } : { text: 'No runs yet' },
+  ]
+}
+
+export function useJobsStatus(): StatusItem[] | null {
+  const jobs = useJobs()
+  const now = Date.now()
+  if (!jobs.data) return null
+  const running = jobs.data.filter((j) => j.state === 'running').length
+  const failed = jobs.data.filter((j) => (j.state === 'failed' || j.state === 'lost') && now - (j.endedAt ?? j.startedAt) < DAY).length
+  const last = jobs.data.find((j) => j.state !== 'running')
+  return [
+    running ? { text: `${plural(running, 'job')} running`, tone: 'info' } : { text: 'Nothing running', tone: 'muted' },
+    ...(failed ? [{ text: `${failed} failed or lost today`, tone: 'error' as const }] : []),
+    last ? { text: `Last finished: ${last.name} ${formatRelative(last.endedAt ?? last.startedAt, now)}` } : { text: 'No jobs yet' },
   ]
 }
 

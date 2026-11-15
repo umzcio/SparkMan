@@ -2,6 +2,9 @@
 
 - **Installing or serving a model**: follow `docs/playbooks/model-install.md` step by step, with its checks.
 - **Testing or benchmarking a model** (only with the operator's go): `docs/playbooks/model-eval.md`.
+- **Long jobs** (engine builds, bench runs, quality suites, anything over a few minutes): start them on the SparkMan
+  host with `pnpm -s job run --name "<what>" -- <command>` (e.g. `-- ssh <node> '<cmd>'`) so the operator can watch
+  them live on the Jobs page; `pnpm -s job list` / `pnpm -s job tail <id>` to check on them.
 - **This site's specifics** (hosts, models library, node groups, fabric addresses, recipe folders, where credentials
   live, hardware quirks): `/etc/sparkman/site-notes.md` on the SparkMan host. Read it first. It is deliberately not
   in this repository; never copy hostnames, addresses or personal details into the repo.

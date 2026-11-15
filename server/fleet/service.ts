@@ -9,6 +9,7 @@ import type { FleetDb } from './db.ts'
 import { LogCollector, type LogStore } from './logs.ts'
 import { AlertEngine, type NodeState } from './alerts.ts'
 import { UpdateManager } from './updates.ts'
+import { JobStore } from './jobs.ts'
 import { CoolingManager } from './cooling.ts'
 import { NetworkManager } from './network.ts'
 import { DeploymentManager } from './deployments.ts'
@@ -187,6 +188,7 @@ export class FleetService {
           ...(te ? { toolEval: (t: ResolvedTarget, suite: 'quick' | 'full', runId: string, signal: AbortSignal, onProgress: Parameters<typeof runToolEval>[5]) => runToolEval(te, t, suite, runId, signal, onProgress) } : {}),
         }, db, this.now)
       : null
+    this.jobs = cfg.jobsDir ? new JobStore(cfg.jobsDir) : null
     for (const host of cfg.hosts) {
       this.nodes.set(host.id, {
         host, facts: null, prev: null, last: null, point: null, lastSeen: 0, child: null, retryMs: 2000, restartTimer: null,
@@ -202,6 +204,8 @@ export class FleetService {
   readonly network: NetworkManager | null
   readonly deployments: DeploymentManager | null
   readonly benches: BenchManager | null
+  /** jobs started on this host with `pnpm job run` (read-only here) */
+  readonly jobs: JobStore | null
   private logCollector: LogCollector | null = null
   private archiveTimer: NodeJS.Timeout | null = null
   private archiving = false
@@ -592,7 +596,7 @@ export class FleetService {
 
   /** Areas this backend serves (the UI turns their pages live). */
   liveAreas(): string[] {
-    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...this.extraAreas]
+    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.jobs ? ['jobs'] : []), ...this.extraAreas]
   }
 
   /** areas added by the other backends as they attach (alerts, updates, gateway, …) */

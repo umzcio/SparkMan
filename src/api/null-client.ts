@@ -2,7 +2,7 @@ import { DEFAULT_POLICY } from '@/lib/cooling'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
   ActivityEvent, AlertRule, ApiKey, BenchRun, CatalogModel, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, FleetNode, FleetSummary,
-  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
+  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
 } from './types'
 
@@ -99,6 +99,9 @@ export class NullClient implements SparkManClient {
   setCoolingPolicy(): Promise<void> { return notConnected('Cooling') }
   setFanZones(): Promise<void> { return notConnected('Cooling') }
   async getNetwork(): Promise<NetworkState> { return { switches: [], nodes: [] } }
+  async listJobs(): Promise<Job[]> { return [] }
+  async getJob(): Promise<JobDetail | null> { return null }
+  streamJob(): () => void { return () => {} }
   subscribe(listener: (e: ClientEvent) => void): () => void {
     const t = setInterval(() => listener({ type: 'tick', now: Date.now() }), 2000)
     return () => clearInterval(t)

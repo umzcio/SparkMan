@@ -1,7 +1,7 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
   ActivityEvent, AlertRule, ApiKey, BenchRun, BenchRunFilter, CatalogModel, StartBenchInput, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
-  GpuProcess, Incident, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
+  GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, NetworkState,
 } from './types'
 import type { FleetArea } from '@/lib/data-source'
@@ -28,6 +28,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   listBenchRuns: 'benchmarks', getBenchRun: 'benchmarks', startBench: 'benchmarks', cancelBench: 'benchmarks', deleteBenchRun: 'benchmarks',
   getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling',
   getNetwork: 'network',
+  listJobs: 'jobs', getJob: 'jobs', streamJob: 'jobs',
   // the simulator's failure switches never exist on a real fleet
   getFailures: null, setFailures: null,
   subscribe: null,
@@ -323,6 +324,64 @@ export class LiveClient implements SparkManClient {
 
   async deleteBenchRun(id: string): Promise<void> {
     await call('POST', `/api/fleet/benchmarks/${enc(id)}/delete`)
+  }
+
+  // ---------- jobs ----------
+
+  listJobs(): Promise<Job[]> {
+    return call('GET', '/api/fleet/jobs')
+  }
+
+  async getJob(id: string, tailBytes?: number): Promise<JobDetail | null> {
+    try {
+      return await call<JobDetail>('GET', `/api/fleet/jobs/${enc(id)}${tailBytes ? `?tail=${Math.round(tailBytes)}` : ''}`)
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 404) return null
+      throw e
+    }
+  }
+
+  streamJob(id: string, from: number, handlers: JobStreamHandlers): () => void {
+    let source: EventSource | null = null
+    let retry: ReturnType<typeof setTimeout> | null = null
+    let closed = false
+    let offset = from
+    const stop = () => {
+      closed = true
+      if (retry) clearTimeout(retry)
+      source?.close()
+    }
+    const open = () => {
+      source = new EventSource(`/api/fleet/jobs/${enc(id)}/stream?from=${offset}`, { withCredentials: true })
+      source.addEventListener('output', (m) => {
+        try {
+          const chunk = JSON.parse((m as MessageEvent<string>).data) as { data: string; offset: number }
+          offset = chunk.offset
+          handlers.onOutput(chunk.data, chunk.offset)
+        } catch {
+          // ignore malformed frames
+        }
+      })
+      const onRecord = (final: boolean) => (m: Event) => {
+        try {
+          handlers.onState(JSON.parse((m as MessageEvent<string>).data) as Job)
+        } catch {
+          // ignore malformed frames
+        }
+        // the server closes the stream after the final record; don't reconnect
+        if (final) stop()
+      }
+      source.addEventListener('state', onRecord(false))
+      source.addEventListener('end', onRecord(true))
+      source.onerror = () => {
+        source?.close()
+        if (closed) return
+        handlers.onDisconnect?.()
+        retry = setTimeout(open, 2000)
+      }
+    }
+    open()
+    return stop
   }
 
   /** Ticks and change notifications from the host. */

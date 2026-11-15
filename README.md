@@ -43,7 +43,7 @@
 | **Network** | The fleet's switches, read-only: the 10G LAN switch over SNMPv3 and the QSFP fabric switch over RouterOS REST, each drawn from photos of its front panel with every port's live state, and its health, firmware and console cable. Hover a port for its peer, speed, MTU, traffic, errors, drops, pause frames, FEC and module; click it to open the node on the other end. Ports are matched to nodes by the switch's MAC table (LLDP as a fallback), and each node lists its own links and where they land. Alerts when a switch stops answering or a node's port runs below speed. |
 | **AI Gateway** | One OpenAI- and Anthropic-compatible endpoint routed by model name, deployments (vLLM, Ollama, NIM, SGLang; single-node and ConnectX-7 groups), launchers that run your own start/stop scripts for any engine or multi-node ring, usage by model and key with the prompt-cache hit rate (prefill vs cached vs generated), API keys, and connect snippets for Claude Code, Codex and Kimi. |
 | **Benchmarks** | Decode, prefill, quality (GSM8K, MMLU, …) and tool-calling benches after [sparkDash](https://github.com/MiaAI-Lab/sparkDash). Benches a node, a tensor-parallel group through its head, or every copy of a model through the gateway with a per-copy breakdown. Quality runs compare with a McNemar test. |
-| **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules and incidents with timelines. |
+| **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules and incidents with timelines; **Jobs**, a live terminal view of long commands started on the host (engine builds, bench runs, quality suites) with their history. |
 | **Maintain** | DGX OS, apt and firmware updates rolled out ring by ring with approval; settings. |
 | **Claude & Codex** | Claude Code (Agent SDK) and OpenAI Codex (`codex app-server`) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, rewind and fork. |
 
@@ -210,6 +210,25 @@ sudo tailscale serve --bg --set-path /v1 http://127.0.0.1:4200/v1     # the gate
   agents, without the separate gateway service; settings in `~/.config/sparkman`).
 - **Fans:** wiring, the serial protocol and the bridge are in [the cooling spec](docs/superpowers/specs/2026-10-09-sparkman-cooling-design.md#6-phase-2-the-sparkman-host--built-2026-11-03).
 
+### Jobs
+
+Long commands started on the SparkMan host go through `pnpm job run`, so the **Jobs** page can show them live:
+
+```bash
+pnpm -s job run --name "decode bench 4x" -- bash bench.sh --nodes 4    # or: -- ssh <node> '<command>'
+pnpm -s job list                                                       # every job, newest first
+pnpm -s job tail <id>                                                  # the end of its output, then follow it
+```
+
+`job run` runs the command without a shell (stdin closed), appends its stdout and stderr to the job's
+`output.log` and mirrors them to the terminal (so it can sit in a tmux window), passes Ctrl-C / SIGTERM / SIGHUP
+on to the command, and exits with its exit code. The page lists jobs as running, done, failed or **lost** (the
+record says running but the `job run` process is gone) and streams the selected one's output like a terminal:
+colours stripped, `\r` progress lines overwritten in place, following the end until you scroll up. Each job is
+`<jobsDir>/<id>/job.json` plus `output.log`; nothing is deleted automatically. `jobsDir` in the site config sets the
+folder (default `/var/lib/sparkman/jobs`, or `SPARKMAN_JOBS_DIR` when the site config doesn't set it). The CLI
+reads the same site config as the server, so both agree without the service's environment.
+
 ### Installing models
 
 `docs/playbooks/model-install.md` is the step-by-step for putting a model on the fleet (library download, copy,
@@ -260,6 +279,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_FLEET_CONFIG` | `/etc/sparkman/fleet.json` | Site config; without it the console uses the simulator |
 | `SPARKMAN_FLEET` | (on) | `0` ignores the site config |
 | `SPARKMAN_FLEET_DB_DIR` | `~/.sparkman` | Fleet, logs and gateway SQLite files |
+| `SPARKMAN_JOBS_DIR` | `/var/lib/sparkman/jobs` | Jobs folder when the site config has no `jobsDir` (server and `pnpm job` alike) |
 | `SPARKMAN_USERS_FILE` | `/etc/sparkman/users.json` | Console accounts; sign-in is on when it exists |
 | `SPARKMAN_AUTH` | (on) | `0` turns sign-in off |
 | `SPARKMAN_LOGS` | (on) | `0` turns log collection off |

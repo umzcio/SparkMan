@@ -5,6 +5,7 @@ import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
 import { CoolingError, type CoolingManager } from './cooling.ts'
+import { isJobId, TAIL_BYTES } from './jobs.ts'
 
 /** :id of the matched route (always present on the routes below). */
 const nid = (c: Context) => c.req.param('id') ?? ''
@@ -262,6 +263,30 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       asConflict(() => b.delete(nid(c)))
       return { ok: true }
     }))
+  }
+  if (fleet.jobs) {
+    const jobs = fleet.jobs
+    const badId = (c: Context) => (isJobId(nid(c)) ? null : c.json({ error: 'Not a job id' }, 400))
+    app.get(`${base}/jobs`, wrap(() => jobs.list()))
+    app.get(`${base}/jobs/:id`, wrap((c) => {
+      const tail = Number(c.req.query('tail') ?? TAIL_BYTES)
+      return badId(c) ?? jobs.detail(nid(c), Number.isFinite(tail) ? tail : TAIL_BYTES) ?? c.json({ error: 'Job not found' }, 404)
+    }))
+    // appended output as SSE: `state` (the record, on connect), `output` ({ data, offset }), `ping` while nothing
+    // happens, and `end` (the final record) once the job has ended and all its output is sent; then it closes
+    app.get(`${base}/jobs/:id/stream`, (c) => {
+      const bad = badId(c)
+      if (bad) return bad
+      const id = nid(c)
+      if (!jobs.get(id)) return c.json({ error: 'Job not found' }, 404)
+      const from = Number(c.req.query('from') ?? 0)
+      return streamSSE(c, async (stream) => {
+        for await (const e of jobs.follow(id, Number.isFinite(from) ? from : 0, { aborted: () => stream.aborted, heartbeatMs: HEARTBEAT_MS })) {
+          if (e.type === 'ping') await stream.writeSSE({ event: 'ping', data: '' })
+          else await stream.writeSSE({ event: e.type, data: JSON.stringify(e.type === 'output' ? { data: e.data, offset: e.offset } : e.job) })
+        }
+      })
+    })
   }
   app.get(`${base}/activity`, wrap((c) => fleet.listActivity(Math.min(Math.max(Number(c.req.query('limit') ?? 50) || 50, 1), 500))))
 

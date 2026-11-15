@@ -1,12 +1,14 @@
 import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
-import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
+import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
 import { FLEET_CONFIG, MODEL_CATALOG, NODE_SPECS } from './fixtures'
+import { MockJobs } from './jobs'
 import { mockNetwork } from './network'
 import { SimError, type Simulator } from './simulator'
 
 export class MockClient implements SparkManClient {
   private sim: Simulator
   private latencyMs: number
+  private jobs = new MockJobs()
 
   constructor(sim: Simulator, opts: { latencyMs?: number } = {}) {
     this.sim = sim
@@ -80,5 +82,8 @@ export class MockClient implements SparkManClient {
   setCoolingPolicy(patch: Partial<CoolingPolicy>) { return this.run(() => this.sim.setCoolingPolicy(patch)) }
   setFanZones(zones: Record<string, string[]>) { return this.run(() => this.sim.setFanZones(zones)) }
   getNetwork() { return this.run(() => mockNetwork(this.sim.getNodes(), Date.now())) }
+  listJobs() { return this.run(() => this.jobs.list()) }
+  getJob(id: string, tailBytes?: number) { return this.run(() => this.jobs.detail(id, tailBytes)) }
+  streamJob(id: string, from: number, handlers: JobStreamHandlers) { return this.jobs.stream(id, from, handlers) }
   subscribe(listener: (e: ClientEvent) => void) { return this.sim.subscribe(listener) }
 }

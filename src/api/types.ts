@@ -748,3 +748,49 @@ export interface NetworkState {
   switches: NetworkSwitch[]
   nodes: NodeNetwork[]
 }
+
+// ---------- jobs ----------
+// Long commands started on the SparkMan host with `pnpm job run` (engine builds, bench runs, quality suites),
+// recorded under the jobs directory so the Jobs page can list them and stream their output.
+
+/** `lost`: the record says running but the process that would finish it is gone (killed, host rebooted) */
+export type JobState = 'running' | 'done' | 'failed' | 'lost'
+
+export interface Job {
+  id: string
+  name: string
+  /** argv as given to `pnpm job run`, run without a shell */
+  command: string[]
+  cwd?: string
+  /** the command's process */
+  pid: number
+  /** the `pnpm job run` process that records the output and the exit; when it is gone the job is lost */
+  runnerPid?: number
+  startedAt: number
+  endedAt?: number
+  state: JobState
+  exitCode?: number
+  /** the signal that ended the command, when one did */
+  signal?: string
+  /** size of output.log in bytes */
+  outputBytes: number
+}
+
+export interface JobDetail {
+  job: Job
+  /** the end of the output (all of it when it is short) */
+  output: string
+  /** byte offset in output.log where `output` starts (0: nothing before it) */
+  start: number
+  /** byte offset where `output` ends: stream from here */
+  offset: number
+}
+
+export interface JobStreamHandlers {
+  /** output appended to the log; `offset` is the byte offset where it ends */
+  onOutput: (data: string, offset: number) => void
+  /** the job's record: on every connect, and once more after its last output when it has ended (then the stream stops) */
+  onState: (job: Job) => void
+  /** the connection dropped; the client reconnects by itself from the last offset */
+  onDisconnect?: () => void
+}

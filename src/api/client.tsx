@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
   AlertRule, ApiKey, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FailureInjection, FleetNode, FleetSummary,
-  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
+  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
 
@@ -84,6 +84,15 @@ export interface SparkManClient {
   setFanZones(zones: Record<string, string[]>): Promise<void>
   /** The fleet's switches (read-only): their health, every port and what is on it, and each node's own links. */
   getNetwork(): Promise<NetworkState>
+  /** Background jobs started on the host with `pnpm job run`, newest first. */
+  listJobs(): Promise<Job[]>
+  /** A job and the last `tailBytes` (default 64 KB, at most 2 MB) of its output; null when there is no such job. */
+  getJob(id: string, tailBytes?: number): Promise<JobDetail | null>
+  /**
+   * Follow a job's output from byte `from` (JobDetail.offset). Reconnects by itself after a drop, from the last
+   * offset; stops after the job has ended. Returns a function that stops it.
+   */
+  streamJob(id: string, from: number, handlers: JobStreamHandlers): () => void
   /** Live event stream (ticks + change notifications). Returns an unsubscribe function. */
   subscribe(listener: (e: ClientEvent) => void): () => void
 }

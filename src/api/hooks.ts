@@ -37,6 +37,7 @@ export const qk = {
   cooling: ['cooling'] as const,
   coolingSeries: (range: TimeRange) => ['cooling', 'series', range] as const,
   network: ['network'] as const,
+  jobs: ['jobs'] as const,
 }
 
 const TOPIC_KEYS: Record<Topic, readonly (readonly unknown[])[]> = {
@@ -210,6 +211,12 @@ export function useBenchRun(id: string | null) {
     enabled: id !== null,
     refetchInterval: (q) => (q.state.data?.status === 'running' ? BENCH_POLL_MS : false),
   })
+}
+
+/** Jobs started with `pnpm job run`: polled, since nothing on the server announces a new one. */
+export function useJobs() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.jobs, queryFn: () => c.listJobs(), refetchInterval: 3000, placeholderData: keepPreviousData })
 }
 
 // ---------- mutations ----------

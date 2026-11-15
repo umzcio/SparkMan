@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 
 /** Fleet data areas that move from the simulator to the real backend one at a time (phase 2). */
-export type FleetArea = 'nodes' | 'deployments' | 'gateway' | 'usage' | 'keys' | 'logs' | 'alerts' | 'updates' | 'benchmarks' | 'cooling' | 'network'
+export type FleetArea = 'nodes' | 'deployments' | 'gateway' | 'usage' | 'keys' | 'logs' | 'alerts' | 'updates' | 'benchmarks' | 'cooling' | 'network' | 'jobs'
 
-export const FLEET_AREAS: FleetArea[] = ['nodes', 'deployments', 'gateway', 'usage', 'keys', 'logs', 'alerts', 'updates', 'benchmarks', 'cooling', 'network']
+export const FLEET_AREAS: FleetArea[] = ['nodes', 'deployments', 'gateway', 'usage', 'keys', 'logs', 'alerts', 'updates', 'benchmarks', 'cooling', 'network', 'jobs']
 
 /** Where fleet data comes from: the in-browser simulator, the real backend, or (during phase 2) both. */
 export type FleetDataSource = 'simulated' | 'live' | 'mixed'
