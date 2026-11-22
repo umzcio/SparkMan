@@ -35,16 +35,19 @@ export interface QualityCategoryInfo {
   maxTokens: number
 }
 
-/** Item counts follow sparkDash's quality suite. */
+/** Item counts and budgets follow sparkDash's quality suite v2. */
 export const QUALITY_CATEGORIES: QualityCategoryInfo[] = [
-  { id: 'qa', label: 'QA', items: 150, defaultOn: true, thinking: false, maxTokens: 64 },
-  { id: 'reasoning', label: 'Reasoning', items: 40, defaultOn: true, thinking: true, maxTokens: 8192 },
-  { id: 'arithmetic', label: 'Arithmetic chain', items: 40, defaultOn: true, thinking: true, maxTokens: 12288 },
-  { id: 'state', label: 'State tracking', items: 40, defaultOn: true, thinking: true, maxTokens: 12288 },
-  { id: 'gsm8k', label: 'GSM8K', items: 200, defaultOn: true, thinking: true, maxTokens: 8192 },
-  { id: 'mmlu', label: 'MMLU', items: 285, defaultOn: true, thinking: false, maxTokens: 512 },
+  { id: 'qa', label: 'QA', items: 150, defaultOn: true, thinking: false, maxTokens: 256 },
+  { id: 'reasoning', label: 'Reasoning', items: 200, defaultOn: true, thinking: true, maxTokens: 8192 },
+  { id: 'arithmetic', label: 'Arithmetic chain', items: 200, defaultOn: true, thinking: true, maxTokens: 12288 },
+  { id: 'state', label: 'State tracking', items: 200, defaultOn: true, thinking: true, maxTokens: 12288 },
+  { id: 'gsm8k', label: 'GSM8K (Platinum)', items: 188, defaultOn: true, thinking: true, maxTokens: 8192 },
+  { id: 'mmlu-pro', label: 'MMLU-Pro', items: 300, defaultOn: true, thinking: true, maxTokens: 6144 },
+  { id: 'math500', label: 'MATH-500', items: 500, defaultOn: false, thinking: true, maxTokens: 8192 },
+  { id: 'mmlu', label: 'MMLU', items: 285, defaultOn: false, thinking: false, maxTokens: 1024 },
   { id: 'instruction', label: 'Instruction following', items: 40, defaultOn: false, thinking: false, maxTokens: 1024 },
   { id: 'long-recall', label: 'Long-context recall', items: 2, defaultOn: false, thinking: false, maxTokens: 512 },
+  { id: 'tokenizer', label: 'Tokenizer', items: 44, defaultOn: false, thinking: false, maxTokens: 256 },
 ]
 
 export const QUALITY_LABEL = Object.fromEntries(QUALITY_CATEGORIES.map((c) => [c.id, c.label])) as Record<QualityCategory, string>

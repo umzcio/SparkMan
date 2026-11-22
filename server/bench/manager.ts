@@ -6,7 +6,7 @@ import type {
 import type { FleetDb } from '../fleet/db.ts'
 import { median, streamChat, thinkingFlags, type BenchTarget, type StreamResult } from './client.ts'
 import {
-  REQUEST_SEED, buildLongPrompt, generateSuite, longSizesForContext, scoreItem, type SuiteCategory, type SuiteItem,
+  REQUEST_SEED, SUITE_VERSION, buildLongPrompt, generateSuite, longSizesForContext, scoreItem, type SuiteCategory, type SuiteItem,
 } from './vendor/sparkdash/qualitySuite.js'
 
 /** Where a bench sends its requests and what it records about the copy under test. */
@@ -39,7 +39,7 @@ const PROMPTS: Record<DecodePromptType, string> = {
 
 /** UI quality categories → sparkDash suite categories. */
 const SUITE_CATEGORY: Record<QualityCategory, SuiteCategory> = {
-  qa: 'qa', reasoning: 'reason', arithmetic: 'arith', state: 'track', gsm8k: 'gsm8k', mmlu: 'mmlu', instruction: 'follow', 'long-recall': 'long',
+  qa: 'qa', reasoning: 'reason', arithmetic: 'arith', state: 'track', gsm8k: 'gsm8k', 'mmlu-pro': 'mmlupro', math500: 'math500', mmlu: 'mmlu', instruction: 'follow', 'long-recall': 'long', tokenizer: 'tokenizer',
 }
 const FILLER = 'the of and to in is you that it he was for on are as with his they at be this have from or one had by word but not what all were we when your can said there use an each which she do how their if will up other about out many then them these so some her would make like him into time'.split(' ')
 
@@ -218,11 +218,13 @@ export class BenchManager {
     const results = (): QualityCategoryResult[] =>
       cats.flatMap((c) => {
         const s = byCat.get(c)!
-        // a request error says nothing about the model: it is neither a pass nor in the denominator (as in sparkDash)
+        // unscored (as in sparkDash): a request error says nothing about the model, a disputed reference can't grade it, and a
+        // reply cut off at max_tokens before it committed to an answer is a budget outcome. None is a pass or in the denominator;
+        // the count is reported beside the percentage so it can't hide a model that times out or runs out of tokens
         const scored = s.scored.filter(Boolean).length
         if (!scored) return []
         const correct = s.passed.filter((p, i) => p && s.scored[i]).length
-        return [{ category: c, items: s.items.length, correct, percent: Math.round((correct / scored) * 1000) / 10, meanCompletionTokens: Math.round(s.tokens / scored), hitMaxTokens: s.hitMax, passed: [...s.passed] }]
+        return [{ category: c, items: s.items.length, correct, percent: Math.round((correct / scored) * 1000) / 10, meanCompletionTokens: Math.round(s.tokens / scored), hitMaxTokens: s.hitMax, unscored: s.items.length - scored, passed: [...s.passed] }]
       })
     for (const c of cats) {
       const s = byCat.get(c)!
@@ -233,8 +235,9 @@ export class BenchManager {
           const item = s.items[idx]
           const prompt = item.category === 'long' ? buildLongPrompt(item) : (item.prompt ?? '')
           const r = await streamChat(t, { messages: [{ role: 'user', content: prompt }], max_tokens: item.maxTokens, temperature: 0, top_p: 1, seed: REQUEST_SEED, ...thinkingFlags(item.thinking) }, signal, this.now)
-          s.scored[idx] = r.ok
-          s.passed[idx] = r.ok && scoreItem(item, r.text).ok
+          const pass = r.ok && !item.disputed && scoreItem(item, r.text).ok
+          s.scored[idx] = r.ok && !item.disputed && (pass || r.finishReason !== 'length')
+          s.passed[idx] = pass
           if (!r.ok) {
             s.errors++
             lastError = r.error ?? 'request failed'
@@ -249,7 +252,7 @@ export class BenchManager {
       if (signal.aborted) return
       if (s.errors === s.items.length) throw new Error(`Every ${c} request failed: ${lastError}`)
       const cr = results()
-      this.update(id, { result: { kind: 'quality', categories: cr, overall: cr.length ? Math.round((cr.reduce((a, x) => a + x.percent, 0) / cr.length) * 10) / 10 : null }, progress: doneCount / total })
+      this.update(id, { result: { kind: 'quality', categories: cr, overall: cr.length ? Math.round((cr.reduce((a, x) => a + x.percent, 0) / cr.length) * 10) / 10 : null, suiteVersion: SUITE_VERSION }, progress: doneCount / total })
     }
   }
 

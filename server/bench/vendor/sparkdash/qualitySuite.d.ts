@@ -1,5 +1,5 @@
 /** Types for the parts of sparkDash's quality suite SparkMan uses (the module itself is vendored JS). */
-export type SuiteCategory = 'qa' | 'reason' | 'arith' | 'track' | 'gsm8k' | 'mmlu' | 'follow' | 'long'
+export type SuiteCategory = 'qa' | 'reason' | 'arith' | 'track' | 'gsm8k' | 'mmlupro' | 'math500' | 'mmlu' | 'follow' | 'long' | 'tokenizer'
 
 export interface SuiteItem {
   id: string
@@ -7,6 +7,8 @@ export interface SuiteItem {
   prompt?: string
   maxTokens: number
   thinking: boolean
+  /** set on items whose reference answer is in doubt; they are shown but never scored */
+  disputed?: string
 }
 
 export const SUITE_VERSION: number

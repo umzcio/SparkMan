@@ -440,7 +440,7 @@ export type BenchKind = 'decode' | 'prefill' | 'quality' | 'tool-eval'
 export type BenchScope = 'replica' | 'gateway'
 export type BenchStatus = 'running' | 'completed' | 'cancelled' | 'failed'
 export type DecodePromptType = 'structured' | 'prose' | 'code' | 'json'
-export type QualityCategory = 'qa' | 'reasoning' | 'arithmetic' | 'state' | 'gsm8k' | 'mmlu' | 'instruction' | 'long-recall'
+export type QualityCategory = 'qa' | 'reasoning' | 'arithmetic' | 'state' | 'gsm8k' | 'mmlu-pro' | 'math500' | 'mmlu' | 'instruction' | 'long-recall' | 'tokenizer'
 /** tool-eval-bench scenario categories A–O */
 export type ToolEvalCategory = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M' | 'N' | 'O'
 export type ScenarioStatus = 'pass' | 'partial' | 'fail'
@@ -509,6 +509,8 @@ export interface QualityCategoryResult {
   meanCompletionTokens: number
   /** replies cut off at max_tokens */
   hitMaxTokens: number
+  /** items left out of `percent` and its denominator: request errors, disputed references, replies cut off before they committed to an answer (suite v2 runs) */
+  unscored?: number
   /** per-item outcome; index i is the stable item id `${category}-${i}`, so runs pair item by item */
   passed: boolean[]
 }
@@ -548,6 +550,8 @@ export interface QualityBenchResult {
   categories: QualityCategoryResult[]
   /** mean of category percentages, null until the first category finishes */
   overall: number | null
+  /** the quality suite that generated the items; runs of different versions do not pair item by item (absent = 1) */
+  suiteVersion?: number
 }
 
 export interface ToolEvalBenchResult {

@@ -55,7 +55,7 @@ const PROMPT: Record<DecodePromptType, { tokens: number; speed: number }> = {
   json: { tokens: 200, speed: 1.02 },
 }
 const QUALITY_OFFSET: Record<QualityCategory, number> = {
-  qa: 0.08, reasoning: -0.06, arithmetic: -0.14, state: -0.1, gsm8k: 0.04, mmlu: -0.05, instruction: -0.08, 'long-recall': -0.12,
+  qa: 0.08, reasoning: -0.06, arithmetic: -0.14, state: -0.1, gsm8k: 0.04, 'mmlu-pro': -0.12, math500: -0.16, mmlu: -0.05, instruction: -0.08, 'long-recall': -0.12, tokenizer: -0.2,
 }
 const TOOL_OFFSET: Record<ToolEvalCategory, number> = {
   A: 0.1, B: 0.04, C: -0.06, D: -0.04, E: -0.08, F: 0.02, G: -0.03, H: 0.03, I: -0.05, J: 0, K: 0.02, L: -0.1, M: -0.14, N: -0.02, O: 0.05,
