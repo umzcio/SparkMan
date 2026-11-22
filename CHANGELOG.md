@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to SparkMan are listed here, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, a minor version (0.x.0) may change behaviour or stored data;
+anything that does says so under **Changed**.
+
+Every change that a user or operator can see gets a line under **Unreleased** in the same commit that makes it. At
+release, **Unreleased** becomes the new version heading with its date, `version` in `package.json` is bumped to
+match, and the commit is tagged `v<version>`.
+
+## [Unreleased]
+
+### Changed
+- **Quality bench runs on suite v2** (sparkDash v2.91.0, scoring v4). Item selection is seeded differently, so synthetic
+  items are new and v2 runs do not pair item by item with v1 runs; v1 runs stay viewable. The reasoning, arithmetic and
+  state-tracking categories grow from 40 to 200 items each, QA answers get a 256-token budget, and GSM8K uses the
+  Platinum labels (188 items).
+- MMLU is no longer on by default (saturated); MMLU-Pro replaces it in the default set.
+
+### Added
+- Quality categories **MMLU-Pro** (300), **MATH-500** (500, off by default) and **Tokenizer** (44, off by default).
+- Each quality category reports how many items were **unscored**: request errors, disputed references, and replies cut
+  off at `max_tokens` before they committed to an answer. These are left out of the percentage, so the count is shown
+  beside it. Each quality run records the suite version it used.
+
+## [0.1.0] - 2026-11-14
+
+The first versioned release: the console as it stands after its first week.
+
+### Added
+- **Overview, Nodes, Cooling, Network:** the rack drawn from photos, per-node telemetry every 2 s, the Pico-driven fan
+  controller with a configurable shelf (`fanShelf`), and both switches read-only (SNMPv3 and RouterOS REST).
+- **AI Gateway** (`sparkman-gateway`): one OpenAI- and Anthropic-compatible endpoint routed by model name, keys,
+  per-request usage, and traffic that skips the gateway counted from each engine's `/metrics`.
+- **Deployments and launchers** for vLLM, SGLang, Ollama, NIM and TensorFold, single-node and ConnectX-7 groups.
+- **Benchmarks:** decode, prefill, quality (sparkDash's suite, vendored) and tool-eval, with a McNemar comparison.
+- **Logs and alerts:** a log explorer across journald, the gateway, the engines and the kernel; alert rules and
+  incidents with timelines; `pnpm logs:rebuild` to repair archived days from the source.
+- **Updates:** DGX OS, apt and firmware rollouts ring by ring, as a dry run unless `SPARKMAN_ROLLOUT_APPLY=1`.
+- **Jobs:** a live view of long commands started with `pnpm job run`, with history.
+- **Claude and Codex** running on the SparkMan host.
+- Console accounts with 30-day sessions, and a model-install and a model-evaluation playbook in `docs/playbooks`.
+- Licensed under Apache-2.0.
+
+### Fixed
+- The log archive no longer loses most of each archived day.
+- Quality runs with long-context recall no longer fail at once.
+- Cooling no-data handling, the RouterOS certificate pin, parse crashes, session handling and drain (an audit pass).

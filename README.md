@@ -300,6 +300,10 @@ Benchmark methodology after [sparkDash](https://github.com/MiaAI-Lab/sparkDash) 
 
 Design notes: [`docs/superpowers/specs`](docs/superpowers/specs).
 
+## Changelog
+
+Versions and what changed in each are in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 [Apache License 2.0](LICENSE). The vendored sparkDash suite in `server/bench/vendor/sparkdash` keeps its own Apache-2.0 license.

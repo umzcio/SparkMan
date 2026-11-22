@@ -11,5 +11,6 @@
 - **Ground rules**: ask before installing system packages, using sudo beyond a playbook's prerequisites, rebooting,
   or stopping a model or container you didn't start. Never delete model weights or other data. Don't run test suites
   or benchmarks unless asked; type-checking and building are fine. Never print secrets.
+- **Versions and the changelog**: every change an operator can see gets a line under `Unreleased` in `CHANGELOG.md`, in the same commit as the change. A release moves those lines under a new version heading and date, bumps `version` in `package.json` to match, and is tagged `v<version>`. No hostnames, addresses or personal details in the changelog either.
 - **SparkMan itself**: `pnpm -s typecheck` and `pnpm -s build` after a change; restart the `sparkman` service only —
   `sparkman-gateway` carries clients' in-flight requests.
