@@ -11,6 +11,8 @@ match, and the commit is tagged `v<version>`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### Changed
 - **Quality bench runs on suite v2** (sparkDash v2.91.0, scoring v4). Item selection is seeded differently, so synthetic
   items are new and v2 runs do not pair item by item with v1 runs; v1 runs stay viewable. The reasoning, arithmetic and
