@@ -64,6 +64,15 @@ export interface UpdateHost {
 }
 
 const CHECK_EVERY_MS = 6 * 3_600_000
+
+/** What a node with updates pending moves to: firmware alone (a BIOS, an EC) isn't "packages". */
+export function pendingTarget(aptPending: string[], firmwarePending: unknown[], current: string): string {
+  const fw = firmwarePending.length
+  if (aptPending.length && fw) return 'latest packages + firmware'
+  if (aptPending.length) return 'latest packages'
+  if (fw) return `${fw} firmware update${fw === 1 ? '' : 's'}`
+  return current
+}
 /** a launcher's stop script gets 15 min; a model gets an hour to answer again (as when started by hand) */
 const MODEL_STOP_MS = 20 * 60_000
 const MODEL_START_MS = 60 * 60_000
@@ -131,7 +140,7 @@ export class UpdateManager {
     return this.host.nodes().map((n) => {
       const s = this.status(n.id)
       const base = { nodeId: n.id, model: n.model, ring: n.ring, currentOs: `DGX OS ${n.dgxOs}` }
-      if (s) return { ...s, ...base, targetOs: s.aptPending.length || s.firmwarePending.length ? 'latest packages' : base.currentOs }
+      if (s) return { ...s, ...base, targetOs: pendingTarget(s.aptPending, s.firmwarePending, base.currentOs) }
       return {
         ...base, targetOs: base.currentOs, aptPending: [], firmwarePending: [], rebootRequired: false, lastChecked: 0,
         envelope: { tool: 'spark_updatectl.py', ts: '', host: n.id, status: 'warn', rc: -1, duration_ms: 0, summary: { mode: 'check' }, warnings: ['Not checked yet'], artifacts: [] },
@@ -159,7 +168,7 @@ export class UpdateManager {
       const pr = (st.out?.data as { pending_reboot?: { pending?: boolean } } | undefined)?.pending_reboot
       const status: NodeUpdateStatus = {
         nodeId: id, model: node.model, ring: node.ring, currentOs: `DGX OS ${os}`,
-        targetOs: aptPending.length || firmwarePending.length ? 'latest packages' : `DGX OS ${os}`,
+        targetOs: pendingTarget(aptPending, firmwarePending, `DGX OS ${os}`),
         aptPending, firmwarePending, rebootRequired: pr?.pending === true, lastChecked: this.now(),
         envelope: toEnvelope('spark_updatectl.py', id, chk.out, chk.rc, chk.ms, {
           mode: 'check', pending_packages: aptPending.length, firmware_updates: firmwarePending.length, reboot_required: pr?.pending === true,

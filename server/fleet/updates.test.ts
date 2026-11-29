@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { NodeModel, UpdateRing } from '../../src/api/types.ts'
 import { FleetDb } from './db.ts'
-import { parseAptPending, parseFwupdUpdates, UpdateManager, type UpdateHost } from './updates.ts'
+import { parseAptPending, parseFwupdUpdates, pendingTarget, UpdateManager, type UpdateHost } from './updates.ts'
 
 describe('parsing', () => {
   it('reads apt installs and held-back packages', () => {
@@ -16,6 +16,14 @@ describe('parsing', () => {
     expect(parseAptPending(apt)).toEqual([
       'linux-image-nvidia (held back)', 'linux-headers-nvidia (held back)', 'dgx-dashboard 0.23.3 → 0.29.2-2', 'python3-pip 24.0 → 24.0+esm3',
     ])
+  })
+  it('names what a node moves to: packages, firmware, both, or where it already is', () => {
+    const fw = [{ component: 'UEFI', current: '1.0', available: '1.2' }]
+    expect(pendingTarget(['foo 1 → 2'], [], 'DGX OS 7.6.0')).toBe('latest packages')
+    expect(pendingTarget([], [...fw, ...fw, ...fw], 'DGX OS 7.6.0')).toBe('3 firmware updates')
+    expect(pendingTarget([], fw, 'DGX OS 7.6.0')).toBe('1 firmware update')
+    expect(pendingTarget(['foo 1 → 2'], fw, 'DGX OS 7.6.0')).toBe('latest packages + firmware')
+    expect(pendingTarget([], [], 'DGX OS 7.6.0')).toBe('DGX OS 7.6.0')
   })
   it('reads fwupd devices with a newer release', () => {
     expect(parseFwupdUpdates('{"Devices":[{"Name":"UEFI","Version":"1.0","Releases":[{"Version":"1.2"}]},{"Name":"TPM","Version":"7"}]}')).toEqual([

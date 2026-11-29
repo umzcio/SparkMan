@@ -11,6 +11,11 @@ match, and the commit is tagged `v<version>`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Updates: a node with only firmware pending (a BIOS, an embedded controller) reads `→ 3 firmware updates`, not
+  `→ latest packages`; with both pending it reads `→ latest packages + firmware`.
+
 ## [0.2.0] - 2026-11-29
 
 ### Changed
