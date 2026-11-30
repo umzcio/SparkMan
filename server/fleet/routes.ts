@@ -201,6 +201,11 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     }))
     app.delete(`${base}/launchers/:id`, wrap(async (c) => { await conflict(() => deps.launchers.remove(nid(c))); return { ok: true } }))
     app.post(`${base}/launchers/:id/start`, wrap((c) => conflict(() => deps.startLauncher(nid(c)))))
+    app.post(`${base}/launchers/:id/archive`, wrap(async (c) => {
+      const b = (await c.req.json().catch(() => ({}))) as { archived?: unknown }
+      if (typeof b.archived !== 'boolean') return c.json({ error: 'archived must be true or false' }, 400)
+      return conflict(() => deps.launchers.archive(nid(c), b.archived as boolean))
+    }))
     app.post(`${base}/launchers/:id/stop`, wrap(async (c) => { await conflict(() => deps.stopDeployment(nid(c))); return { ok: true } }))
     app.get(`${base}/launchers/:id/log`, wrap(async (c) => ({ text: await conflict(() => deps.launchers.log(nid(c))) })))
     app.get(`${base}/gateway/info`, wrap((c): GatewayInfo => {

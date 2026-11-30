@@ -18,7 +18,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   rebootNode: 'nodes', setNodeDrained: 'nodes', setNodeMaintenance: 'nodes', runDiagnostics: 'nodes', collectBundle: 'nodes', getFleetSummary: 'nodes', getFleetConfig: 'nodes',
   listActivity: 'nodes',
   listDeployments: 'deployments', listCatalog: 'deployments', createDeployment: 'deployments', stopDeployment: 'deployments',
-  listLaunchers: 'deployments', createLauncher: 'deployments', updateLauncher: 'deployments', deleteLauncher: 'deployments', startLauncher: 'deployments', getLauncherLog: 'deployments',
+  listLaunchers: 'deployments', createLauncher: 'deployments', updateLauncher: 'deployments', deleteLauncher: 'deployments', startLauncher: 'deployments', archiveLauncher: 'deployments', getLauncherLog: 'deployments',
   getGatewayInfo: 'gateway', getGatewaySeries: 'gateway', listRoutes: 'gateway',
   getUsage: 'usage',
   listKeys: 'keys', createKey: 'keys', revokeKey: 'keys',
@@ -264,6 +264,10 @@ export class LiveClient implements SparkManClient {
 
   startLauncher(id: string): Promise<Launcher> {
     return call('POST', `/api/fleet/launchers/${enc(id)}/start`)
+  }
+
+  archiveLauncher(id: string, archived: boolean): Promise<Launcher> {
+    return call('POST', `/api/fleet/launchers/${enc(id)}/archive`, { archived })
   }
 
   async getLauncherLog(id: string): Promise<string> {

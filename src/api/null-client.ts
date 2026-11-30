@@ -46,6 +46,7 @@ export class NullClient implements SparkManClient {
   updateLauncher(): Promise<Launcher> { return notConnected('Deployments') }
   deleteLauncher(): Promise<void> { return notConnected('Deployments') }
   startLauncher(): Promise<Launcher> { return notConnected('Deployments') }
+  archiveLauncher(): Promise<Launcher> { return notConnected('Deployments') }
   getLauncherLog(): Promise<string> { return notConnected('Deployments') }
   async getGatewayInfo(): Promise<GatewayInfo> { return { baseUrl: '', defaultModel: '', models: [] } }
   async getGatewaySeries(range: TimeRange): Promise<GatewayPoint[]> {

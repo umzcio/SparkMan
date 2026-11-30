@@ -248,6 +248,7 @@ export const useStopDeployment = () => useAction((c, id: string) => c.stopDeploy
 export const useSaveLauncher = () =>
   useAction((c, v: { id: string | null; input: LauncherInput }) => (v.id ? c.updateLauncher(v.id, v.input) : c.createLauncher(v.input)), (l, v) => (v.id ? `${l.name} saved` : `${l.name} added`))
 export const useDeleteLauncher = () => useAction((c, id: string) => c.deleteLauncher(id), () => 'Launcher removed')
+export const useArchiveLauncher = () => useAction((c, v: { id: string; archived: boolean }) => c.archiveLauncher(v.id, v.archived), (l) => `${l.archived ? 'Archived' : 'Unarchived'} ${l.name}`)
 export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id), (l) => `Starting ${l.name}`)
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')
 export const useCreateKey = () => useAction((c, v: { name: string; rateLimitRpm: number }) => c.createKey(v))

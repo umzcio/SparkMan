@@ -38,6 +38,7 @@ export interface SparkManClient {
   updateLauncher(id: string, input: LauncherInput): Promise<Launcher>
   deleteLauncher(id: string): Promise<void>
   startLauncher(id: string): Promise<Launcher>
+  archiveLauncher(id: string, archived: boolean): Promise<Launcher>
   /** the last few hundred lines the scripts printed on the head */
   getLauncherLog(id: string): Promise<string>
   getGatewayInfo(): Promise<GatewayInfo>

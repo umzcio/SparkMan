@@ -386,7 +386,7 @@ export class Simulator {
 
   createLauncher(input: Partial<LauncherInput>): Launcher {
     const v = this.launcherInput(input, null)
-    const l: Launcher = { ...v, id: `ln-${++this.counter}`, state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0 }
+    const l: Launcher = { ...v, id: `ln-${++this.counter}`, state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0, lastStartedAt: null, archived: false }
     this.launchers.push(l)
     this.log('deploy', `Added launcher ${l.name} (${l.nodeIds.join(' + ')})`, l.nodeIds[0])
     this.changed('deployments')
@@ -428,8 +428,17 @@ export class Simulator {
       id: l.id, model: 'gpt-oss-20b', engine: 'TensorFold', replicas: [{ id: `${l.id}-r0`, nodeIds: [...l.nodeIds] }], memoryGBPerNode: 60,
       trafficWeight: 0.3, peakTokensPerSec: 700, peakRps: 1, createdAgoMs: 0, status: 'pending', statusSince: now, createdAt: now, launcherId: l.id, label: l.name,
     })
+    this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, lastStartedAt: now } : x))
     this.log('deploy', `Starting ${l.name} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
     this.changed('deployments', 'nodes')
+    return this.getLaunchers().find((x) => x.id === id)!
+  }
+
+  archiveLauncher(id: string, archived: boolean): Launcher {
+    const l = this.requireLauncher(id, archived ? 'archiving' : null)
+    this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, archived } : x))
+    this.log('deploy', `${archived ? 'Archived' : 'Unarchived'} launcher ${l.name}`, l.nodeIds[0])
+    this.changed('deployments')
     return this.getLaunchers().find((x) => x.id === id)!
   }
 

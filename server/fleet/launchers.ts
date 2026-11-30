@@ -26,6 +26,9 @@ interface Stored extends LauncherInput {
   contextLength: number
   /** consecutive probes a serving model didn't answer */
   misses: number
+  /** undefined on launchers saved before these existed */
+  lastStartedAt?: number | null
+  archived?: boolean
 }
 
 /** a start script that exits 0 (containers detached) gets this long to answer on its port */
@@ -104,6 +107,18 @@ export class LauncherManager {
     this.now = opts.now ?? Date.now
     this.fetch = opts.fetch ?? fetch
     db.db.exec('CREATE TABLE IF NOT EXISTS launchers (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
+    this.backfillLastStarted()
+  }
+
+  /** Launchers from before lastStartedAt get it from the activity feed's "Starting <name> on …" lines, once. */
+  private backfillLastStarted(): void {
+    const q = this.db.db.prepare("SELECT max(ts) AS ts FROM activity WHERE kind = 'deploy' AND text LIKE ? ESCAPE '\\'")
+    for (const l of this.all()) {
+      if (l.lastStartedAt !== undefined) continue
+      const like = `Starting ${l.name.replace(/[\\%_]/g, (c) => `\\${c}`)} on %`
+      const row = q.get(like) as { ts: number | null } | undefined
+      this.save({ ...l, lastStartedAt: row?.ts ?? null })
+    }
   }
 
   private all(): Stored[] {
@@ -128,7 +143,8 @@ export class LauncherManager {
   }
 
   list(): Launcher[] {
-    return this.all().map(({ misses: _m, ...l }) => l)
+    // launchers saved before capabilities (or these fields) existed have none stored
+    return this.all().map(({ misses: _m, ...l }) => ({ ...l, caps: l.caps ?? [], lastStartedAt: l.lastStartedAt ?? null, archived: l.archived === true }))
   }
 
   /** launchers holding their nodes: everything but idle */
@@ -146,7 +162,7 @@ export class LauncherManager {
   create(input: Partial<LauncherInput>): Launcher {
     const v = validateLauncher(input, this.known)
     if (this.all().some((l) => l.name === v.name)) throw new Error(`A launcher named ${v.name} exists`)
-    const l: Stored = { ...v, id: `ln-${this.now().toString(36)}-${randomBytes(3).toString('hex')}`, state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0, misses: 0 }
+    const l: Stored = { ...v, id: `ln-${this.now().toString(36)}-${randomBytes(3).toString('hex')}`, state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0, misses: 0, lastStartedAt: null, archived: false }
     this.save(l)
     this.host.activity(`Added launcher ${l.name} (${l.nodeIds.join(' + ')})`, l.nodeIds[0])
     this.host.changed('deployments')
@@ -162,6 +178,15 @@ export class LauncherManager {
     if (running && LOCKED.some((k) => JSON.stringify(v[k]) !== JSON.stringify(cur[k]))) throw new Error(`Stop ${cur.name} before changing its nodes, folder, scripts, port or root setting`)
     this.save({ ...cur, ...v })
     this.host.changed('deployments')
+    return this.list().find((x) => x.id === id)!
+  }
+
+  /** Move it into (or out of) the Archived section. Only idle or failed launchers are archived. */
+  archive(id: string, archived: boolean): Launcher {
+    const l = this.get(id)
+    if (archived && l.state !== 'idle' && l.state !== 'failed') throw new Error(`Stop ${l.name} before archiving it`)
+    this.set(id, { archived })
+    this.host.activity(`${archived ? 'Archived' : 'Unarchived'} launcher ${l.name}`, l.nodeIds[0])
     return this.list().find((x) => x.id === id)!
   }
 
@@ -212,7 +237,7 @@ echo started`
       this.busy.delete(id)
     }
     this.host.activity(`Starting ${l.name} on ${l.nodeIds.join(' + ')}`, head)
-    this.set(id, { state: 'starting', detail: null, startedAt: this.now(), models: [], misses: 0 })
+    this.set(id, { state: 'starting', detail: null, startedAt: this.now(), lastStartedAt: this.now(), models: [], misses: 0 })
     this.host.changed('nodes')
     return this.list().find((x) => x.id === id)!
   }

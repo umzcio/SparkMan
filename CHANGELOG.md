@@ -11,7 +11,16 @@ match, and the commit is tagged `v<version>`.
 
 ## [Unreleased]
 
+### Added
+
+- Deployments → Launchers: a search box (name, notes, folder, node), state and node filters, sortable Launcher,
+  Nodes, State and Last started columns (newest first by default), and Archive / Unarchive in each launcher's menu.
+  Archived launchers collapse into an Archived section below the table and can still be started. Last started is
+  filled in from the activity log for launchers that existed before it.
+
 ### Fixed
+
+- Launchers saved before capabilities existed listed without them, which broke their Edit form.
 
 - Updates: a node with only firmware pending (a BIOS, an embedded controller) reads `→ 3 firmware updates`, not
   `→ latest packages`; with both pending it reads `→ latest packages + firmware`.

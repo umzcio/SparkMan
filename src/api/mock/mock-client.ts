@@ -49,6 +49,7 @@ export class MockClient implements SparkManClient {
   updateLauncher(id: string, input: LauncherInput) { return this.run(() => this.sim.updateLauncher(id, input)) }
   deleteLauncher(id: string) { return this.run(() => this.sim.deleteLauncher(id)) }
   startLauncher(id: string) { return this.run(() => this.sim.startLauncher(id)) }
+  archiveLauncher(id: string, archived: boolean) { return this.run(() => this.sim.archiveLauncher(id, archived)) }
   getLauncherLog(id: string) { return this.run(() => this.sim.launcherLog(id)) }
   getGatewayInfo() { return this.run(() => this.sim.getGatewayInfo()) }
   getGatewaySeries(range: TimeRange) { return this.run(() => this.sim.getGatewaySeries(range)) }

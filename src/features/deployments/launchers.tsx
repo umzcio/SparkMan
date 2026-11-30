@@ -1,6 +1,6 @@
-import { Cable, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Cable, ChevronRight, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { useDeleteLauncher, useLauncherLog, useLaunchers, useNodes, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
+import { useArchiveLauncher, useDeleteLauncher, useLauncherLog, useLaunchers, useNodes, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
 import type { Launcher, LauncherInput, LauncherState, ModelCap } from '@/api/types'
 import { EmptyState, QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { formatDateTime, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const STATE_CLASS: Record<LauncherState, string> = {
@@ -41,16 +42,64 @@ function NodesChain({ ids }: { ids: string[] }) {
   )
 }
 
+type SortKey = 'name' | 'nodes' | 'state' | 'lastStarted'
+type StateFilter = 'all' | 'running' | 'idle' | 'failed'
+const RUNNING: LauncherState[] = ['starting', 'serving', 'down', 'stopping']
+// the State column's order: what's running first, then trouble, then idle
+const STATE_ORDER: Record<LauncherState, number> = { serving: 0, starting: 1, stopping: 2, down: 3, failed: 4, idle: 5 }
+
+function matches(l: Launcher, query: string, state: StateFilter, node: string): boolean {
+  if (state === 'running' && !RUNNING.includes(l.state)) return false
+  if (state === 'idle' && l.state !== 'idle') return false
+  if (state === 'failed' && l.state !== 'failed') return false
+  if (node !== 'all' && !l.nodeIds.includes(node)) return false
+  const q = query.trim().toLowerCase()
+  return !q || [l.name, l.notes, l.dir, l.startScript, ...l.nodeIds, ...l.models].some((t) => t.toLowerCase().includes(q))
+}
+
+function compare(a: Launcher, b: Launcher, key: SortKey): number {
+  switch (key) {
+    case 'name': return a.name.localeCompare(b.name)
+    case 'nodes': return a.nodeIds.length - b.nodeIds.length || a.nodeIds[0].localeCompare(b.nodeIds[0])
+    case 'state': return STATE_ORDER[a.state] - STATE_ORDER[b.state]
+    // never started sorts as the oldest
+    case 'lastStarted': return (a.lastStartedAt ?? 0) - (b.lastStartedAt ?? 0)
+  }
+}
+
+function SortHead({ label, k, sort, onSort, className }: { label: string; k: SortKey; sort: { key: SortKey; desc: boolean }; onSort: (k: SortKey) => void; className?: string }) {
+  const on = sort.key === k
+  const Icon = !on ? ArrowUpDown : sort.desc ? ArrowDown : ArrowUp
+  return (
+    <TableHead className={className} aria-sort={on ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+      <button type="button" onClick={() => onSort(k)} className={cn('inline-flex items-center gap-1 hover:text-foreground', on && 'text-foreground')}>
+        {label}
+        <Icon className={cn('size-3', !on && 'opacity-40')} />
+      </button>
+    </TableHead>
+  )
+}
+
 /** Deployments → Launchers: the user's own start/stop scripts, one node or a whole ring. */
 export function LaunchersCard() {
   const launchers = useLaunchers()
   const start = useStartLauncher()
   const stop = useStopLauncher()
   const remove = useDeleteLauncher()
+  const archive = useArchiveLauncher()
+  const nodes = useNodes()
   const [editing, setEditing] = useState<Launcher | 'new' | null>(null)
   const [logOf, setLogOf] = useState<Launcher | null>(null)
   const [stopping, setStopping] = useState<Launcher | null>(null)
   const [deleting, setDeleting] = useState<Launcher | null>(null)
+  const [query, setQuery] = useState('')
+  const [stateFilter, setStateFilter] = useState<StateFilter>('all')
+  const [nodeFilter, setNodeFilter] = useState('all')
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'lastStarted', desc: true })
+  const [showArchived, setShowArchived] = useState(false)
+  // a new column starts in its natural direction: newest first for dates, A-Z and running-first otherwise
+  const onSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === 'lastStarted' }))
+  const filtering = query.trim() !== '' || stateFilter !== 'all' || nodeFilter !== 'all'
 
   return (
     <section aria-labelledby="launchers-heading" className="flex flex-col gap-3">
@@ -66,97 +115,164 @@ export function LaunchersCard() {
           Add launcher
         </Button>
       </div>
+      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter launchers">
+        <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, notes, folder, node" aria-label="Search launchers" className="h-8 w-72" />
+        <Select value={stateFilter} onValueChange={(v) => setStateFilter(v as StateFilter)}>
+          <SelectTrigger size="sm" className="w-36" aria-label="State">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All states</SelectItem>
+            <SelectItem value="running">Running</SelectItem>
+            <SelectItem value="idle">Idle</SelectItem>
+            <SelectItem value="failed">Failed</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={nodeFilter} onValueChange={setNodeFilter}>
+          <SelectTrigger size="sm" className="w-36" aria-label="Node">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All nodes</SelectItem>
+            {(nodes.data ?? []).map((n) => (
+              <SelectItem key={n.id} value={n.id}>
+                {n.id}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {filtering && (
+          <Button variant="ghost" size="sm" onClick={() => { setQuery(''); setStateFilter('all'); setNodeFilter('all') }}>
+            Clear
+          </Button>
+        )}
+      </div>
       <QueryState
         query={launchers}
         isEmpty={(list) => list.length === 0}
         empty={<EmptyState title="No launchers" description="Point SparkMan at a folder with your start.sh (and stop.sh) to start multi-node rings or anything the catalog can't." />}
       >
-        {(list) => (
-          <Card className="py-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Launcher</TableHead>
-                  <TableHead>Nodes</TableHead>
-                  <TableHead>Scripts</TableHead>
-                  <TableHead>State</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list.map((l) => (
-                  <TableRow key={l.id} data-testid="launcher-row">
-                    <TableCell>
-                      <div className="font-medium">{l.name}</div>
-                      {/* one line, cut to the column; the whole text on hover */}
-                      <div className="max-w-xs truncate font-mono text-xs text-muted-foreground" title={subtitle(l)}>
-                        {subtitle(l)}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <NodesChain ids={l.nodeIds} />
-                    </TableCell>
-                    <TableCell className="font-mono text-xs break-all">
-                      {l.sudo && <span className="mr-1 font-sans text-level-warn">root</span>}
-                  {l.dir}/{l.startScript}
-                      {l.stopScript && <div className="text-muted-foreground">{l.stopScript}</div>}
-                    </TableCell>
-                    <TableCell>
-                      <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium capitalize', STATE_CLASS[l.state])}>
-                        {(l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
-                        {l.state}
-                      </span>
-                      {l.detail && <div className="text-xs text-muted-foreground">{l.detail}</div>}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {canEdit(l) ? (
-                          <Button size="sm" variant="outline" disabled={start.isPending} onClick={() => start.mutate(l.id)}>
-                            <Play />
-                            Start
-                          </Button>
-                        ) : (
-                          <Button size="sm" variant="outline" disabled={l.state === 'stopping'} onClick={() => setStopping(l)}>
-                            <Square />
-                            Stop
-                          </Button>
-                        )}
-                        <DropdownMenu modal={false}>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="icon" variant="ghost" className="size-8" aria-label={`${l.name} actions`}>
-                              <MoreHorizontal />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => setLogOf(l)}>
-                              <ScrollText />
-                              Show log
-                            </DropdownMenuItem>
-                            <DropdownMenuItem disabled={l.state === 'stopping'} onSelect={() => setEditing(l)}>
-                              <Pencil />
-                              Edit
-                            </DropdownMenuItem>
-                            {l.state === 'failed' && (
-                              <DropdownMenuItem onSelect={() => setStopping(l)}>
-                                <Square />
-                                Clean up (run stop)
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem variant="destructive" disabled={!canEdit(l)} onSelect={() => setDeleting(l)}>
-                              <Trash2 />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </TableCell>
+        {(list) => {
+          const now = launchers.dataUpdatedAt
+          const shown = list.filter((l) => matches(l, query, stateFilter, nodeFilter)).sort((a, b) => (sort.desc ? -1 : 1) * compare(a, b, sort.key) || a.name.localeCompare(b.name))
+          const current = shown.filter((l) => !l.archived)
+          const archived = shown.filter((l) => l.archived)
+          const table = (rows: Launcher[], dim: boolean) => (
+            <Card className="py-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortHead label="Launcher" k="name" sort={sort} onSort={onSort} />
+                    <SortHead label="Nodes" k="nodes" sort={sort} onSort={onSort} />
+                    <TableHead>Scripts</TableHead>
+                    <SortHead label="State" k="state" sort={sort} onSort={onSort} />
+                    <SortHead label="Last started" k="lastStarted" sort={sort} onSort={onSort} />
+                    <TableHead />
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        )}
+                </TableHeader>
+                <TableBody>
+                  {rows.map((l) => (
+                    <TableRow key={l.id} data-testid="launcher-row" className={cn(dim && 'text-muted-foreground')}>
+                      <TableCell>
+                        <div className="font-medium">{l.name}</div>
+                        {/* one line, cut to the column; the whole text on hover */}
+                        <div className="max-w-xs truncate font-mono text-xs text-muted-foreground" title={subtitle(l)}>
+                          {subtitle(l)}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <NodesChain ids={l.nodeIds} />
+                      </TableCell>
+                      <TableCell className="font-mono text-xs break-all">
+                        {l.sudo && <span className="mr-1 font-sans text-level-warn">root</span>}
+                        {l.dir}/{l.startScript}
+                        {l.stopScript && <div className="text-muted-foreground">{l.stopScript}</div>}
+                      </TableCell>
+                      <TableCell>
+                        <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium capitalize', STATE_CLASS[l.state])}>
+                          {(l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
+                          {l.state}
+                        </span>
+                        {l.detail && <div className="text-xs text-muted-foreground">{l.detail}</div>}
+                      </TableCell>
+                      <TableCell className="text-sm whitespace-nowrap text-muted-foreground" title={l.lastStartedAt ? formatDateTime(l.lastStartedAt) : undefined}>
+                        {l.lastStartedAt ? formatRelative(l.lastStartedAt, now) : 'never'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {canEdit(l) ? (
+                            <Button size="sm" variant="outline" disabled={start.isPending} onClick={() => start.mutate(l.id)}>
+                              <Play />
+                              Start
+                            </Button>
+                          ) : (
+                            <Button size="sm" variant="outline" disabled={l.state === 'stopping'} onClick={() => setStopping(l)}>
+                              <Square />
+                              Stop
+                            </Button>
+                          )}
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                              <Button size="icon" variant="ghost" className="size-8" aria-label={`${l.name} actions`}>
+                                <MoreHorizontal />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => setLogOf(l)}>
+                                <ScrollText />
+                                Show log
+                              </DropdownMenuItem>
+                              <DropdownMenuItem disabled={l.state === 'stopping'} onSelect={() => setEditing(l)}>
+                                <Pencil />
+                                Edit
+                              </DropdownMenuItem>
+                              {l.state === 'failed' && (
+                                <DropdownMenuItem onSelect={() => setStopping(l)}>
+                                  <Square />
+                                  Clean up (run stop)
+                                </DropdownMenuItem>
+                              )}
+                              {l.archived ? (
+                                <DropdownMenuItem onSelect={() => archive.mutate({ id: l.id, archived: false })}>
+                                  <ArchiveRestore />
+                                  Unarchive
+                                </DropdownMenuItem>
+                              ) : (
+                                <DropdownMenuItem disabled={!canEdit(l)} onSelect={() => archive.mutate({ id: l.id, archived: true })}>
+                                  <Archive />
+                                  Archive
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem variant="destructive" disabled={!canEdit(l)} onSelect={() => setDeleting(l)}>
+                                <Trash2 />
+                                Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          )
+          return (
+            <>
+              {current.length > 0 ? table(current, false) : <p className="text-sm text-muted-foreground">{filtering ? 'No launcher matches these filters.' : 'Every launcher is archived.'}</p>}
+              {archived.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <Button variant="ghost" size="sm" className="self-start" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
+                    <ChevronRight className={cn('transition-transform', showArchived && 'rotate-90')} />
+                    Archived ({archived.length})
+                  </Button>
+                  {showArchived && table(archived, true)}
+                </div>
+              )}
+            </>
+          )
+        }}
       </QueryState>
       <LauncherSheet editing={editing} onClose={() => setEditing(null)} />
       <LauncherLogSheet launcher={logOf} onClose={() => setLogOf(null)} />
@@ -233,7 +349,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const nodes = useNodes()
   const save = useSaveLauncher()
   const init = editing === 'new' ? EMPTY : editing
-  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps, maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes })
+  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes })
   const [port, setPort] = useState(String(init.port))
   const [maxOut, setMaxOut] = useState(init.maxOutput === null ? '' : String(init.maxOutput))
   const [ctxWin, setCtxWin] = useState(init.contextWindow == null ? '' : String(init.contextWindow))

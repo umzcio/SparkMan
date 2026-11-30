@@ -143,6 +143,10 @@ export interface Launcher extends LauncherInput {
   engine: Engine
   /** context window the engine reports while serving; 0 = not reported */
   contextLength: number
+  /** when it was last started (from the activity log for launchers older than this field); null = never */
+  lastStartedAt: number | null
+  /** tucked into the Archived section; still startable */
+  archived: boolean
 }
 
 export interface CatalogModel {
