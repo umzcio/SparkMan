@@ -352,7 +352,13 @@ class RouterOsReader implements SwitchReader {
     const fdb = new Map<string, string>()
     for (const h of hosts) if (h.local !== 'true' && h['mac-address'] && h['on-interface']) fdb.set(mac(h['mac-address']), h['on-interface'])
     const lldp = new Map<string, string>()
-    for (const n of neighbors) if (n.interface && n.identity) lldp.set(n.interface.split(',')[0], n.identity)
+    // LLDP only sees the device on the other end of the cable; MNDP/CDP broadcasts also cross the next switch, so they
+    // only name a port that LLDP left empty (two MikroTiks on the fleet switch would otherwise name each other)
+    const direct = (n: Row) => (n['discovered-by'] ?? '').split(',').includes('lldp')
+    for (const n of [...neighbors].sort((x, y) => Number(direct(y)) - Number(direct(x)))) {
+      const port = n.interface?.split(',')[0]
+      if (port && n.identity && !lldp.has(port)) lldp.set(port, n.identity)
+    }
     return {
       model: board.model ?? resource['board-name'] ?? 'RouterOS', firmware: resource.version ?? '', serial: board['serial-number'] ?? '',
       uptimeS: rosDuration(resource.uptime), macs: ifaces.map((r) => r['mac-address']).filter((m): m is string => !!m).map(mac),

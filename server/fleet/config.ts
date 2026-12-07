@@ -69,11 +69,13 @@ export function parseLeases(text: string): Map<string, { ip: string; mac: string
   return out
 }
 
-/** DGX_PLATFORM / DMI product names → the UI's three models. */
+/** DGX_PLATFORM / DMI vendor and product names → the UI's models. Lenovo's DGX_PLATFORM is a bare machine type
+ * (30KL…), so the DMI vendor and product version are passed in too. */
 export function modelFromPlatform(platform: string | undefined): NodeModel {
   const p = (platform ?? '').toLowerCase()
   if (p.includes('gx10') || p.includes('asus')) return 'ASUS GX10'
   if (p.includes('dell')) return 'Dell Pro Max GB10'
+  if (p.includes('lenovo') || p.includes('thinkstation')) return 'Lenovo ThinkStation PGX'
   return 'DGX Spark FE'
 }
 
@@ -118,7 +120,7 @@ export function loadFleetConfig(file = process.env.SPARKMAN_FLEET_CONFIG ?? DEFA
       mac: lease?.mac ?? null,
       rack: n.rack,
       ring: n.ring === 'canary' || n.ring === 'ring2' ? n.ring : 'ring1',
-      model: n.model ?? modelFromPlatform(str(release.DGX_PLATFORM) || str(dmi.product_name)),
+      model: n.model ?? modelFromPlatform([release.DGX_PLATFORM, dmi.sys_vendor, dmi.product_name, dmi.product_version].map(str).join(' ')),
       serial: str(release.DGX_SERIAL_NUMBER) || str(dmi.product_serial),
       assetTag: str(fw.asset_id) || str(release.DGX_SERIAL_NUMBER),
       // SWBUILD is the factory image; each OTA appends its own version, and the snapshot keeps the last

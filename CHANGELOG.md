@@ -13,6 +13,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Lenovo ThinkStation PGX nodes, recognised from the DMI vendor and product version (their DGX_PLATFORM is a bare
+  machine type), with their own faceplate.
 - Deployments → Launchers: a search box (name, notes, folder, node), state and node filters, sortable Launcher,
   Nodes, State and Last started columns (newest first by default), and Archive / Unarchive in each launcher's menu.
   Archived launchers collapse into an Archived section below the table and can still be started. Last started is
@@ -20,6 +22,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Network: a MikroTik switch's uplink no longer shows another MikroTik on the same fleet switch as its peer; ports
+  are named by their LLDP neighbour first.
 - Launchers saved before capabilities existed listed without them, which broke their Edit form.
 
 - Updates: a node with only firmware pending (a BIOS, an embedded controller) reads `→ 3 firmware updates`, not

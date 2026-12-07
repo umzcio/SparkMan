@@ -18,7 +18,9 @@ const LED: Record<NodeStatus, string> = {
   rebooting: 'bg-[#5b7cfa] shadow-[0_0_6px_1px_#5b7cfa] motion-safe:animate-pulse',
 }
 
-const MODEL_SHORT: Record<FleetNode['model'], string> = { 'DGX Spark FE': 'DGX Spark', 'Dell Pro Max GB10': 'Dell Pro Max GB10', 'ASUS GX10': 'ASUS Ascent GX10' }
+// the status LED sits top-right, clear of each front's logo; the Lenovo's PGX logo is there, so its LED goes top-left
+const LED_SIDE: Partial<Record<FleetNode['model'], string>> = { 'Lenovo ThinkStation PGX': 'left-[9%]' }
+const MODEL_SHORT: Record<FleetNode['model'], string> = { 'DGX Spark FE': 'DGX Spark', 'Dell Pro Max GB10': 'Dell Pro Max GB10', 'ASUS GX10': 'ASUS Ascent GX10', 'Lenovo ThinkStation PGX': 'Lenovo ThinkStation PGX' }
 
 function QuickStats({ node, deployment, now }: { node: FleetNode; deployment?: Deployment; now: number }) {
   const live = node.live
@@ -82,7 +84,7 @@ function RackUnit({ node, deployment, index, now }: { node: FleetNode; deploymen
             )}
           >
             <Faceplate model={node.model} className="block h-auto w-full drop-shadow-[0_6px_8px_rgba(0,0,0,0.6)]" />
-            <span className={cn('absolute top-[3%] right-[9%] size-1.5 rounded-full', LED[node.status])} />
+            <span className={cn('absolute top-[3%] size-1.5 rounded-full', LED_SIDE[node.model] ?? 'right-[9%]', LED[node.status])} />
             {(node.maintenance || node.drained) && <span className="absolute inset-x-0 bottom-[42%] bg-[#f5a524]/90 py-0.5 text-center text-[9px] font-semibold tracking-wider text-black uppercase">{node.maintenance ? 'maint' : 'drained'}</span>}
           </span>
           {/* GPU activity strip */}

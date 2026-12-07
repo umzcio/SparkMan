@@ -4,7 +4,7 @@ import type { TimeRange } from '@/lib/format'
 export type { TimeRange }
 export type { CoolingPolicy, CurvePoint, FanReason } from '@/lib/cooling'
 
-export type NodeModel = 'DGX Spark FE' | 'Dell Pro Max GB10' | 'ASUS GX10'
+export type NodeModel = 'DGX Spark FE' | 'Dell Pro Max GB10' | 'ASUS GX10' | 'Lenovo ThinkStation PGX'
 export type NodeStatus = 'online' | 'degraded' | 'offline' | 'rebooting'
 
 export interface OsInfo {

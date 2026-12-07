@@ -217,6 +217,7 @@ export const FIRMWARE_PENDING: Record<NodeModel, FirmwareUpdate[]> = {
   ],
   'Dell Pro Max GB10': [{ component: 'Dell BIOS', current: '1.4.0', available: '1.5.2' }],
   'ASUS GX10': [{ component: 'ASUS SOC capsule', current: '2.3.1', available: '2.4.0' }],
+  'Lenovo ThinkStation PGX': [],
 }
 
 export const PACKAGES: { name: string; version: string }[] = [
