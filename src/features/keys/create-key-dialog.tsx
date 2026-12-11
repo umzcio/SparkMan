@@ -8,18 +8,21 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ModelScope } from './model-scope'
 
-const LIMITS = [60, 120, 300, 600]
+const LIMITS = ['none', '60', '120', '300', '600']
 
 export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const create = useCreateKey()
   const [name, setName] = useState('')
-  const [limit, setLimit] = useState('300')
+  const [limit, setLimit] = useState('none')
+  const [models, setModels] = useState<string[] | null>(null)
   const [secret, setSecret] = useState<string | null>(null)
 
   const close = () => {
     setName('')
-    setLimit('300')
+    setLimit('none')
+    setModels(null)
     setSecret(null)
     onOpenChange(false)
   }
@@ -53,17 +56,18 @@ export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenC
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault()
-              create.mutate({ name, rateLimitRpm: Number(limit) }, { onSuccess: (r) => setSecret(r.secret) })
+              create.mutate({ name, models, rateLimitRpm: limit === 'none' ? null : Number(limit) }, { onSuccess: (r) => setSecret(r.secret) })
             }}
           >
             <DialogHeader>
               <DialogTitle>Create API key</DialogTitle>
-              <DialogDescription>One key per agent or tool makes usage and revocation easy.</DialogDescription>
+              <DialogDescription>One key per agent, tool or person makes usage and revocation easy.</DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-2">
               <Label htmlFor="key-name">Name</Label>
               <Input id="key-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="claude-code-laptop" autoFocus />
             </div>
+            <ModelScope value={models} onChange={setModels} />
             <div className="flex flex-col gap-2">
               <Label htmlFor="key-limit">Rate limit</Label>
               <Select value={limit} onValueChange={setLimit}>
@@ -72,8 +76,8 @@ export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenC
                 </SelectTrigger>
                 <SelectContent>
                   {LIMITS.map((l) => (
-                    <SelectItem key={l} value={String(l)}>
-                      {l} requests / minute
+                    <SelectItem key={l} value={l}>
+                      {l === 'none' ? 'No limit' : `${l} requests / minute`}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -83,7 +87,7 @@ export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Button type="button" variant="outline" onClick={close}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!name.trim() || create.isPending}>
+              <Button type="submit" disabled={!name.trim() || models?.length === 0 || create.isPending}>
                 Create
               </Button>
             </DialogFooter>

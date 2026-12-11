@@ -52,6 +52,16 @@ export interface RequestRow {
 }
 
 export const KEY_PREFIX = 'sk-sm-'
+
+function parseModels(v: string | null): string[] | null {
+  if (v === null) return null
+  try {
+    const a = JSON.parse(v) as unknown
+    return Array.isArray(a) ? a.filter((m): m is string => typeof m === 'string') : []
+  } catch {
+    return [] // unreadable scope: allow nothing rather than everything
+  }
+}
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const REQUEST_KEEP_MS = 30 * 86_400_000
 /** the longest a request is assumed to run (the proxy has no timeout of its own): bounds the ts scan */
@@ -78,6 +88,9 @@ export class GatewayDb {
       CREATE INDEX IF NOT EXISTS requests_ts ON requests (ts);
       CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
+    // keys made before model scoping: NULL = every model
+    const cols = this.db.prepare('PRAGMA table_info(keys)').all() as { name: string }[]
+    if (!cols.some((c) => c.name === 'models')) this.db.exec('ALTER TABLE keys ADD COLUMN models TEXT')
     this.insertReq = this.db.prepare(
       `INSERT INTO requests (ts, key_id, model, deployment_id, node_id, path, status, latency_ms, ttft_ms, prompt_tokens, cached_tokens, completion_tokens, error)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -97,12 +110,21 @@ export class GatewayDb {
 
   // ---------- keys ----------
 
-  createKey(name: string, rpm: number, now = Date.now()): { key: ApiKey; secret: string } {
+  /** `rpm` null = no rate limit; `models` null = every model the gateway serves. */
+  createKey(name: string, rpm: number | null, models: string[] | null = null, now = Date.now()): { key: ApiKey; secret: string } {
     const secret = `${KEY_PREFIX}${randomBytes(24).toString('base64url')}`
     const id = `key-${randomBytes(6).toString('hex')}`
     const prefix = secret.slice(0, KEY_PREFIX.length + 4)
-    this.db.prepare('INSERT INTO keys (id, name, prefix, hash, created, revoked, rpm, last_used) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)').run(id, name, prefix, sha(secret), now, rpm)
+    this.db
+      .prepare('INSERT INTO keys (id, name, prefix, hash, created, revoked, rpm, last_used, models) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?)')
+      .run(id, name, prefix, sha(secret), now, rpm ?? 0, models ? JSON.stringify(models) : null)
     return { key: this.key(id)!, secret }
+  }
+
+  /** Change which models a live key may use (null = every model). False if no live key has that id. */
+  setKeyModels(id: string, models: string[] | null): ApiKey | null {
+    const changed = Number(this.db.prepare('UPDATE keys SET models = ? WHERE id = ? AND revoked IS NULL').run(models ? JSON.stringify(models) : null, id).changes)
+    return changed ? this.key(id) : null
   }
 
   revokeKey(id: string, now = Date.now()): boolean {
@@ -115,18 +137,21 @@ export class GatewayDb {
 
   listKeys(now = Date.now()): ApiKey[] {
     const rows = this.db
-      .prepare(`SELECT k.id, k.name, k.prefix, k.created, k.revoked, k.rpm, k.last_used,
+      .prepare(`SELECT k.id, k.name, k.prefix, k.created, k.revoked, k.rpm, k.last_used, k.models,
                 (SELECT count(*) FROM requests r WHERE r.key_id = k.id AND r.ts >= ?) AS n24
                 FROM keys k ORDER BY k.created DESC`)
-      .all(now - 86_400_000) as { id: string; name: string; prefix: string; created: number; revoked: number | null; rpm: number; last_used: number | null; n24: number }[]
-    return rows.map((r) => ({ id: r.id, name: r.name, prefix: r.prefix, createdAt: r.created, lastUsedAt: r.last_used, rateLimitRpm: r.rpm, revokedAt: r.revoked, requests24h: r.n24 }))
+      .all(now - 86_400_000) as { id: string; name: string; prefix: string; created: number; revoked: number | null; rpm: number; last_used: number | null; models: string | null; n24: number }[]
+    return rows.map((r) => ({
+      id: r.id, name: r.name, prefix: r.prefix, createdAt: r.created, lastUsedAt: r.last_used, rateLimitRpm: r.rpm > 0 ? r.rpm : null,
+      models: parseModels(r.models), revokedAt: r.revoked, requests24h: r.n24,
+    }))
   }
 
-  /** The live key for a bearer secret, or null. */
-  authenticate(secret: string): { id: string; name: string; rpm: number } | null {
+  /** The live key for a bearer secret, or null. `rpm` 0 = no limit; `models` null = every model. */
+  authenticate(secret: string): { id: string; name: string; rpm: number; models: string[] | null } | null {
     if (!secret.startsWith(KEY_PREFIX)) return null
-    const r = this.db.prepare('SELECT id, name, rpm FROM keys WHERE hash = ? AND revoked IS NULL').get(sha(secret)) as { id: string; name: string; rpm: number } | undefined
-    return r ?? null
+    const r = this.db.prepare('SELECT id, name, rpm, models FROM keys WHERE hash = ? AND revoked IS NULL').get(sha(secret)) as { id: string; name: string; rpm: number; models: string | null } | undefined
+    return r ? { id: r.id, name: r.name, rpm: r.rpm, models: parseModels(r.models) } : null
   }
 
   touchKey(id: string, now = Date.now()): void {

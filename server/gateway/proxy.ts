@@ -114,6 +114,7 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
   }
 
   const limited = (keyId: string, rpm: number) => {
+    if (rpm <= 0) return false
     const t = now()
     const hits = (recent.get(keyId) ?? []).filter((x) => x > t - 60_000)
     if (hits.length >= rpm) {
@@ -136,11 +137,17 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
     opts.log?.(requestLogLine(row, keyName))
   }
 
+  /** the routed models this key may see and call */
+  const visible = (key: { models: string[] | null }): RouteTable['models'] => {
+    const all = db.routes().models
+    return key.models === null ? all : Object.fromEntries(Object.entries(all).filter(([m]) => key.models!.includes(m)))
+  }
+
   const models = (c: Context) => {
     const key = keyOf(c)
     if (!key) return oaiError(c, 401, 'Invalid or missing API key', 'authentication_error')
     const created = Math.floor(now() / 1000)
-    const data = Object.entries(db.routes().models).sort(([a], [b]) => a.localeCompare(b)).map(([id, targets]) => {
+    const data = Object.entries(visible(key)).sort(([a], [b]) => a.localeCompare(b)).map(([id, targets]) => {
       const ctx = Math.max(0, ...targets.map((t) => t.contextLength ?? 0))
       // vLLM's field name, which most clients already read
       return { id, object: 'model', created, owned_by: 'sparkman', ...(ctx ? { max_model_len: ctx } : {}) }
@@ -155,7 +162,7 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
   const registry = (c: Context) => {
     const key = keyOf(c)
     if (!key) return oaiError(c, 401, 'Invalid or missing API key', 'authentication_error')
-    return c.json(registryJson(publicBase(c), db.routes().models))
+    return c.json(registryJson(publicBase(c), visible(key)))
   }
 
   const proxy = async (c: Context) => {
@@ -168,10 +175,12 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body.model !== 'string') return oaiError(c, 400, 'Request body must be JSON with a "model"')
     const model = body.model
-    const targets = targetsFor(model)
+    const allowed = key.models === null || key.models.includes(model)
+    const targets = allowed ? targetsFor(model) : []
     const started = now()
     if (!targets.length) {
-      record({ ts: started, keyId: key.id, model, deploymentId: null, nodeId: null, path, status: 404, latencyMs: 0, ttftMs: null, promptTokens: 0, cachedTokens: 0, completionTokens: 0, error: 'no route' }, key.name)
+      // a model outside the key's scope answers exactly like one that isn't served
+      record({ ts: started, keyId: key.id, model, deploymentId: null, nodeId: null, path, status: 404, latencyMs: 0, ttftMs: null, promptTokens: 0, cachedTokens: 0, completionTokens: 0, error: allowed ? 'no route' : 'not in key scope' }, key.name)
       return oaiError(c, 404, `Model "${model}" is not served by this gateway. GET /v1/models lists what is.`, 'not_found_error')
     }
     const stream = body.stream === true

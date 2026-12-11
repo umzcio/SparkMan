@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, CreateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -251,7 +251,8 @@ export const useDeleteLauncher = () => useAction((c, id: string) => c.deleteLaun
 export const useArchiveLauncher = () => useAction((c, v: { id: string; archived: boolean }) => c.archiveLauncher(v.id, v.archived), (l) => `${l.archived ? 'Archived' : 'Unarchived'} ${l.name}`)
 export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id), (l) => `Starting ${l.name}`)
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')
-export const useCreateKey = () => useAction((c, v: { name: string; rateLimitRpm: number }) => c.createKey(v))
+export const useCreateKey = () => useAction((c, v: CreateKeyInput) => c.createKey(v))
+export const useSetKeyModels = () => useAction((c, v: { id: string; models: string[] | null }) => c.setKeyModels(v.id, v.models), (k) => `${k.name} updated`)
 export const useRevokeKey = () => useAction((c, id: string) => c.revokeKey(id), () => 'API key revoked')
 export const useResolveIncident = () => useAction((c, id: string) => c.resolveIncident(id), () => 'Incident resolved')
 export const useSetRuleEnabled = () =>

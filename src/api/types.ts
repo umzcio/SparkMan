@@ -164,9 +164,20 @@ export interface ApiKey {
   prefix: string
   createdAt: number
   lastUsedAt: number | null
-  rateLimitRpm: number
+  /** requests per minute; null = no limit */
+  rateLimitRpm: number | null
+  /** the public model names this key may list and call; null = every model the gateway serves */
+  models: string[] | null
   revokedAt: number | null
   requests24h: number
+}
+
+export interface CreateKeyInput {
+  name: string
+  /** null or absent = every model */
+  models?: string[] | null
+  /** null or absent = no limit */
+  rateLimitRpm?: number | null
 }
 
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug'

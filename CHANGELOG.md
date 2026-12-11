@@ -19,6 +19,15 @@ match, and the commit is tagged `v<version>`.
   Nodes, State and Last started columns (newest first by default), and Archive / Unarchive in each launcher's menu.
   Archived launchers collapse into an Archived section below the table and can still be started. Last started is
   filled in from the activity log for launchers that existed before it.
+- API keys can be limited to chosen models, set when the key is created or later from **Models** on the Keys page.
+  A limited key's `/v1/models` and registry list only its models, and any other model answers 404 as if it weren't
+  served (recorded in usage as "not in key scope"). Existing keys keep access to every model.
+
+### Changed
+
+- API keys: the rate limit is optional and new keys default to none. The keys table gains a `models` column, added
+  automatically on start. Restart `sparkman` and `sparkman-gateway` together: a gateway that hasn't restarted
+  ignores a key's model limit.
 
 ### Fixed
 

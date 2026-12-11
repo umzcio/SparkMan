@@ -1,5 +1,5 @@
 import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
-import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
+import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, CreateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
 import { FLEET_CONFIG, MODEL_CATALOG, NODE_SPECS } from './fixtures'
 import { MockJobs } from './jobs'
 import { mockNetwork } from './network'
@@ -56,7 +56,8 @@ export class MockClient implements SparkManClient {
   listRoutes() { return this.run(() => this.sim.getRoutes()) }
   getUsage(range: TimeRange) { return this.run(() => this.sim.getUsage(range)) }
   listKeys() { return this.run(() => this.sim.getKeys()) }
-  createKey(input: { name: string; rateLimitRpm: number }) { return this.run(() => this.sim.createKey(input)) }
+  createKey(input: CreateKeyInput) { return this.run(() => this.sim.createKey(input)) }
+  setKeyModels(id: string, models: string[] | null) { return this.run(() => this.sim.setKeyModels(id, models)) }
   revokeKey(id: string) { return this.run(() => this.sim.revokeKey(id)) }
   queryLogs(input: LogQueryInput) { return this.run(() => this.sim.queryLogs(input)) }
   listIncidents() { return this.run(() => this.sim.getIncidents()) }

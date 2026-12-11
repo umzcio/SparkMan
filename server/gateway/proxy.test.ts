@@ -122,6 +122,31 @@ describe('gateway', () => {
     expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${secret}`)).status).toBe(401)
   })
 
+  it('holds a scoped key to its models: hidden from lists, refused like an unserved model', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}'))
+    const { post, db, app } = setup(fetchImpl as unknown as typeof fetch)
+    db.setRoutes({ updatedAt: Date.now(), models: { qwen: [target('a', 'http://a/v1')], glm: [target('g', 'http://g/v1')] } })
+    const scoped = db.createKey('guest', null, ['glm'])
+    const auth = { authorization: `Bearer ${scoped.secret}` }
+    expect(((await (await app.request('/v1/models', { headers: auth })).json()) as { data: { id: string }[] }).data.map((m) => m.id)).toEqual(['glm'])
+    expect(Object.keys(((await (await app.request('/v1/registry/api.json', { headers: auth })).json()) as Record<string, { models: Record<string, unknown> }>).sparkman.models)).toEqual(['glm'])
+    const refused = await post('/v1/chat/completions', { model: 'qwen' }, auth.authorization)
+    expect(refused.status).toBe(404)
+    expect(await refused.text()).toContain('is not served by this gateway')
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(db.requestsBetween(0, Date.now() + 1).at(-1)).toMatchObject({ model: 'qwen', status: 404, error: 'not in key scope' })
+    expect((await post('/v1/chat/completions', { model: 'glm' }, auth.authorization)).status).toBe(200)
+    db.setKeyModels(scoped.key.id, null)
+    expect((await post('/v1/chat/completions', { model: 'qwen' }, auth.authorization)).status).toBe(200)
+  })
+
+  it('treats a key without a rate limit as unlimited', async () => {
+    const { post, db } = setup(vi.fn(async () => new Response('{}')) as unknown as typeof fetch)
+    const open = db.createKey('open', null)
+    expect(db.listKeys().find((k) => k.id === open.key.id)).toMatchObject({ rateLimitRpm: null, models: null })
+    for (let i = 0; i < 5; i++) expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(200)
+  })
+
   it('refuses to route on a stale table', async () => {
     const { post, db } = setup(vi.fn(async () => new Response('{}')) as unknown as typeof fetch)
     db.setRoutes({ updatedAt: Date.now() - 10 * 60_000, models: { qwen: [target('a', 'http://a/v1')] } })

@@ -118,7 +118,8 @@ export interface KeySpec {
   id: string
   name: string
   prefix: string
-  rateLimitRpm: number
+  rateLimitRpm: number | null
+  models?: string[] | null
   createdAgoMs: number
   revokedAgoMs: number | null
   share: number
@@ -126,10 +127,10 @@ export interface KeySpec {
 
 export const KEY_SPECS: KeySpec[] = [
   { id: 'key-claude', name: 'claude-code-laptop', prefix: 'sk-spark-7Qm2', rateLimitRpm: 600, createdAgoMs: 40 * DAY, revokedAgoMs: null, share: 0.38 },
-  { id: 'key-codex', name: 'codex-cli', prefix: 'sk-spark-c0D3', rateLimitRpm: 600, createdAgoMs: 33 * DAY, revokedAgoMs: null, share: 0.22 },
+  { id: 'key-codex', name: 'codex-cli', prefix: 'sk-spark-c0D3', rateLimitRpm: null, createdAgoMs: 33 * DAY, revokedAgoMs: null, share: 0.22 },
   { id: 'key-opencode', name: 'opencode-workstation', prefix: 'sk-spark-0pNc', rateLimitRpm: 300, createdAgoMs: 21 * DAY, revokedAgoMs: null, share: 0.14 },
   { id: 'key-cursor', name: 'cursor', prefix: 'sk-spark-Cur5', rateLimitRpm: 300, createdAgoMs: 18 * DAY, revokedAgoMs: null, share: 0.12 },
-  { id: 'key-ci', name: 'ci-review-bot', prefix: 'sk-spark-ci9R', rateLimitRpm: 120, createdAgoMs: 12 * DAY, revokedAgoMs: null, share: 0.1 },
+  { id: 'key-ci', name: 'ci-review-bot', prefix: 'sk-spark-ci9R', rateLimitRpm: 120, models: ['qwen3-coder-30b-a3b'], createdAgoMs: 12 * DAY, revokedAgoMs: null, share: 0.1 },
   { id: 'key-continue', name: 'continue-vscode', prefix: 'sk-spark-Ctn4', rateLimitRpm: 120, createdAgoMs: 7 * DAY, revokedAgoMs: null, share: 0.04 },
   { id: 'key-old', name: 'old-vscode', prefix: 'sk-spark-x0Ld', rateLimitRpm: 60, createdAgoMs: 90 * DAY, revokedAgoMs: 30 * DAY, share: 0 },
 ]

@@ -2,7 +2,7 @@ import { validatePolicy, type CoolingPolicy, type Thermal } from '@/lib/cooling'
 import { parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
-  ActivityEvent, ActivityKind, AlertRule, ApiKey, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, CreateDeploymentInput, Deployment, DeploymentStatus, FailureInjection,
+  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, CreateDeploymentInput, Deployment, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
@@ -153,6 +153,7 @@ export class Simulator {
       createdAt: now - k.createdAgoMs,
       lastUsedAt: k.revokedAgoMs === null ? now - Math.floor(noise(this.seed, k.id, 'used') * 90_000) : now - k.revokedAgoMs - 86_400_000,
       rateLimitRpm: k.rateLimitRpm,
+      models: k.models ?? null,
       revokedAt: k.revokedAgoMs === null ? null : now - k.revokedAgoMs,
       requests24h: 0,
       share: k.share,
@@ -479,7 +480,7 @@ export class Simulator {
 
   getUsage(range: TimeRange): UsageReport {
     const now = this.now()
-    const keySpecs = this.keys.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, rateLimitRpm: k.rateLimitRpm, createdAgoMs: now - k.createdAt, revokedAgoMs: k.revokedAt === null ? null : now - k.revokedAt, share: k.share }))
+    const keySpecs = this.keys.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, rateLimitRpm: k.rateLimitRpm, models: k.models, createdAgoMs: now - k.createdAt, revokedAgoMs: k.revokedAt === null ? null : now - k.revokedAt, share: k.share }))
     return usageReport(this.metricWorld(), this.servingSpecs(), keySpecs, range, now)
   }
 
@@ -645,7 +646,7 @@ export class Simulator {
     this.changed('deployments', 'nodes')
   }
 
-  createKey(input: { name: string; rateLimitRpm: number }): { key: ApiKey; secret: string } {
+  createKey(input: CreateKeyInput): { key: ApiKey; secret: string } {
     const name = input.name.trim()
     if (!name) throw new SimError('invalid', 'Name is required')
     if (this.keys.some((k) => k.name === name && k.revokedAt === null)) throw new SimError('conflict', `An active key named ${name} exists`)
@@ -653,12 +654,23 @@ export class Simulator {
     const rand = mulberry32(hash(this.seed, name, now))
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
     const secret = `sk-spark-${Array.from({ length: 32 }, () => alphabet[Math.floor(rand() * alphabet.length)]).join('')}`
-    const key: SimKey = { id: this.nextId('key'), name, prefix: secret.slice(0, 13), createdAt: now, lastUsedAt: null, rateLimitRpm: input.rateLimitRpm, revokedAt: null, requests24h: 0, share: 0 }
+    const key: SimKey = { id: this.nextId('key'), name, prefix: secret.slice(0, 13), createdAt: now, lastUsedAt: null, rateLimitRpm: input.rateLimitRpm ?? null, models: input.models?.length ? [...new Set<string>(input.models)] : null, revokedAt: null, requests24h: 0, share: 0 }
     this.keys.push(key)
     this.log('key', `API key ${name} created`, null)
     this.changed('keys')
     const { share: _share, ...pub } = key
     return { key: { ...pub }, secret }
+  }
+
+  setKeyModels(id: string, models: string[] | null): ApiKey {
+    const key = this.keys.find((k) => k.id === id && k.revokedAt === null)
+    if (!key) throw new SimError('not_found', `Key ${id} not found`)
+    if (models !== null && !models.length) throw new SimError('invalid', 'Pick at least one model, or allow every model')
+    key.models = models === null ? null : [...new Set(models)]
+    this.log('key', `API key ${key.name} ${key.models ? `limited to ${key.models.join(', ')}` : 'allowed every model'}`, null)
+    this.changed('keys')
+    const { share: _share, ...pub } = key
+    return { ...pub }
   }
 
   revokeKey(id: string): void {
