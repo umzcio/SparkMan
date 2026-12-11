@@ -121,10 +121,15 @@ export class GatewayDb {
     return { key: this.key(id)!, secret }
   }
 
-  /** Change which models a live key may use (null = every model). False if no live key has that id. */
-  setKeyModels(id: string, models: string[] | null): ApiKey | null {
-    const changed = Number(this.db.prepare('UPDATE keys SET models = ? WHERE id = ? AND revoked IS NULL').run(models ? JSON.stringify(models) : null, id).changes)
-    return changed ? this.key(id) : null
+  /**
+   * Change a live key's models (null = every model) and/or rate limit (null = none); fields left out stay as they
+   * are. The gateway reads both on every request, so a change applies to the key's next request. Null if no live key has that id.
+   */
+  updateKey(id: string, patch: { models?: string[] | null; rpm?: number | null }): ApiKey | null {
+    if (!this.db.prepare('SELECT 1 FROM keys WHERE id = ? AND revoked IS NULL').get(id)) return null
+    if (patch.models !== undefined) this.db.prepare('UPDATE keys SET models = ? WHERE id = ?').run(patch.models ? JSON.stringify(patch.models) : null, id)
+    if (patch.rpm !== undefined) this.db.prepare('UPDATE keys SET rpm = ? WHERE id = ?').run(patch.rpm ?? 0, id)
+    return this.key(id)
   }
 
   revokeKey(id: string, now = Date.now()): boolean {

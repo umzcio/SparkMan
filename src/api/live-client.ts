@@ -1,6 +1,6 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
-  ActivityEvent, AlertRule, ApiKey, CreateKeyInput, BenchRun, BenchRunFilter, CatalogModel, StartBenchInput, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
+  ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, CatalogModel, StartBenchInput, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, NetworkState,
 } from './types'
@@ -21,7 +21,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   listLaunchers: 'deployments', createLauncher: 'deployments', updateLauncher: 'deployments', deleteLauncher: 'deployments', startLauncher: 'deployments', archiveLauncher: 'deployments', getLauncherLog: 'deployments',
   getGatewayInfo: 'gateway', getGatewaySeries: 'gateway', listRoutes: 'gateway',
   getUsage: 'usage',
-  listKeys: 'keys', createKey: 'keys', setKeyModels: 'keys', revokeKey: 'keys',
+  listKeys: 'keys', createKey: 'keys', updateKey: 'keys', revokeKey: 'keys',
   queryLogs: 'logs',
   listIncidents: 'alerts', resolveIncident: 'alerts', listAlertRules: 'alerts', setAlertRuleEnabled: 'alerts',
   listNodeUpdates: 'updates', listRollouts: 'updates', startRollout: 'updates', approveRollout: 'updates', cancelRollout: 'updates',
@@ -298,8 +298,8 @@ export class LiveClient implements SparkManClient {
     return call('POST', '/api/fleet/keys', input)
   }
 
-  setKeyModels(id: string, models: string[] | null): Promise<ApiKey> {
-    return call('POST', `/api/fleet/keys/${enc(id)}/models`, { models })
+  updateKey(id: string, input: UpdateKeyInput): Promise<ApiKey> {
+    return call('POST', `/api/fleet/keys/${enc(id)}`, input)
   }
 
   async revokeKey(id: string): Promise<void> {

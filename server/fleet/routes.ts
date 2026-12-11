@@ -13,6 +13,13 @@ const nid = (c: Context) => c.req.param('id') ?? ''
 const RANGES = new Set<TimeRange>(['15m', '1h', '6h', '24h', '7d'])
 const HEARTBEAT_MS = 15_000
 
+const KEY_RPM_ERROR = 'rateLimitRpm must be a whole number from 1 to 100000, or null for no limit'
+/** A key's rate limit from a request body: null = none (also absent or 0), 1–100000, or undefined if invalid. */
+function keyRpm(v: unknown): number | null | undefined {
+  if (v === undefined || v === null || v === 0) return null
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100_000 ? v : undefined
+}
+
 const KEY_MODELS_ERROR = 'models must be null (every model) or a non-empty list of model names'
 /** A key's model scope from a request body: null = every model, a de-duplicated list, or undefined if invalid. */
 function keyModels(v: unknown): string[] | null | undefined {
@@ -249,22 +256,34 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; rateLimitRpm?: unknown; models?: unknown }
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : ''
       if (!name) return c.json({ error: 'name is required' }, 400)
-      const r = body.rateLimitRpm
-      const rpm = r === undefined || r === null || r === 0 ? null : typeof r === 'number' && r >= 1 && r <= 100_000 ? Math.round(r) : undefined
-      if (rpm === undefined) return c.json({ error: 'rateLimitRpm must be 1–100000, or null for no limit' }, 400)
+      const rpm = keyRpm(body.rateLimitRpm)
+      if (rpm === undefined) return c.json({ error: KEY_RPM_ERROR }, 400)
       const models = keyModels(body.models)
       if (models === undefined) return c.json({ error: KEY_MODELS_ERROR }, 400)
       const created = gateway.createKey(name, rpm, models)
       fleet.recordActivity('key', `API key "${name}" created${models ? ` for ${models.join(', ')}` : ''}`)
       return created
     }))
-    app.post(`${base}/keys/:id/models`, wrap(async (c) => {
-      const body = (await c.req.json().catch(() => ({}))) as { models?: unknown }
-      const models = keyModels(body.models)
-      if (models === undefined) return c.json({ error: KEY_MODELS_ERROR }, 400)
-      const key = gateway.setKeyModels(nid(c), models)
+    app.post(`${base}/keys/:id`, wrap(async (c) => {
+      const body = (await c.req.json().catch(() => ({}))) as { models?: unknown; rateLimitRpm?: unknown }
+      const patch: { models?: string[] | null; rpm?: number | null } = {}
+      if ('models' in body) {
+        const models = keyModels(body.models)
+        if (models === undefined) return c.json({ error: KEY_MODELS_ERROR }, 400)
+        patch.models = models
+      }
+      if ('rateLimitRpm' in body) {
+        const rpm = keyRpm(body.rateLimitRpm)
+        if (rpm === undefined) return c.json({ error: KEY_RPM_ERROR }, 400)
+        patch.rpm = rpm
+      }
+      const key = gateway.updateKey(nid(c), patch)
       if (!key) throw new FleetError('not-found', 'No active key with that id')
-      fleet.recordActivity('key', `API key "${key.name}" now ${models ? `limited to ${models.join(', ')}` : 'allowed every model'}`)
+      const what = [
+        patch.models !== undefined && (key.models ? `models ${key.models.join(', ')}` : 'every model'),
+        patch.rpm !== undefined && (key.rateLimitRpm ? `${key.rateLimitRpm} requests/min` : 'no rate limit'),
+      ].filter(Boolean)
+      if (what.length) fleet.recordActivity('key', `API key "${key.name}" now: ${what.join('; ')}`)
       return key
     }))
     app.post(`${base}/keys/:id/revoke`, wrap((c) => {

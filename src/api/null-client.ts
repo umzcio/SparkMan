@@ -61,7 +61,7 @@ export class NullClient implements SparkManClient {
   }
   async listKeys(): Promise<ApiKey[]> { return [] }
   createKey(): Promise<{ key: ApiKey; secret: string }> { return notConnected('API keys') }
-  setKeyModels(): Promise<ApiKey> { return notConnected('API keys') }
+  updateKey(): Promise<ApiKey> { return notConnected('API keys') }
   revokeKey(): Promise<void> { return notConnected('API keys') }
   async queryLogs(input: LogQueryInput): Promise<LogQueryResult> {
     const to = Date.now()

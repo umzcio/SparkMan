@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { useKeys, useRevokeKey, useSetKeyModels } from '@/api/hooks'
+import { useKeys, useRevokeKey, useUpdateKey } from '@/api/hooks'
 import type { ApiKey } from '@/api/types'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
@@ -13,6 +13,7 @@ import { formatNumber, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { CreateKeyDialog } from './create-key-dialog'
 import { ModelScope } from './model-scope'
+import { parseRpm, RateLimitField } from './rate-limit-field'
 import { stagger } from '@/lib/motion'
 import { StatusLine } from '@/components/status-line'
 import { useKeysStatus } from '@/features/status/page-status'
@@ -84,7 +85,7 @@ export function KeysPage() {
                           ) : (
                             <div className="flex justify-end gap-1">
                               <Button size="sm" variant="ghost" onClick={() => setEditing(k)}>
-                                Models
+                                Edit
                               </Button>
                               <Button size="sm" variant="ghost" onClick={() => setRevoking(k)}>
                                 Revoke
@@ -102,7 +103,7 @@ export function KeysPage() {
         </QueryState>
       </PageBody>
       <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} />
-      <EditModelsDialog key={editing?.id ?? 'none'} apiKey={editing} onClose={() => setEditing(null)} />
+      <EditKeyDialog key={editing?.id ?? 'none'} apiKey={editing} onClose={() => setEditing(null)} />
       <Dialog open={revoking !== null} onOpenChange={(o) => !o && setRevoking(null)}>
         <DialogContent>
           <DialogHeader>
@@ -129,9 +130,10 @@ export function KeysPage() {
   )
 }
 
-function EditModelsDialog({ apiKey, onClose }: { apiKey: ApiKey | null; onClose: () => void }) {
-  const save = useSetKeyModels()
+function EditKeyDialog({ apiKey, onClose }: { apiKey: ApiKey | null; onClose: () => void }) {
+  const save = useUpdateKey()
   const [models, setModels] = useState<string[] | null>(apiKey?.models ?? null)
+  const [limit, setLimit] = useState({ limited: apiKey?.rateLimitRpm != null, text: apiKey?.rateLimitRpm != null ? String(apiKey.rateLimitRpm) : '' })
   return (
     <Dialog open={apiKey !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -139,19 +141,20 @@ function EditModelsDialog({ apiKey, onClose }: { apiKey: ApiKey | null; onClose:
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if (apiKey) save.mutate({ id: apiKey.id, models }, { onSuccess: onClose })
+            if (apiKey) save.mutate({ id: apiKey.id, input: { models, rateLimitRpm: limit.limited ? parseRpm(limit.text) : null } }, { onSuccess: onClose })
           }}
         >
           <DialogHeader>
-            <DialogTitle>Models for {apiKey?.name}</DialogTitle>
+            <DialogTitle>Edit {apiKey?.name}</DialogTitle>
             <DialogDescription>Takes effect on the key’s next request. The key itself doesn’t change.</DialogDescription>
           </DialogHeader>
           <ModelScope value={models} onChange={setModels} />
+          <RateLimitField limited={limit.limited} text={limit.text} onChange={setLimit} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={models?.length === 0 || save.isPending}>
+            <Button type="submit" disabled={models?.length === 0 || (limit.limited && parseRpm(limit.text) === null) || save.isPending}>
               Save
             </Button>
           </DialogFooter>

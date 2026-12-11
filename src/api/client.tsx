@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  AlertRule, ApiKey, CreateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FailureInjection, FleetNode, FleetSummary,
+  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
@@ -47,8 +47,8 @@ export interface SparkManClient {
   getUsage(range: TimeRange): Promise<UsageReport>
   listKeys(): Promise<ApiKey[]>
   createKey(input: CreateKeyInput): Promise<{ key: ApiKey; secret: string }>
-  /** Change which models a live key may use (null = every model). */
-  setKeyModels(id: string, models: string[] | null): Promise<ApiKey>
+  /** Change a live key's models and/or rate limit; applies to its next request. */
+  updateKey(id: string, input: UpdateKeyInput): Promise<ApiKey>
   revokeKey(id: string): Promise<void>
   queryLogs(input: LogQueryInput): Promise<LogQueryResult>
   listIncidents(): Promise<Incident[]>

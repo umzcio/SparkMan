@@ -2,7 +2,7 @@ import { validatePolicy, type CoolingPolicy, type Thermal } from '@/lib/cooling'
 import { parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
-  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, CreateDeploymentInput, Deployment, DeploymentStatus, FailureInjection,
+  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, CreateDeploymentInput, Deployment, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
@@ -662,12 +662,15 @@ export class Simulator {
     return { key: { ...pub }, secret }
   }
 
-  setKeyModels(id: string, models: string[] | null): ApiKey {
+  updateKey(id: string, input: UpdateKeyInput): ApiKey {
     const key = this.keys.find((k) => k.id === id && k.revokedAt === null)
     if (!key) throw new SimError('not_found', `Key ${id} not found`)
-    if (models !== null && !models.length) throw new SimError('invalid', 'Pick at least one model, or allow every model')
-    key.models = models === null ? null : [...new Set(models)]
-    this.log('key', `API key ${key.name} ${key.models ? `limited to ${key.models.join(', ')}` : 'allowed every model'}`, null)
+    const { models, rateLimitRpm } = input
+    if (models !== undefined && models !== null && !models.length) throw new SimError('invalid', 'Pick at least one model, or allow every model')
+    if (rateLimitRpm !== undefined && rateLimitRpm !== null && !(Number.isInteger(rateLimitRpm) && rateLimitRpm >= 1 && rateLimitRpm <= 100_000)) throw new SimError('invalid', 'Rate limit must be 1–100000 requests per minute')
+    if (models !== undefined) key.models = models === null ? null : [...new Set(models)]
+    if (rateLimitRpm !== undefined) key.rateLimitRpm = rateLimitRpm
+    this.log('key', `API key ${key.name} updated`, null)
     this.changed('keys')
     const { share: _share, ...pub } = key
     return { ...pub }

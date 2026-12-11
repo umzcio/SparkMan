@@ -172,6 +172,14 @@ export interface ApiKey {
   requests24h: number
 }
 
+/** Fields left out stay as they are. */
+export interface UpdateKeyInput {
+  /** null = every model */
+  models?: string[] | null
+  /** null = no limit */
+  rateLimitRpm?: number | null
+}
+
 export interface CreateKeyInput {
   name: string
   /** null or absent = every model */

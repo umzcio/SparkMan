@@ -136,7 +136,7 @@ describe('gateway', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
     expect(db.requestsBetween(0, Date.now() + 1).at(-1)).toMatchObject({ model: 'qwen', status: 404, error: 'not in key scope' })
     expect((await post('/v1/chat/completions', { model: 'glm' }, auth.authorization)).status).toBe(200)
-    db.setKeyModels(scoped.key.id, null)
+    db.updateKey(scoped.key.id, { models: null })
     expect((await post('/v1/chat/completions', { model: 'qwen' }, auth.authorization)).status).toBe(200)
   })
 
@@ -145,6 +145,10 @@ describe('gateway', () => {
     const open = db.createKey('open', null)
     expect(db.listKeys().find((k) => k.id === open.key.id)).toMatchObject({ rateLimitRpm: null, models: null })
     for (let i = 0; i < 5; i++) expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(200)
+    db.updateKey(open.key.id, { rpm: 1 })
+    expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(429)
+    db.updateKey(open.key.id, { rpm: null })
+    expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(200)
   })
 
   it('refuses to route on a stale table', async () => {

@@ -7,21 +7,19 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ModelScope } from './model-scope'
-
-const LIMITS = ['none', '60', '120', '300', '600']
+import { parseRpm, RateLimitField } from './rate-limit-field'
 
 export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const create = useCreateKey()
   const [name, setName] = useState('')
-  const [limit, setLimit] = useState('none')
+  const [limit, setLimit] = useState({ limited: false, text: '' })
   const [models, setModels] = useState<string[] | null>(null)
   const [secret, setSecret] = useState<string | null>(null)
 
   const close = () => {
     setName('')
-    setLimit('none')
+    setLimit({ limited: false, text: '' })
     setModels(null)
     setSecret(null)
     onOpenChange(false)
@@ -56,7 +54,7 @@ export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenC
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault()
-              create.mutate({ name, models, rateLimitRpm: limit === 'none' ? null : Number(limit) }, { onSuccess: (r) => setSecret(r.secret) })
+              create.mutate({ name, models, rateLimitRpm: limit.limited ? parseRpm(limit.text) : null }, { onSuccess: (r) => setSecret(r.secret) })
             }}
           >
             <DialogHeader>
@@ -68,26 +66,12 @@ export function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Input id="key-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="claude-code-laptop" autoFocus />
             </div>
             <ModelScope value={models} onChange={setModels} />
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="key-limit">Rate limit</Label>
-              <Select value={limit} onValueChange={setLimit}>
-                <SelectTrigger id="key-limit" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {LIMITS.map((l) => (
-                    <SelectItem key={l} value={l}>
-                      {l === 'none' ? 'No limit' : `${l} requests / minute`}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <RateLimitField limited={limit.limited} text={limit.text} onChange={setLimit} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={close}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!name.trim() || models?.length === 0 || create.isPending}>
+              <Button type="submit" disabled={!name.trim() || models?.length === 0 || (limit.limited && parseRpm(limit.text) === null) || create.isPending}>
                 Create
               </Button>
             </DialogFooter>
