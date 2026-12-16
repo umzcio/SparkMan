@@ -145,6 +145,7 @@ describe('cleanup on a node (node script run locally)', () => {
     goodCopy('models/Doc-Named-1')
     write('recipe/README.md', 'Tested with $HOME/models/Doc-Named-1\n')
     write('recipe/logs/run.log', 'loading /x/models/Doc-Named-1\n')
+    write('recipe/serve.sh', '#!/bin/bash\n# was: MODEL=$HOME/models/Doc-Named-1\n  // or Doc-Named-1\nexec true\n')
     // a launcher on another node naming "good" does not keep it here
     write('other/start.sh', 'MODEL_DIR=$HOME/models/good\n')
     const p = await plan([launcher({}), launcher({ id: 'ln-2', name: 'Elsewhere', nodeIds: ['n2'], dir: '~/other' })])

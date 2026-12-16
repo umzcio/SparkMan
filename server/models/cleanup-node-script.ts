@@ -342,7 +342,8 @@ def grep():
                 nfiles += 1
                 if nfiles > 50000:
                     break
-                text = data.decode('utf-8', 'replace')
+                # whole-line comments (#, //) describe; they don't configure
+                text = '\n'.join(l for l in data.decode('utf-8', 'replace').splitlines() if not l.lstrip().startswith(('#', '//')))
                 if REQ.get('tokens'):
                     for m in PATH_RE.finditer(text):
                         tokens.add(m.group(1))

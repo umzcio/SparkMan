@@ -7,7 +7,7 @@
  *     (bookkeeping files are ignored: the pin, `.copied`, `SHA256SUMS*`, `.cache/huggingface/` download metadata);
  *     an HF cache folder (`models--org--name`) needs every snapshot verified and no blob that no snapshot uses;
  *   - no launcher whose nodes include this node names it: its model field, or a line in its recipe folder (on
- *     the head) naming the folder's name, HF repo id or a path to it (docs, logs and patches don't count), or the
+ *     the head) naming the folder's name, HF repo id or a path to it (docs, logs, patches and comment lines don't count), or the
  *     folder lies inside its recipe folder or holds it;
  *   - no running container mounts it (or a folder above it), and no process this account can see has it open;
  *   - it carries no keep pin (a `.sparkman-keep` file in the folder).
