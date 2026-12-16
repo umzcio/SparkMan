@@ -358,7 +358,10 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
       }
     }
   }
-  const entries = await retry(() => deps.library.entries())
+  // a partial download's list is never a match: its copies count as "not in library"
+  const all = await retry(() => deps.library.entries())
+  const entries = all.filter((e) => !e.problem)
+  for (const e of all) if (e.problem) notes.push(`library entry ${e.key} not used for matching: ${e.problem}`)
   const lists = new Map<string, LibraryFile[]>()
   await pool(entries, 3, async (e) => {
     lists.set(e.key, await retry(() => deps.library.files(e.key)))

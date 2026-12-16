@@ -47,7 +47,7 @@ function goodCopy(rel: string) {
   write(`${rel}/model.safetensors`, WEIGHTS)
 }
 
-function library(extra: Record<string, [string, Buffer | string][]> = {}): LibraryReader {
+function library(extra: Record<string, [string, Buffer | string][]> = {}, problems: Record<string, string> = {}): LibraryReader {
   const lists: Record<string, [string, Buffer | string][]> = {
     Fam__good: [['config.json', CONFIG], ['model.safetensors', WEIGHTS], ['README.md', 'library-only file']],
     'Fam__hub__models--org--Name__snapshots__rev1': [['config.json', CONFIG], ['model.safetensors', WEIGHTS]],
@@ -55,7 +55,7 @@ function library(extra: Record<string, [string, Buffer | string][]> = {}): Libra
   }
   const files = (key: string): LibraryFile[] => lists[key].map(([p, d]) => ({ path: p, sha256: sha(d), bytes: Buffer.byteLength(d) }))
   return {
-    entries: async () => Object.keys(lists).map((key) => ({ key, path: key.split('__').join('/'), files: lists[key].length, bytes: 0, madeAt: '', kind: key.includes('__hub__') ? 'hf' : 'plain', repo: null, revision: null }) as LibraryEntry),
+    entries: async () => Object.keys(lists).map((key) => ({ key, path: key.split('__').join('/'), files: lists[key].length, bytes: 0, madeAt: '', kind: key.includes('__hub__') ? 'hf' : 'plain', repo: null, revision: null, problem: problems[key] ?? null }) as LibraryEntry),
     files: async (key) => files(key),
   }
 }
@@ -166,6 +166,14 @@ describe('cleanup on a node (node script run locally)', () => {
     const res = await applyPlan(p, local, () => {}, fakeDocker([]))
     expect(res.every((r) => r.ok)).toBe(true)
     expect(readdirSync(path.join(home, 'models')).sort()).toEqual(['flipped', 'named', 'pinned', 'stranger'])
+  })
+
+  it('never matches a partial library entry', async () => {
+    write('models/partial/model-00001-of-00009.safetensors', WEIGHTS)
+    const lib = library({ Fam__partial: [['model-00001-of-00009.safetensors', WEIGHTS]] }, { Fam__partial: 'a partial download (2 of 9 shards)' })
+    const p = await plan([], { lib })
+    expect(verdict(p, 'models/partial')).toMatchObject({ removable: false, keys: [], reasons: ['not in library'] })
+    expect(p.notes.join(' ')).toContain('Fam__partial not used for matching: a partial download')
   })
 
   it('keeps a folder a running container mounts, or one above it', async () => {
