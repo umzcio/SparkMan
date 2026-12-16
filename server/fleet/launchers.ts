@@ -203,7 +203,7 @@ export class LauncherManager {
     if (this.all().some((l) => l.id !== id && l.name === v.name)) throw new Error(`A launcher named ${v.name} exists`)
     // while it runs, only what describes the model may change; how it starts and stops is fixed
     const running = cur.state !== 'idle' && cur.state !== 'failed'
-    if (running && LOCKED.some((k) => JSON.stringify(v[k]) !== JSON.stringify(cur[k]))) throw new Error(`Stop ${cur.name} before changing its nodes, folder, scripts, port or root setting`)
+    if (running && LOCKED.some((k) => JSON.stringify(v[k]) !== JSON.stringify(cur[k]))) throw new Error(`Stop ${cur.name} before changing its nodes, folder, scripts, port, root setting or model`)
     this.save({ ...cur, ...v })
     this.host.changed('deployments')
     return this.list().find((x) => x.id === id)!
