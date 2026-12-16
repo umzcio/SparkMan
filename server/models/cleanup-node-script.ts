@@ -18,7 +18,7 @@ PIN = REQ.get('pin', '.sparkman-keep')
 WEIGHT = re.compile(r'(\.safetensors|\.gguf)$|^pytorch_model.*\.bin$|^consolidated.*\.pth$')
 SKIP = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'site-packages', '.npm', '.cargo', '.rustup',
         '.triton', '.nv', 'snap', '.local', '.vscode-server', '.cursor-server'}
-HF_KEEP = {'refs', '.no_exist', '.locks'}
+HF_KEEP = {'refs', '.no_exist', '.locks', 'trees'}
 
 def out(v):
     sys.stdout.write(json.dumps(v))
@@ -311,8 +311,9 @@ PATH_RE = re.compile(r'(?<![\w$.-])((?:~|\$HOME|\$\{HOME\}|/[A-Za-z0-9._+-]+)(?:
 
 def grep():
     pats = [p for p in REQ.get('patterns', []) if p]
-    hits, tokens, nfiles = [], set(), 0
+    hits, bydir, nfiles = [], {}, 0
     for d in REQ['dirs']:
+        tokens = bydir.setdefault(d, set())
         root = expand(d)
         if not os.path.isdir(root):
             hits.append({'dir': d, 'missing': True})
@@ -346,7 +347,7 @@ def grep():
                         for line in text.splitlines():
                             if p in line:
                                 hits.append({'dir': d, 'file': os.path.relpath(fp, root), 'pattern': p, 'line': line.strip()[:300]})
-    out({'hits': hits, 'tokens': sorted(tokens)[:5000], 'files': nfiles})
+    out({'hits': hits, 'tokens': {d: sorted(t)[:5000] for d, t in bydir.items()}, 'files': nfiles})
 
 def delete():
     p = REQ['path']

@@ -155,6 +155,26 @@ export function namesIn(line: string, name: string): boolean {
   return new RegExp(`${before}${esc(name)}(?![A-Za-z0-9_+-]|\\.[A-Za-z0-9])`).test(line)
 }
 
+const shellHome = (p: string, home: string) => p.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home)
+
+/**
+ * Does a path a recipe mentions point at `folder`? Yes when it is the folder, lies inside it, holds it (unless it
+ * is a generic root like the home folder or the HF cache), or is a name prefix built from a variable
+ * (`$HOME/.cache/x/engram-${REV:0:8}` is seen as `$HOME/.cache/x/engram-`).
+ */
+export function pathNames(token: string, folder: string, home: string): boolean {
+  const t = shellHome(token, home).replace(/\/+$/, '')
+  if (!t.startsWith('/')) return false
+  if (inside(t, folder)) return true
+  const generic = new Set(['', '/home', '/tmp', '/var', '/var/tmp', '/srv', '/mnt', '/data', home, `${home}/models`, `${home}/.cache`, `${home}/.cache/huggingface`, `${home}/.cache/huggingface/hub`])
+  if (generic.has(t)) return false
+  if (inside(folder, t)) return true
+  // a partial last component: the recipe completes it from a variable
+  const cut = t.lastIndexOf('/')
+  const partial = t.slice(cut + 1)
+  return cut > 0 && /[-_.]$/.test(t) && partial.length >= 2 && !/^models-+$/.test(partial) && folder.startsWith(t)
+}
+
 /** the names a recipe would use for a folder: its own name and, for an HF cache folder, its repo id */
 export function folderNames(path: string): string[] {
   const base = path.split('/').filter(Boolean).pop() ?? path
@@ -303,11 +323,16 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
   // 1. paths the launchers' recipes name, so their folders are scanned even outside the usual roots
   log(`launchers with ${opts.node}: ${mine.length} (recipes on ${[...heads.keys()].join(', ') || 'no head'})`)
   const tokens = new Set<string>()
+  /** "head:dir" -> path-like strings in that recipe folder */
+  const recipePaths = new Map<string, string[]>()
   const missingRecipe = new Set<string>()
   for (const [head, ls] of heads) {
-    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns: [], tokens: true }, 300_000)) as { hits: { dir: string; missing?: boolean }[]; tokens: string[] }
+    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns: [], tokens: true }, 300_000)) as { hits: { dir: string; missing?: boolean }[]; tokens: Record<string, string[]> }
     for (const h of r.hits) if (h.missing) missingRecipe.add(`${head}:${h.dir}`)
-    for (const t of r.tokens) tokens.add(t)
+    for (const [dir, ts] of Object.entries(r.tokens)) {
+      recipePaths.set(`${head}:${dir}`, ts)
+      for (const t of ts) tokens.add(t)
+    }
   }
 
   // 2. the node's model folders
@@ -407,6 +432,9 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
       for (const h of hits) {
         if (h.head !== l.nodeIds[0] || h.dir !== l.dir || !own.includes(h.pattern) || !namesIn(h.line, h.pattern)) continue
         namedBy.add(`${label}: ${l.dir}/${h.file}`)
+      }
+      for (const t of recipePaths.get(`${l.nodeIds[0]}:${l.dir}`) ?? []) {
+        if (pathNames(t, f.path, scan.home)) namedBy.add(`${label}: path ${t}`)
       }
       if (missingRecipe.has(`${l.nodeIds[0]}:${l.dir}`)) namedBy.add(`${label}: recipe folder ${l.dir} missing on ${l.nodeIds[0]}, can't check`)
     }

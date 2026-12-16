@@ -5,7 +5,7 @@ import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, 
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { applyPlan, candidates, folderNames, formatPlan, freedTogether, indexLibrary, matchUnit, namesIn, nodeCallVia, planCleanup, type LauncherRef, type LibraryReader, type NodeCall, type NodeFile } from './cleanup.ts'
+import { applyPlan, candidates, pathNames, folderNames, formatPlan, freedTogether, indexLibrary, matchUnit, namesIn, nodeCallVia, planCleanup, type LauncherRef, type LibraryReader, type NodeCall, type NodeFile } from './cleanup.ts'
 import type { LibraryEntry, LibraryFile } from './library.ts'
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
@@ -91,6 +91,20 @@ describe('cleanup helpers', () => {
     expect(namesIn('MODEL_DIR=$HOME/models/good/', 'good')).toBe(true)
     expect(namesIn('MODEL_ID=org/Name-X', 'org/Name-X')).toBe(true)
     expect(folderNames('/h/.cache/huggingface/hub/models--org--Name-X')).toEqual(['models--org--Name-X', 'org/Name-X'])
+  })
+
+  it('reads recipe paths: the folder, inside it, above it (not generic roots), or a prefix built from a variable', () => {
+    const h = '/home/u'
+    expect(pathNames('$HOME/models/X', '/home/u/models/X', h)).toBe(true)
+    expect(pathNames('~/models/X/model.safetensors', '/home/u/models/X', h)).toBe(true)
+    expect(pathNames('$HOME/.cache/tf-x', '/home/u/.cache/tf-x/engram-1bae0e10', h)).toBe(true)
+    expect(pathNames('$HOME/.cache/tf-x/engram-', '/home/u/.cache/tf-x/engram-1bae0e10', h)).toBe(true)
+    expect(pathNames('${HOME}/.cache/huggingface', '/home/u/.cache/huggingface/hub/models--a--b', h)).toBe(false)
+    expect(pathNames('/home/u/models', '/home/u/models/X', h)).toBe(false)
+    expect(pathNames('$HOME/models/X-', '/home/u/models/X-2', h)).toBe(true)
+    expect(pathNames('$HOME/.cache/huggingface/hub/models--', '/home/u/.cache/huggingface/hub/models--a--b', h)).toBe(false)
+    expect(pathNames('$HOME/models/Y', '/home/u/models/X', h)).toBe(false)
+    expect(pathNames('$HOME/models/X2', '/home/u/models/X', h)).toBe(false)
   })
 
   it('picks candidates by path and size, then matches only on full hashes', () => {
@@ -236,6 +250,14 @@ describe('cleanup on a node (node script run locally)', () => {
     expect(verdict(p, 'models/good')!.removable).toBe(false)
     expect(verdict(p, 'models/good')!.problems).toEqual(['copy in progress: sub.part'])
     expect(verdict(p, 'models/other.part')).toMatchObject({ removable: false, reasons: ['unverifiable content'], problems: ['copy in progress'] })
+  })
+
+  it('keeps a folder a recipe reaches through a variable-built path', async () => {
+    goodCopy('.cache/tf-x/engram-1bae0e10')
+    write('recipe/config.sh', 'ENGRAM_DIR="${ENGRAM_DIR:-\\$HOME/.cache/tf-x/engram-${REV:0:8}}"\n')
+    // not under the default roots, so scan it as a root
+    const q = await planCleanup({ node: 'n1', roots: ['~/.cache/tf-x'], docker: fakeDocker([]) }, { call: local, library: library(), launchers: [launcher({})] })
+    expect(verdict(q, '.cache/tf-x/engram-1bae0e10')).toMatchObject({ verified: true, removable: false, reasons: ['named by a launcher'] })
   })
 
   it('refuses to delete a folder that changed after the check', async () => {
