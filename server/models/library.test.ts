@@ -38,6 +38,9 @@ describe('library reader', () => {
     expect(idx.map((e) => e.key)).toEqual(['Fam__hub__models--org--Name-1__snapshots__0123abcd', 'Fam__plain'])
     expect(idx[0]).toMatchObject({ kind: 'hf', repo: 'org/Name-1', revision: '0123abcd', files: 3, bytes: 1000 })
     expect(idx[1]).toMatchObject({ kind: 'plain', repo: null, path: 'Fam/plain' })
+    // the header names the columns, whatever their order
+    const named = parseIndex(`key\tpath\tfiles\tbytes\tmade_at\tsource\nFam__plain\tFam/plain\t4\t99\tt\tblob-names\n`)
+    expect(named).toEqual([expect.objectContaining({ key: 'Fam__plain', files: 4, bytes: 99, madeAt: 't' })])
   })
 
   it('joins the list with library sizes and fails on a listed file that is missing', async () => {

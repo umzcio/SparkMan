@@ -16,7 +16,8 @@
  *   key        the entry folder's path relative to the library root, with "/" replaced by "__". For Hugging Face
  *              cache entries the folder is the snapshot: <Family>/hub/models--<org>--<name>/snapshots/<rev>.
  *   <key>.sha256   `<64 hex sha256>  <path relative to the entry folder>` per line, sorted, symlinks followed.
- *   INDEX.tsv  key, file count, total bytes, made-at; tab-separated, one entry per line (a header line is skipped).
+ *   INDEX.tsv  tab-separated, one entry per line; a header row names the columns (key, path, files, bytes, made_at,
+ *              source); without a header the order is key, files, bytes, made-at.
  */
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -108,14 +109,25 @@ export function parseHashList(text: string): HashLine[] {
   return out
 }
 
-/** INDEX.tsv: key, files, bytes, made-at. A header row (non-numeric file count) and blank lines are skipped. */
+/**
+ * INDEX.tsv: one entry per line, tab-separated. A header row names the columns (key, files, bytes, made_at; others such
+ * as path or source are ignored); without one the order is key, files, bytes, made-at. Rows that don't parse are skipped.
+ */
 export function parseIndex(text: string): LibraryEntry[] {
   const out: LibraryEntry[] = []
+  let col = { key: 0, files: 1, bytes: 2, made: 3 }
   for (const raw of text.split('\n')) {
     const cols = raw.replace(/\r$/, '').split('\t')
-    if (cols.length < 3 || !/^\d+$/.test(cols[1] ?? '') || !/^\d+$/.test(cols[2] ?? '')) continue
+    if (cols[0] === 'key') {
+      const at = (names: string[], d: number) => { const i = cols.findIndex((c) => names.includes(c.trim().toLowerCase())); return i >= 0 ? i : d }
+      col = { key: 0, files: at(['files', 'file_count', 'count'], 1), bytes: at(['bytes', 'total_bytes', 'size'], 2), made: at(['made_at', 'made-at', 'madeat'], 3) }
+      continue
+    }
+    const files = cols[col.files] ?? ''
+    const bytes = cols[col.bytes] ?? ''
+    if (!/^\d+$/.test(files) || !/^\d+$/.test(bytes)) continue
     try {
-      out.push(describe(cols[0], Number(cols[1]), Number(cols[2]), cols[3] ?? ''))
+      out.push(describe(cols[col.key], Number(files), Number(bytes), cols[col.made] ?? ''))
     } catch {
       // not a valid key: skip the row rather than fail the whole index
     }
