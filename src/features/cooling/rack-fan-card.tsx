@@ -14,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { DEFAULT_RACK_POLICY, RACK_TEMP_MAX, RACK_TEMP_MIN, rackReasonText, validateRackPolicy } from '@/lib/cooling'
 import { formatDateTime, formatTimeTick } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { COOLING_RANGES } from './cooling-history'
 import { CurveChart } from './curve-editor'
 import { FanSparkline } from './fan-card'
 import { RACK_AIR_COLOR, RACK_COLOR } from './fan-colors'
@@ -140,7 +141,7 @@ function RackAir({ rack }: { rack: RackFan }) {
   const any = data.some((p) => p.air !== null)
   return (
     <div className="flex min-h-40 flex-col gap-2 rounded-md border px-3 py-2.5" data-testid="rack-air">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <Thermometer className="mt-1 size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-3">
@@ -152,7 +153,7 @@ function RackAir({ rack }: { rack: RackFan }) {
             {rack.probeSeen ? `DS18B20 ${rack.probeId}` : rack.supported ? 'A DS18B20 probe on the Pico shows up here once plugged in; Rack air mode unlocks then.' : ''}
           </p>
         </div>
-        <TimeRangeToggle value={range} onChange={setRange} ranges={['15m', '1h']} />
+        <TimeRangeToggle value={range} onChange={setRange} ranges={COOLING_RANGES} />
       </div>
       {any ? (
         <ChartContainer config={AIR_CONFIG} className="aspect-auto min-h-28 w-full flex-1" data-testid="rack-air-chart">

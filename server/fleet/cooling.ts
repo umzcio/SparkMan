@@ -6,7 +6,7 @@ import {
   DEFAULT_POLICY, DEFAULT_RACK_POLICY, RACK_SMOOTHING, rackTarget, stepDuty, validatePolicy, validateRackPolicy, zoneTarget,
   type CoolingPolicy, type DutyState, type FanReason, type RackPolicy, type RackReason, type Thermal,
 } from '../../src/lib/cooling.ts'
-import { RANGE_MS, SERIES_POINTS, type FleetDb } from './db.ts'
+import type { FleetDb } from './db.ts'
 
 // The rack's front fans and its rack fan: a Pico on USB (firmware/pico-fan) applies PWM and reads tach; this
 // decides the speeds. The rack fan (on the rack's roof) is its own channel with its own modes, apart from the
@@ -24,7 +24,10 @@ const SILENT_MS = 3_000
 /** a stopped P14 takes 6–8 s to spin up, so a stall needs longer than that */
 const STALL_MS = 15_000
 const STALL_RPM = 50
-const HISTORY_MS = 2 * 3_600_000
+/** history goes to the fleet db every this many ticks: 2 s, the node metrics' cadence */
+const STORE_EVERY = 2
+/** a failing db write is logged at most this often; the fans don't wait on it */
+const STORE_LOG_MS = 60_000
 const RETRY_MS = 5_000
 const LINK_ALERT_MS = 30_000
 /** the rack fan's Pico channel (after the three front fans), for the tach test */
@@ -224,7 +227,9 @@ export class CoolingManager {
   private fans: FanRuntime[]
   private rack: RackRuntime
   private report: (PicoReport & { at: number }) | null = null
-  private history: CoolingPoint[] = []
+  /** the latest control step's readings (history lives in the fleet db) */
+  private last: CoolingPoint | null = null
+  private storeErrorAt = 0
   private timer: NodeJS.Timeout | null = null
   private ticks = 0
   private silentSince: number | null = null
@@ -295,7 +300,7 @@ export class CoolingManager {
     const connected = this.connected(now)
     this.silentSince = connected ? null : (this.silentSince ?? now)
     const failsafe = this.failsafe(now)
-    const point: CoolingPoint = { t: now, duty: {}, rpm: {}, zoneTempC: {} }
+    const point: CoolingPoint = { t: now, duty: {}, rpm: {}, zoneTempC: {}, zoneNode: {} }
     this.fans.forEach((f, i) => {
       const zone = f.nodeIds.filter((id) => !this.host.away(id)).map((id) => ({ id, thermal: this.host.thermal(id) }))
       if (f.manualDuty !== null) {
@@ -312,21 +317,35 @@ export class CoolingManager {
       if (failsafe) f.reason = { kind: 'failsafe' }
       const rpm = connected ? (this.report!.rpm[ch] ?? 0) : 0
       f.zeroSince = connected && applied >= 20 && rpm < STALL_RPM ? (f.zeroSince ?? now) : null
-      const temps = zone.flatMap((z) => (z.thermal ? [z.thermal.gpuTempC] : []))
+      const hottest = zone.reduce<{ id: string; t: number } | null>((h, z) => (z.thermal && (!h || z.thermal.gpuTempC > h.t) ? { id: z.id, t: z.thermal.gpuTempC } : h), null)
       point.duty[f.id] = Math.round(applied)
       point.rpm[f.id] = rpm
-      point.zoneTempC[f.id] = temps.length ? Math.max(...temps) : null
+      point.zoneTempC[f.id] = hottest ? hottest.t : null
+      point.zoneNode![f.id] = hottest ? hottest.id : null
     })
     const duty: number[] = []
     this.fans.forEach((f, i) => (duty[PICO_CHANNEL[i]] = Math.round(f.state?.duty ?? 100)))
     const rack = this.stepRack(now, connected, failsafe)
     if (rack) point.rack = rack
     this.link.send(duty, Math.round(this.rack.state?.duty ?? 100))
-    this.history.push(point)
-    while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift()
+    this.last = point
     this.alerts(now)
+    ++this.ticks
+    if (this.ticks % STORE_EVERY === 0) this.store(point)
     // the page polls on this topic; every other second is plenty for spinning blades
-    if (++this.ticks % 2 === 0) this.host.changed()
+    if (this.ticks % 2 === 0) this.host.changed()
+  }
+
+  /** Keep a point in the fleet db. Never throws: a full disk or a locked db must not stop the fans. */
+  private store(point: CoolingPoint): void {
+    try {
+      this.db.addCoolingPoint(point)
+    } catch (e) {
+      if (point.t - this.storeErrorAt >= STORE_LOG_MS) {
+        this.storeErrorAt = point.t
+        console.warn(`[cooling] can't save cooling history: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
   }
 
   /** the Pico's rack fields, when it is talking and its firmware has them */
@@ -391,7 +410,7 @@ export class CoolingManager {
     const r = this.rack
     const connected = this.connected(now)
     const rep = this.rackReport(connected)
-    const last = this.history.at(-1)?.rack
+    const last = this.last?.rack
     const supported = rep !== null || (!connected && this.report?.rack !== undefined)
     return {
       name: 'Rack fan',
@@ -413,7 +432,7 @@ export class CoolingManager {
 
   state(): CoolingState {
     const now = this.now()
-    const last = this.history.at(-1)
+    const last = this.last
     return {
       controller: {
         connected: this.connected(now),
@@ -443,20 +462,9 @@ export class CoolingManager {
     }
   }
 
-  /** SERIES_POINTS buckets over the range, each the latest sample at or before its time */
+  /** SERIES_POINTS buckets over the range from the fleet db (bucket averages; 2 s samples for a day, then minutes) */
   series(range: TimeRange): CoolingPoint[] {
-    const now = this.now()
-    const step = RANGE_MS[range] / SERIES_POINTS
-    const end = Math.floor(now / step) * step
-    const out: CoolingPoint[] = []
-    let j = 0
-    for (let i = 0; i < SERIES_POINTS; i++) {
-      const t = end - (SERIES_POINTS - 1 - i) * step
-      while (j + 1 < this.history.length && this.history[j + 1].t <= t) j++
-      const p = this.history[j]
-      if (p && p.t <= t) out.push({ t, duty: { ...p.duty }, rpm: { ...p.rpm }, zoneTempC: { ...p.zoneTempC }, ...(p.rack ? { rack: { ...p.rack } } : {}) })
-    }
-    return out
+    return this.db.coolingSeries(range, this.now())
   }
 
   setOverride(fanId: string, duty: number | null): void {

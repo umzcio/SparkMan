@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CoolingManager, CoolingError, PROBE_LOST_MS, parseReport, type PicoLink, type PicoReport } from './cooling.ts'
 import { FleetDb } from './db.ts'
 
@@ -176,5 +176,37 @@ describe('CoolingManager: the rack fan', () => {
     tick(rack())
     m.tachTest('rack', 20)
     expect(commands.at(-1)).toEqual({ cmd: 'tach-test', ch: 3, s: 20 })
+  })
+})
+
+describe('CoolingManager: history in the fleet db', () => {
+  it('keeps its history across a restart: a new manager on the same db serves the old points', () => {
+    const first = setup()
+    first.tick(first.rack(24), 20)
+    const again = setup(first.db)
+    const s = again.m.series('15m')
+    expect(s.length).toBeGreaterThan(0)
+    expect(s.some((p) => p.rack?.tempC === 24 && p.duty['fan-1'] !== undefined)).toBe(true)
+  })
+
+  it('writes every second tick (the node metrics’ 2 s cadence)', () => {
+    const { db, tick, rack } = setup()
+    tick(rack(), 10)
+    const n = (db.db.prepare("SELECT count(*) AS n FROM cooling_samples WHERE fan = 'fan-1'").get() as { n: number }).n
+    expect(n).toBe(5)
+  })
+
+  it('keeps driving the fans when a db write throws, and logs it once a minute', () => {
+    const db = new FleetDb(':memory:')
+    db.addCoolingPoint = () => {
+      throw new Error('disk full')
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { m, sent, tick, rack } = setup(db)
+    tick(rack(), 20)
+    expect(sent).toHaveLength(20)
+    expect(m.state().rack).toMatchObject({ duty: 40, rpm: 1300 })
+    expect(warn.mock.calls.filter(([msg]) => String(msg).includes('disk full'))).toHaveLength(1)
+    warn.mockRestore()
   })
 })

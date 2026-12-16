@@ -758,6 +758,8 @@ export interface CoolingPoint {
   rpm: Record<string, number>
   /** hottest GPU in each fan's zone; null when none reported */
   zoneTempC: Record<string, number | null>
+  /** the box behind each zone's hottest reading */
+  zoneNode?: Record<string, string | null>
   /** the rack fan, apart from the front fans; absent while unsupported */
   rack?: { duty: number; rpm: number; tempC: number | null }
 }

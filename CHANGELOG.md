@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Cooling: fan history is kept in the fleet database like node metrics (2 s samples for a day, minute averages for 30
+  days), so the charts carry on across a restart: each fan's speed and RPM, the hottest box and which box it was, and
+  the rack fan's speed, RPM and rack air. The cooling charts offer 15m, 1h, 6h, 24h and 7d. A failing database write
+  is logged and never holds up fan control.
+
 - Cooling: the rack fan on the page as what it is. The rack picture shows its four 120 mm fans on the rack's roof
   (spinning with its RPM, with duty and RPM) apart from the zone fans, and the rack-air probe's reading. The Rack fan
   card shows the hardware, its controls together, and the probe's reading with a 15 min / 1 h rack-air history. The

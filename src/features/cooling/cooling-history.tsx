@@ -10,6 +10,9 @@ import { formatDateTime, formatTimeTick } from '@/lib/format'
 import { FAN_COLORS, RACK_AIR_COLOR, RACK_COLOR } from './fan-colors'
 
 
+/** the same choices as node metrics; history is kept 1 day at 2 s, then 30 days of minutes */
+export const COOLING_RANGES: TimeRange[] = ['15m', '1h', '6h', '24h', '7d']
+
 export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) {
   const [range, setRange] = useState<TimeRange>('15m')
   const series = useCoolingSeries(range)
@@ -21,14 +24,20 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
     ...(rack?.probeSeen ? [['rackAir', { label: 'Rack air', color: RACK_AIR_COLOR }]] : []),
   ])
   const isTemp = (name: string) => name === 'hottest' || name === 'rackAir'
+  /** the hottest box over all zones, and which box it was */
   const hottest = (p: CoolingPoint) => {
-    const temps = fans.flatMap((f) => (p.zoneTempC[f.id] == null ? [] : [p.zoneTempC[f.id]!]))
-    return temps.length ? Math.max(...temps) : null
+    let best: { temp: number; node: string | null } | null = null
+    for (const f of fans) {
+      const t = p.zoneTempC[f.id]
+      if (t != null && (!best || t > best.temp)) best = { temp: t, node: p.zoneNode?.[f.id] ?? null }
+    }
+    return best
   }
   const data = (series.data ?? []).map((p) => ({
     t: p.t,
     ...Object.fromEntries(fans.map((f) => [`duty_${f.id}`, p.duty[f.id] ?? null])),
-    hottest: hottest(p),
+    hottest: hottest(p)?.temp ?? null,
+    hottestNode: hottest(p)?.node ?? null,
     rackDuty: p.rack?.duty ?? null,
     rackAir: p.rack?.tempC ?? null,
   }))
@@ -36,7 +45,7 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
     <Card className="gap-3 py-4" data-testid="cooling-history">
       <CardHeader className="flex flex-row items-center justify-between px-4">
         <CardTitle className="text-sm font-medium">Fan speed and temperatures</CardTitle>
-        <TimeRangeToggle value={range} onChange={setRange} ranges={['15m', '1h']} />
+        <TimeRangeToggle value={range} onChange={setRange} ranges={COOLING_RANGES} />
       </CardHeader>
       <CardContent className="px-2">
         {series.data ? (
@@ -53,7 +62,7 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
                     formatter={(value, name, item) => (
                       <div className="flex w-full items-center gap-2">
                         <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: item.color }} aria-hidden />
-                        <span className="text-muted-foreground">{config[String(name)]?.label}</span>
+                        <span className="text-muted-foreground">{config[String(name)]?.label}{name === 'hottest' && item.payload?.hottestNode ? ` · ${item.payload.hottestNode}` : ''}</span>
                         <span className="ml-auto pl-3 font-mono font-medium tabular-nums">{isTemp(String(name)) ? `${Number(value).toFixed(name === 'rackAir' ? 1 : 0)} °C` : `${Math.round(Number(value))}%`}</span>
                       </div>
                     )}

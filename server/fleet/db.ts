@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { ActivityEvent, ActivityKind, MetricKey, MetricPoint, TimeRange } from '../../src/api/types.ts'
+import type { ActivityEvent, ActivityKind, CoolingPoint, MetricKey, MetricPoint, TimeRange } from '../../src/api/types.ts'
 
 export const METRIC_KEYS: MetricKey[] = [
   'gpuUtil', 'memUsedGB', 'gpuPowerW', 'gpuTempC', 'acpiTempC', 'cpuUser', 'cpuSystem',
@@ -20,14 +20,19 @@ const RAW_KEEP_MS = 86_400_000
 const MINUTE_KEEP_MS = 30 * 86_400_000
 const MINUTE = 60_000
 
+/** the cooling history's rows: one per fan per sample; the rack fan's is RACK_ROW */
+const RACK_ROW = 'rack'
+
 /**
  * Fleet state on the SparkMan host: metric history (raw 2 s samples for a day, minute averages for
- * 30 days), small key/value state (drained nodes) and the activity feed.
+ * 30 days), cooling history (the same), small key/value state (drained nodes) and the activity feed.
  */
 export class FleetDb {
   readonly db: DatabaseSync
   private insertSample
+  private insertCooling
   private lastRollup = 0
+  private lastCoolingRollup = 0
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
@@ -40,8 +45,80 @@ export class FleetDb {
       CREATE TABLE IF NOT EXISTS minutes (node TEXT NOT NULL, t INTEGER NOT NULL, ${cols}, PRIMARY KEY (node, t));
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, node TEXT);
+      -- per fan (fan-1..3, and the rack fan as 'rack'): duty %, rpm, temp (a front fan's hottest box °C, rack air °C)
+      -- and node (the box that hottest reading came from; null for the rack fan)
+      CREATE TABLE IF NOT EXISTS cooling_samples (t INTEGER NOT NULL, fan TEXT NOT NULL, duty REAL, rpm REAL, temp REAL, node TEXT);
+      CREATE INDEX IF NOT EXISTS cooling_samples_t ON cooling_samples (t);
+      CREATE TABLE IF NOT EXISTS cooling_minutes (t INTEGER NOT NULL, fan TEXT NOT NULL, duty REAL, rpm REAL, temp REAL, node TEXT, PRIMARY KEY (fan, t));
+      CREATE INDEX IF NOT EXISTS cooling_minutes_t ON cooling_minutes (t);
     `)
     this.insertSample = this.db.prepare(`INSERT INTO samples (node, t, ${METRIC_KEYS.join(', ')}) VALUES (?, ?, ${METRIC_KEYS.map(() => '?').join(', ')})`)
+    this.insertCooling = this.db.prepare('INSERT INTO cooling_samples (t, fan, duty, rpm, temp, node) VALUES (?, ?, ?, ?, ?, ?)')
+  }
+
+  /** One cooling sample: a row per front fan, and one for the rack fan when the point has it. */
+  addCoolingPoint(p: CoolingPoint): void {
+    const t = Math.round(p.t)
+    this.db.exec('BEGIN')
+    try {
+      for (const fan of Object.keys(p.duty)) this.insertCooling.run(t, fan, p.duty[fan], p.rpm[fan] ?? null, p.zoneTempC[fan] ?? null, p.zoneNode?.[fan] ?? null)
+      if (p.rack) this.insertCooling.run(t, RACK_ROW, p.rack.duty, p.rack.rpm, p.rack.tempC, null)
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+    if (p.t - this.lastCoolingRollup >= MINUTE) this.rollupCooling(p.t)
+  }
+
+  /** Average finished minutes of cooling into `cooling_minutes` (the node: the hottest reading's), then trim both. */
+  rollupCooling(now: number): void {
+    const upTo = Math.floor(now / MINUTE) * MINUTE
+    const from = Math.max(this.lastCoolingRollup, upTo - RAW_KEEP_MS)
+    this.db.prepare(
+      `INSERT OR REPLACE INTO cooling_minutes (t, fan, duty, rpm, temp, node)
+       SELECT m, fan, avg(duty), avg(rpm), avg(temp),
+         (SELECT s2.node FROM cooling_samples s2 WHERE s2.fan = s.fan AND s2.t >= m AND s2.t < m + ${MINUTE} AND s2.temp IS NOT NULL ORDER BY s2.temp DESC LIMIT 1)
+       FROM (SELECT (t / ${MINUTE}) * ${MINUTE} AS m, fan, duty, rpm, temp FROM cooling_samples WHERE t >= ? AND t < ?) s
+       GROUP BY m, fan`,
+    ).run(from, upTo)
+    this.db.prepare('DELETE FROM cooling_samples WHERE t < ?').run(now - RAW_KEEP_MS)
+    this.db.prepare('DELETE FROM cooling_minutes WHERE t < ?').run(now - MINUTE_KEEP_MS)
+    this.lastCoolingRollup = upTo
+  }
+
+  /** SERIES_POINTS step-aligned cooling points ending at `now` (bucket averages); buckets with no sample are left out. */
+  coolingSeries(range: TimeRange, now: number): CoolingPoint[] {
+    const step = RANGE_MS[range] / SERIES_POINTS
+    const end = Math.floor(now / step) * step
+    const start = end - (SERIES_POINTS - 1) * step
+    const table = RANGE_MS[range] > RAW_KEEP_MS / 2 ? 'cooling_minutes' : 'cooling_samples'
+    const rows = this.db
+      .prepare(
+        `SELECT CAST((t - ?) / ? AS INTEGER) AS b, fan, avg(duty) AS duty, avg(rpm) AS rpm, avg(temp) AS temp
+         FROM ${table} WHERE t >= ? AND t < ? GROUP BY b, fan`,
+      )
+      .all(start, step, start, end + step) as { b: number; fan: string; duty: number | null; rpm: number | null; temp: number | null }[]
+    // SQLite takes a bare column from the row that max() picked: the node behind each bucket's hottest reading
+    const nodes = this.db
+      .prepare(`SELECT CAST((t - ?) / ? AS INTEGER) AS b, fan, node, max(temp) AS hot FROM ${table} WHERE t >= ? AND t < ? AND temp IS NOT NULL AND node IS NOT NULL GROUP BY b, fan`)
+      .all(start, step, start, end + step) as { b: number; fan: string; node: string }[]
+    const nodeOf = new Map(nodes.map((r) => [`${r.b}|${r.fan}`, r.node]))
+    const points = new Map<number, CoolingPoint>()
+    for (const r of rows) {
+      const b = Number(r.b)
+      let p = points.get(b)
+      if (!p) points.set(b, (p = { t: start + b * step, duty: {}, rpm: {}, zoneTempC: {}, zoneNode: {} }))
+      if (r.fan === RACK_ROW) {
+        if (r.duty !== null && r.rpm !== null) p.rack = { duty: Math.round(r.duty), rpm: Math.round(r.rpm), tempC: r.temp === null ? null : Math.round(r.temp * 100) / 100 }
+      } else {
+        p.duty[r.fan] = Math.round(r.duty ?? 0)
+        p.rpm[r.fan] = Math.round(r.rpm ?? 0)
+        p.zoneTempC[r.fan] = r.temp === null ? null : Math.round(r.temp * 10) / 10
+        p.zoneNode![r.fan] = nodeOf.get(`${b}|${r.fan}`) ?? null
+      }
+    }
+    return [...points.keys()].sort((a, b) => a - b).map((b) => points.get(b)!)
   }
 
   addSample(node: string, p: MetricPoint): void {
