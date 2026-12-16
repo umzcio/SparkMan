@@ -24,17 +24,17 @@ describe('model deploy: compare', () => {
   })
 })
 
-describe('model deploy: budget (D2)', () => {
+describe('model deploy: budget (D2, a fixed GB floor)', () => {
   it('allows a copy that leaves the floor free', () => {
-    expect(budgetProblem('n1', { sizeBytes: TB4, availBytes: 1_000_000_000_000 }, 130_000_000_000, 15)).toBeNull()
-    expect(budgetProblem('n1', { sizeBytes: TB4, availBytes: 10 }, 0, 15)).toBeNull()
+    expect(budgetProblem('n1', { availBytes: 566_563_786_752 }, 129_572_889_810, 200)).toBeNull()
+    expect(budgetProblem('n1', { availBytes: 329_572_889_810 }, 129_572_889_810, 200)).toBeNull()
+    expect(budgetProblem('n1', { availBytes: 10 }, 0, 200)).toBeNull()
   })
 
   it('refuses a copy that would leave less than the floor, saying by how much (negative control)', () => {
-    const msg = budgetProblem('n1', { sizeBytes: 3_936_289_308_672, availBytes: 566_563_786_752 }, 129_572_889_810, 15)
-    expect(msg).toBe('Not enough room on n1: copying 129.6 GB would leave 437.0 GB free (11.1%), under the 15% floor (590.4 GB). 566.6 GB is free now.')
-    expect(budgetProblem('n1', { sizeBytes: 3_936_289_308_672, availBytes: 566_563_786_752 }, 129_572_889_810, 10)).toBeNull()
-    expect(budgetProblem('n1', { sizeBytes: TB4, availBytes: 100 }, 1000, 0)).toMatch(/0\.0%/)
+    expect(budgetProblem('n1', { availBytes: 329_572_889_809 }, 129_572_889_810, 200)).toMatch(/under the 200 GB floor/)
+    expect(budgetProblem('n1', { availBytes: 566_563_786_752 }, 400_000_000_000, 200)).toBe('Not enough room on n1: copying 400.0 GB would leave 166.6 GB free, under the 200 GB floor. 566.6 GB is free now.')
+    expect(budgetProblem('n1', { availBytes: 100 }, 1000, 0)).toMatch(/leave 0\.0 GB free/)
   })
 })
 

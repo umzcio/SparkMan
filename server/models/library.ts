@@ -8,6 +8,8 @@
  *   lib.entry(key)                  -> LibraryEntry            one entry by key; throws "No library entry <key>"
  *   lib.hashList(key)               -> HashLine[]              its list, parsed from <sums>/<key>.sha256
  *   lib.files(key)                  -> LibraryFile[]           the list joined with each file's size in the library
+ *   lib.sourceDir(key)              -> string                  the entry on the SparkMan host's read-only mount
+ *   lib.minFreeGB(nodeId)           -> number                  GB a copy must leave free on that node (default 200)
  *   nodeDirFor(key)                 -> string                  default folder for the entry on a node (~/...)
  *   keyOf(path) / pathOf(key)       entry folder (relative to the library root) <-> key
  *   parseHashList(text) / parseIndex(text)   pure parsers (unit-tested)
@@ -35,10 +37,10 @@ export interface LibraryConfig {
   mount: string
   /** key for the library host; default: the fleet's sshKeyPath */
   sshKeyPath: string
-  /** a copy must leave at least this share of a node's disk free (percent) */
-  minFreePct: number
-  /** per-node overrides of minFreePct */
-  minFreePctByNode: Record<string, number>
+  /** a copy must leave at least this much of a node's disk free (GB, 10^9 bytes) */
+  minFreeGB: number
+  /** per-node overrides of minFreeGB */
+  minFreeGBByNode: Record<string, number>
 }
 
 export type { LibraryEntry }
@@ -55,7 +57,7 @@ export interface LibraryFile extends HashLine {
 
 type Run = (command: string) => Promise<{ code: number; stdout: string; stderr: string }>
 
-export const DEFAULT_MIN_FREE_PCT = 15
+export const DEFAULT_MIN_FREE_GB = 200
 const HF_RE = /(?:^|\/)models--([^/]+?)--([^/]+)\/snapshots\/([^/]+)$/
 const KEY_RE = /^[A-Za-z0-9._+-]+(?:__[A-Za-z0-9._+-]+)*$/
 
@@ -130,17 +132,17 @@ export function libraryConfig(file = process.env.SPARKMAN_FLEET_CONFIG ?? '/etc/
   const l = cfg.library
   if (!l) return null
   if (!l.host || !l.root || !l.mount) throw new Error(`${file}: library needs host, root and mount`)
-  const pct = (v: unknown) => (typeof v === 'number' && v >= 0 && v < 100 ? v : null)
+  const gb = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
   const byNode: Record<string, number> = {}
-  for (const [k, v] of Object.entries(l.minFreePctByNode ?? {})) if (pct(v) !== null) byNode[k] = v
+  for (const [k, v] of Object.entries(l.minFreeGBByNode ?? {})) if (gb(v) !== null) byNode[k] = v
   return {
     host: l.host,
     root: l.root.replace(/\/+$/, ''),
     sumsDir: (l.sumsDir ?? `${l.root.replace(/\/+$/, '')}/.sums`).replace(/\/+$/, ''),
     mount: l.mount.replace(/\/+$/, ''),
     sshKeyPath: l.sshKeyPath ?? cfg.sshKeyPath ?? '/root/.ssh/id_ed25519',
-    minFreePct: pct(l.minFreePct) ?? DEFAULT_MIN_FREE_PCT,
-    minFreePctByNode: byNode,
+    minFreeGB: gb(l.minFreeGB) ?? DEFAULT_MIN_FREE_GB,
+    minFreeGBByNode: byNode,
   }
 }
 
@@ -226,7 +228,8 @@ export class Library {
     return `${this.cfg.mount}/${pathOf(key)}`
   }
 
-  minFreePct(nodeId: string): number {
-    return this.cfg.minFreePctByNode[nodeId] ?? this.cfg.minFreePct
+  /** GB a copy must leave free on this node */
+  minFreeGB(nodeId: string): number {
+    return this.cfg.minFreeGBByNode[nodeId] ?? this.cfg.minFreeGB
   }
 }

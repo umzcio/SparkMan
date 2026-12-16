@@ -97,14 +97,12 @@ export function compareFiles(list: LibraryFile[], have: Map<string, number>): { 
 
 export const GB = (b: number) => `${(b / 1e9).toFixed(1)} GB`
 
-/** null when the copy fits; otherwise why not */
-export function budgetProblem(node: string, st: { sizeBytes: number; availBytes: number }, needBytes: number, minFreePct: number): string | null {
+/** null when the copy fits (leaves at least minFreeGB free); otherwise why not */
+export function budgetProblem(node: string, st: { availBytes: number }, needBytes: number, minFreeGB: number): string | null {
   if (needBytes <= 0) return null
-  const floor = (st.sizeBytes * minFreePct) / 100
   const after = st.availBytes - needBytes
-  if (after >= floor) return null
-  const pct = Math.max(0, (after / st.sizeBytes) * 100)
-  return `Not enough room on ${node}: copying ${GB(needBytes)} would leave ${GB(Math.max(0, after))} free (${pct.toFixed(1)}%), under the ${minFreePct}% floor (${GB(floor)}). ${GB(st.availBytes)} is free now.`
+  if (after >= minFreeGB * 1e9) return null
+  return `Not enough room on ${node}: copying ${GB(needBytes)} would leave ${GB(Math.max(0, after))} free, under the ${minFreeGB} GB floor. ${GB(st.availBytes)} is free now.`
 }
 
 /** bytes sent so far from one rsync --info=progress2 frame */
@@ -297,7 +295,7 @@ export class ModelDeployer {
         states.push({ node, st, need: compareFiles(files, st.files).need })
       }
       for (const { node, st, need } of states) {
-        const problem = budgetProblem(node.id, st, need.reduce((s, f) => s + f.bytes, 0), this.library.minFreePct(node.id))
+        const problem = budgetProblem(node.id, st, need.reduce((s, f) => s + f.bytes, 0), this.library.minFreeGB(node.id))
         if (problem) fail(problem)
       }
       for (const s of states) {

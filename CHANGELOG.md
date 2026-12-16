@@ -17,7 +17,7 @@ match, and the commit is tagged `v<version>`.
   sha256 lists, and the read-only mount SparkMan copies from). Pick the entry in the launcher form; each start copies
   what a node lacks (new folders land as `.part` and are renamed after the check), checks every file's sha256 on every
   node, 8 at a time, and only then runs the start script with `SPARKMAN_MODEL_DIR` set. A copy that would leave less
-  than the free-space floor (default 15% of the disk, per node in `minFreePctByNode`) or a file that fails the check
+  free space than the floor (`minFreeGB`, default 200 GB; per node in `minFreeGBByNode`) or a file that fails the check
   stops the start and says which node and file. The launcher row shows the copy (bytes, rate, node) and the check;
   **Deploy model** in its menu copies and checks without starting, and repairs files that fail. A deploying launcher
   holds its nodes; Stop cancels the copy. `GET /api/fleet/library` lists the entries.

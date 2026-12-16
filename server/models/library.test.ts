@@ -5,7 +5,7 @@ import { keyOf, Library, nodeDirFor, parseHashList, parseIndex, pathOf, type Lib
 const A = 'a'.repeat(64)
 const B = 'B'.repeat(64)
 const HF_KEY = 'Fam__hub__models--org--Name-1__snapshots__0123abcd'
-const CFG: LibraryConfig = { host: 'u@lib', root: '/lib', sumsDir: '/lib/.sums', mount: '/mnt/lib', sshKeyPath: '/k', minFreePct: 15, minFreePctByNode: { n2: 5 } }
+const CFG: LibraryConfig = { host: 'u@lib', root: '/lib', sumsDir: '/lib/.sums', mount: '/mnt/lib', sshKeyPath: '/k', minFreeGB: 200, minFreeGBByNode: { n2: 50 } }
 
 describe('library reader', () => {
   it('parses sha256sum lists, text or binary marker, ./ prefixes dropped', () => {
@@ -58,8 +58,8 @@ describe('library reader', () => {
       { sha256: 'b'.repeat(64), path: 'w.safetensors', bytes: 20 },
     ])
     expect(lib.sourceDir(HF_KEY)).toBe('/mnt/lib/Fam/hub/models--org--Name-1/snapshots/0123abcd')
-    expect(lib.minFreePct('n2')).toBe(5)
-    expect(lib.minFreePct('n1')).toBe(15)
+    expect(lib.minFreeGB('n2')).toBe(50)
+    expect(lib.minFreeGB('n1')).toBe(200)
     const short = new Library(CFG, async (cmd) => (cmd.includes('find') ? { code: 0, stdout: '10\ta.json\n', stderr: '' } : run(cmd)))
     await expect(short.files(HF_KEY)).rejects.toThrow(/w.safetensors is in the hash list/)
   })

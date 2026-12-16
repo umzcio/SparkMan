@@ -68,9 +68,9 @@
     "root": "/pool/models",
     "sumsDir": "/pool/models/.sums",
     "mount": "/srv/models",
-    "minFreePct": 15,
-    "minFreePctByNode": {
-      "spark-03": 10
+    "minFreeGB": 200,
+    "minFreeGBByNode": {
+      "spark-03": 100
     }
   }
 }
