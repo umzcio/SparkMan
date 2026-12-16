@@ -280,6 +280,57 @@ describe('cleanup on a node (node script run locally)', () => {
     expect(verdict(q, '.cache/tf-x/engram-1bae0e10')).toMatchObject({ verified: true, removable: false, reasons: ['named by a launcher'] })
   })
 
+  it('follows the paths a launcher script names: called recipes, their env files, HF ids in ${X:-...} defaults', async () => {
+    goodCopy('vt/glm-flash-nvfp4')
+    goodCopy('vt/unused-copy')
+    const blobSha = sha(WEIGHTS)
+    write(`.cache/huggingface/hub/models--org--Name/blobs/${blobSha}`, WEIGHTS)
+    mkdirSync(path.join(home, '.cache/huggingface/hub/models--org--Name/snapshots/rev1'), { recursive: true })
+    symlinkSync(`../../blobs/${blobSha}`, path.join(home, '.cache/huggingface/hub/models--org--Name/snapshots/rev1/model.safetensors'))
+    // the launcher folder only calls into recipes elsewhere in the home folder
+    write('swap/up-a.sh', 'R=$HOME/glm53/recipe-a\ncd $R && ./scripts/start.sh 0\n')
+    write('swap/up-b.sh', 'cd $HOME/glm53/recipe-b || exit 1\nexec ./start-tp3.sh\n')
+    write('glm53/recipe-a/.env', 'MODEL_HOST_PATH=$HOME/vt/glm-flash-nvfp4\n')
+    write('glm53/recipe-a/scripts/start.sh', 'source .env\n')
+    write('glm53/recipe-b/scripts/config.sh', 'MODEL_ID="${MODEL_ID:-org/Name}"\n')
+    const lib = library({ 'Fam__hub__models--org--Name__snapshots__rev1': [['model.safetensors', WEIGHTS]] })
+    const q = await planCleanup({ node: 'n1', roots: ['~/models', '~/.cache/huggingface/hub', '~/vt'], docker: fakeDocker([]) }, { call: local, library: lib, launchers: [launcher({ name: 'GLM ring', dir: '~/swap' })] })
+    expect(verdict(q, 'vt/glm-flash-nvfp4')).toMatchObject({ verified: true, removable: false, reasons: ['named by a launcher'] })
+    expect(verdict(q, 'vt/glm-flash-nvfp4')!.namedBy.join(' ')).toContain('launcher "GLM ring": path $HOME/vt/glm-flash-nvfp4')
+    expect(verdict(q, '.cache/huggingface/hub/models--org--Name')).toMatchObject({ verified: true, removable: false })
+    expect(verdict(q, '.cache/huggingface/hub/models--org--Name')!.namedBy.join(' ')).toContain('~/glm53/recipe-b/scripts/config.sh')
+    expect(q.recipes[0].followed.sort()).toEqual(['~/glm53/recipe-a', '~/glm53/recipe-b'])
+    // negative control: a copy no recipe reaches can still go
+    expect(verdict(q, 'vt/unused-copy')!.removable).toBe(true)
+  })
+
+  it('labels a folder holding part of an entry as a subset, and never counts it as a SparkMan copy', async () => {
+    write('models/part/model.safetensors', WEIGHTS)
+    goodCopy('models/whole')
+    write('models/whole/README.md', 'library-only file')
+    write('.cache/sparkman/models.json', JSON.stringify({ version: 1, copies: { [path.join(home, 'models/part')]: { key: 'Fam__good', files: 1, bytes: 1, verifiedAt: 'x', origin: 'copied' }, [path.join(home, 'models/whole')]: { key: 'Fam__good', files: 3, bytes: 1, verifiedAt: 'x', origin: 'copied' } } }))
+    const p = await plan()
+    expect(verdict(p, 'models/part')).toMatchObject({ removable: true, subset: true, managed: null, manifestSubset: true })
+    // (it matches the 2-file entry best: the one with the fewest files it lacks)
+    expect(verdict(p, 'models/part')!.units[0]).toMatchObject({ key: 'Fam__hub__models--org--Name__snapshots__rev1', files: 1, libFiles: 2, subset: true })
+    expect(verdict(p, 'models/whole')).toMatchObject({ removable: true, subset: false, managed: 'copied', manifestSubset: false })
+    const text = formatPlan(p, 'dry-run')
+    expect(text).toContain('subset of Fam__hub__models--org--Name__snapshots__rev1 (1 of 2 files)')
+    expect(text).toContain('Fam__good (all 3 files)')
+    expect(text).toContain('only a subset: not counted as a SparkMan copy')
+  })
+
+  it('archived launchers do not count as users; a live one still protects its folder', async () => {
+    goodCopy('models/old-copy-1')
+    goodCopy('models/live-copy-1')
+    write('old/start.sh', 'MODEL_DIR=$HOME/models/old-copy-1\n')
+    write('live/start.sh', 'MODEL_DIR=$HOME/models/live-copy-1\n')
+    const p = await plan([launcher({ name: 'Old', dir: '~/old', archived: true }), launcher({ id: 'ln-2', name: 'Live', dir: '~/live' })])
+    expect(verdict(p, 'models/old-copy-1')!.removable).toBe(true)
+    expect(verdict(p, 'models/live-copy-1')).toMatchObject({ removable: false, reasons: ['named by a launcher'] })
+    expect(p.notes.join(' ')).toContain('1 archived launcher(s)')
+  })
+
   it('refuses to delete a folder that changed after the check', async () => {
     goodCopy('models/good')
     const p = await plan()

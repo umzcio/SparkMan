@@ -313,46 +313,88 @@ DOC_DIRS = {'docs', 'logs', '.github'}
 
 PATH_RE = re.compile(r'(?<![\w$.])(?<![\w$.]-)((?:~|\$HOME|\$\{HOME\}|/[A-Za-z0-9._+-]+)(?:/[A-Za-z0-9._+-]+)+)')
 
+def generic_paths():
+    return {'/', '/home', '/tmp', '/var', '/var/tmp', '/usr', '/opt', '/etc', '/srv', '/mnt', '/data', '/root', HOME,
+            HOME + '/models', HOME + '/.cache', HOME + '/.cache/huggingface', HOME + '/.cache/huggingface/hub',
+            HOME + '/.local', HOME + '/.config'}
+
+def follow_target(t, generic):
+    """a path a recipe names -> a recipe folder to read too (scripts it calls or sources, folders it cd's to);
+    only under the home folder, never a model folder or a generic root"""
+    p = os.path.normpath(expand(t))
+    if not p.startswith(HOME + '/'):
+        return None
+    if not os.path.exists(p):
+        p = os.path.dirname(p)  # a file the recipe writes or builds from a variable: its folder
+    if os.path.isfile(p):
+        p = os.path.dirname(p)  # a script it calls: read the folder the script lives in
+    if p in generic or not os.path.isdir(p) or os.path.islink(p):
+        return None
+    if '/models--' in p or has_weights(p) or is_hf_repo(p):
+        return None
+    return p
+
+def read_text(fp):
+    """the file's lines without whole-line comments (#, //), or None for binaries, docs and big files"""
+    if WEIGHT.search(os.path.basename(fp)) or DOC.search(os.path.basename(fp)):
+        return None
+    try:
+        if os.path.getsize(fp) > 4 << 20:
+            return None
+        with open(fp, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return None
+    if b'\0' in data[:8192]:
+        return None
+    return '\n'.join(l for l in data.decode('utf-8', 'replace').splitlines() if not l.lstrip().startswith(('#', '//')))
+
 def grep():
+    """per launcher folder: its text files plus the folders its paths lead to (2 hops, up to 20 folders), searched
+    for the given names; returns the hits, every path-like token, and the folders followed"""
     pats = [p for p in REQ.get('patterns', []) if p]
-    hits, bydir, nfiles = [], {}, 0
+    generic = generic_paths()
+    hits, bydir, followed, nfiles = [], {}, {}, 0
     for d in REQ['dirs']:
         tokens = bydir.setdefault(d, set())
-        root = expand(d)
-        if not os.path.isdir(root):
+        top = expand(d)
+        if not os.path.isdir(top):
             hits.append({'dir': d, 'missing': True})
             continue
-        for dp, dns, fns in os.walk(root):
-            dns[:] = [x for x in dns if x not in SKIP and x not in DOC_DIRS and not os.path.islink(os.path.join(dp, x))]
-            if dp[len(root):].count('/') >= 6:
-                dns[:] = []
-            for fn in fns:
-                fp = os.path.join(dp, fn)
-                if WEIGHT.search(fn) or DOC.search(fn):
-                    continue
-                try:
-                    if os.path.getsize(fp) > 4 << 20:
+        todo, seen = [(top, 0)], [top]
+        while todo:
+            root, hop = todo.pop(0)
+            new = set()
+            for dp, dns, fns in os.walk(root):
+                dns[:] = [x for x in dns if x not in SKIP and x not in DOC_DIRS and not os.path.islink(os.path.join(dp, x))]
+                if dp[len(root):].count('/') >= 6:
+                    dns[:] = []
+                for fn in fns:
+                    fp = os.path.join(dp, fn)
+                    text = read_text(fp)
+                    if text is None:
                         continue
-                    with open(fp, 'rb') as f:
-                        data = f.read()
-                except OSError:
-                    continue
-                if b'\0' in data[:8192]:
-                    continue
-                nfiles += 1
-                if nfiles > 50000:
-                    break
-                # whole-line comments (#, //) describe; they don't configure
-                text = '\n'.join(l for l in data.decode('utf-8', 'replace').splitlines() if not l.lstrip().startswith(('#', '//')))
-                if REQ.get('tokens'):
+                    nfiles += 1
+                    if nfiles > 50000:
+                        break
                     for m in PATH_RE.finditer(text):
-                        tokens.add(m.group(1))
-                for p in pats:
-                    if p in text:
-                        for line in text.splitlines():
-                            if p in line:
-                                hits.append({'dir': d, 'file': os.path.relpath(fp, root), 'pattern': p, 'line': line.strip()[:300]})
-    out({'hits': hits, 'tokens': {d: sorted(t)[:5000] for d, t in bydir.items()}, 'files': nfiles})
+                        new.add(m.group(1))
+                    shown = os.path.relpath(fp, top) if fp.startswith(top + '/') else '~/' + os.path.relpath(fp, HOME) if fp.startswith(HOME + '/') else fp
+                    for p in pats:
+                        if p in text:
+                            for line in text.splitlines():
+                                if p in line:
+                                    hits.append({'dir': d, 'file': shown, 'pattern': p, 'line': line.strip()[:300]})
+            tokens |= new
+            if hop >= 2:
+                continue
+            for t in sorted(new):
+                f = follow_target(t, generic)
+                if f and len(seen) < 20 and not any(f == x or f.startswith(x + '/') for x in seen):
+                    seen.append(f)
+                    todo.append((f, hop + 1))
+        followed[d] = ['~/' + os.path.relpath(x, HOME) for x in seen[1:]]
+    out({'hits': hits, 'tokens': {d: sorted(t)[:5000] for d, t in bydir.items()}, 'followed': followed, 'files': nfiles})
 
 def delete():
     p = REQ['path']

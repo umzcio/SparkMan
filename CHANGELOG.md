@@ -17,6 +17,10 @@ match, and the commit is tagged `v<version>`.
   a hand copy checks against the entry's hash list; a new step makes the hash list after a download; how to free
   space with `models:clean`.
 
+- `models:clean`: archived launchers no longer keep a folder (archive a launcher to let its copies go); a launcher's
+  recipe search now follows the scripts and folders its scripts name (so model paths set in a recipe elsewhere on
+  the node, and Hugging Face ids in `${X:-org/name}` defaults, keep their folders); a folder holding only part of a
+  library entry is labeled "subset of <entry> (k of n files)" and never counts as a SparkMan copy.
 - `pnpm -s models:clean --node <id> [--dry-run | --apply] [--free <GB>]`: lists a node's model folders (`~/models`,
   the Hugging Face cache, the folders its launchers' recipes name; `--scan-home` for the whole home folder) with their
   size, the bytes removing each would really free (hard links counted), the library entry each matches and what uses

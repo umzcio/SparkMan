@@ -6,13 +6,17 @@
  *   - every file in it has a full sha256 (computed on the node) equal to a library entry's hash list
  *     (bookkeeping files are ignored: the pin, `.copied`, `SHA256SUMS*`, `.cache/huggingface/` download metadata);
  *     an HF cache folder (`models--org--name`) needs every snapshot verified and no blob that no snapshot uses;
- *   - no launcher whose nodes include this node names it: its model field, or a line in its recipe folder (on
- *     the head) naming the folder's name, HF repo id or a path to it (docs, logs, patches and comment lines don't count), or the
- *     folder lies inside its recipe folder or holds it;
+ *   - no launcher whose nodes include this node names it (archived launchers don't count): its model field, or a
+ *     line in its recipe folder on the head, or in the folders that recipe's paths lead to (scripts it calls or
+ *     sources, folders it cd's to; two hops), naming the folder's name, HF repo id or a path to it anywhere on the
+ *     node (docs, logs, patches and comment lines don't count), or the folder lies inside its recipe folder or holds it;
  *   - no running container mounts it (or a folder above it), and no process this account can see has it open;
  *   - it carries no keep pin (a `.sparkman-keep` file in the folder).
  * Anything that can't be checked (docker not answering, a recipe folder missing on its head, a symlinked folder)
  * keeps the folder.
+ *
+ * A folder holding only some of an entry's files (each byte-equal) is removable but reported as a subset, and is never
+ * counted as a SparkMan copy even when the node manifest lists it.
  *
  * Sizes are unique-inode bytes: `freedAlone` is what removing the folder by itself frees (a file hard-linked from
  * elsewhere frees nothing); the total for a set is computed over the set, so links between its folders count.
@@ -92,6 +96,10 @@ export interface UnitMatch {
   differs: string[]
   /** files hashed (false: no library entry came close, so nothing was hashed) */
   hashed: boolean
+  /** files in the matched entry's list (without bookkeeping the node ignores); null when nothing matched */
+  libFiles: number | null
+  /** the folder holds only some of the entry's files (each one byte-equal) */
+  subset: boolean
 }
 
 export interface FolderReport {
@@ -106,8 +114,12 @@ export interface FolderReport {
   keys: string[]
   verified: boolean
   pinned: boolean
-  /** in the node's SparkMan manifest: copied by SparkMan, or adopted after a check; null = made by hand */
+  /** in the node's SparkMan manifest: copied by SparkMan, or adopted after a check; null = made by hand (or a subset) */
   managed: 'copied' | 'verified' | null
+  /** some unit holds only part of its library entry: still removable when every file matches, but never a node copy */
+  subset: boolean
+  /** listed in the manifest although it is only a subset of its entry (so not counted as a SparkMan copy) */
+  manifestSubset: boolean
   namedBy: string[]
   mountedBy: string[]
   openBy: string[]
@@ -131,6 +143,8 @@ export interface NodePlan {
   selected: string[]
   selectedBytes: number
   floorBytes?: number
+  /** per launcher on this node: the folders its recipe's paths led to, read along with its own */
+  recipes: { launcher: string; head: string; dir: string; followed: string[] }[]
   notes: string[]
 }
 
@@ -188,6 +202,9 @@ export function folderNames(path: string): string[] {
 
 export const expandHome = (p: string, home: string) => (p === '~' ? home : p.startsWith('~/') ? `${home}/${p.slice(2)}` : p)
 const inside = (child: string, parent: string) => child === parent || child.startsWith(parent.replace(/\/+$/, '') + '/')
+
+/** files the node side skips as bookkeeping (the node script's `bookkeeping`): lists, `.copied`, HF download metadata */
+export const nodeIgnores = (p: string) => p === PIN_FILE || p === '.copied' || (p.split('/').pop() ?? '').startsWith('SHA256SUMS') || p.startsWith('.cache/huggingface/')
 
 /** units of a folder: one per HF snapshot, or the folder itself */
 export function unitsOf(f: ScannedFolder): { rev: string | null; base: string; files: NodeFile[]; hint: string }[] {
@@ -318,7 +335,10 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
   const now = deps.now ?? Date.now
   const pin = opts.pin ?? PIN_FILE
   const notes: string[] = []
-  const mine = deps.launchers.filter((l) => l.nodeIds.includes(opts.node))
+  // archived launchers don't count as users: archiving one lets its copies go
+  const onNode = deps.launchers.filter((l) => l.nodeIds.includes(opts.node))
+  const mine = onNode.filter((l) => !l.archived)
+  if (onNode.length > mine.length) notes.push(`${onNode.length - mine.length} archived launcher(s) on this node not counted as users`)
   const heads = new Map<string, LauncherRef[]>()
   for (const l of mine) heads.set(l.nodeIds[0], [...(heads.get(l.nodeIds[0]) ?? []), l])
 
@@ -327,9 +347,12 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
   const tokens = new Set<string>()
   /** "head:dir" -> path-like strings in that recipe folder */
   const recipePaths = new Map<string, string[]>()
+  /** "head:dir" -> folders the recipe's paths led to (read too) */
+  const followed = new Map<string, string[]>()
   const missingRecipe = new Set<string>()
   for (const [head, ls] of heads) {
-    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns: [], tokens: true }, 300_000)) as { hits: { dir: string; missing?: boolean }[]; tokens: Record<string, string[]> }
+    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns: [], tokens: true }, 300_000)) as { hits: { dir: string; missing?: boolean }[]; tokens: Record<string, string[]>; followed?: Record<string, string[]> }
+    for (const [dir, fs] of Object.entries(r.followed ?? {})) followed.set(`${head}:${dir}`, fs)
     for (const h of r.hits) if (h.missing) missingRecipe.add(`${head}:${h.dir}`)
     for (const [dir, ts] of Object.entries(r.tokens)) {
       recipePaths.set(`${head}:${dir}`, ts)
@@ -419,7 +442,8 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
       const cands = candidates(u.files, idx)
       const hm = unitHashes.get(u.base)
       const m = cands.length && hm ? matchUnit(u.files, hm, cands, idx, u.hint) : { key: null, nearest: null, differs: [] }
-      return { rev: u.rev, files: u.files.length, bytes: u.files.reduce((a, x) => a + x[1], 0), key: m.key, nearest: m.nearest, differs: m.differs, hashed: !!(cands.length && hm) }
+      const libFiles = m.key ? [...idx.lists.get(m.key)!.keys()].filter((p) => !nodeIgnores(p)).length : null
+      return { rev: u.rev, files: u.files.length, bytes: u.files.reduce((a, x) => a + x[1], 0), key: m.key, nearest: m.nearest, differs: m.differs, hashed: !!(cands.length && hm), libFiles, subset: libFiles !== null && u.files.length < libFiles }
     })
     const keys = units.map((u) => u.key).filter((k): k is string => !!k)
     const verified = !f.symlink && units.length > 0 && units.every((u) => u.key) && f.problems.length === 0
@@ -436,7 +460,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
       if (inside(dir, f.path) || inside(f.path, dir)) namedBy.add(`${label}: recipe folder ${l.dir}`)
       for (const h of hits) {
         if (h.head !== l.nodeIds[0] || h.dir !== l.dir || !own.includes(h.pattern) || !namesIn(h.line, h.pattern)) continue
-        namedBy.add(`${label}: ${l.dir}/${h.file}`)
+        namedBy.add(`${label}: ${/^[~/]/.test(h.file) ? h.file : `${l.dir}/${h.file}`}`)
       }
       for (const t of recipePaths.get(`${l.nodeIds[0]}:${l.dir}`) ?? []) {
         if (pathNames(t, f.path, scan.home)) namedBy.add(`${label}: path ${t}`)
@@ -446,7 +470,9 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
     const mountedBy = use.mounts.filter((m) => inside(f.path, m.source) || inside(m.source, f.path)).map((m) => `${m.container} (${m.source})`)
     const openBy = use.procs[f.path] ?? []
     const copies = Object.entries(scan.manifest ?? {}).filter(([p]) => inside(p, f.path)).map(([, c]) => c)
-    const managed = copies.length ? (copies.some((c) => c.origin === 'copied') ? 'copied' : 'verified') : null
+    const subset = units.some((u) => u.subset)
+    // a subset is never a node copy, even if a manifest lists it
+    const managed = copies.length && !subset ? (copies.some((c) => c.origin === 'copied') ? 'copied' : 'verified') : null
     const reasons: string[] = []
     if (f.symlink) reasons.push('symlink')
     if (!units.some((u) => u.key) && !units.some((u) => u.nearest)) reasons.push('not in library')
@@ -459,7 +485,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
     if (use.dockerError) reasons.push('docker not checked')
     return {
       path: f.path, kind: f.kind, via: f.via, apparent: f.apparent ?? 0, freedAlone: f.freedAlone ?? 0, lastRead: f.lastRead ?? 0,
-      units, keys, verified, pinned: f.pinned, managed, namedBy: [...namedBy], mountedBy, openBy, problems: f.problems,
+      units, keys, verified, pinned: f.pinned, managed, subset, manifestSubset: copies.length > 0 && subset, namedBy: [...namedBy], mountedBy, openBy, problems: f.problems,
       removable: verified && reasons.length === 0, reasons, fingerprint: f.fingerprint, shared: f.shared ?? [],
     }
   })
@@ -475,7 +501,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
     }
   }
   for (const m of missingRecipe) notes.push(`recipe folder missing on its head: ${m} (its launcher keeps every folder on this node it might name)`)
-  return { node: opts.node, home: scan.home, disk: scan.disk, at: now(), folders: reports, removableBytes, selected: selected.map((r) => r.path), selectedBytes: freedTogether(selected), floorBytes: opts.floorBytes, notes }
+  return { node: opts.node, home: scan.home, disk: scan.disk, at: now(), folders: reports, removableBytes, selected: selected.map((r) => r.path), selectedBytes: freedTogether(selected), floorBytes: opts.floorBytes, recipes: mine.map((l) => ({ launcher: l.name, head: l.nodeIds[0], dir: l.dir, followed: followed.get(`${l.nodeIds[0]}:${l.dir}`) ?? [] })), notes }
 }
 
 const when = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '-')
@@ -490,11 +516,13 @@ export function formatPlan(p: NodePlan, mode: 'dry-run' | 'apply'): string {
   L.push('')
   const sorted = [...p.folders].sort((a, b) => Number(b.removable) - Number(a.removable) || b.apparent - a.apparent)
   for (const f of sorted) {
-    const lib = f.keys.length ? f.keys.join(', ') : f.units.some((u) => u.nearest) ? `not in library (nearest ${[...new Set(f.units.map((u) => u.nearest).filter(Boolean))].join(', ')})` : 'not in library'
+    const lib = f.keys.length
+      ? f.units.filter((u) => u.key).map((u) => (u.subset ? `subset of ${u.key} (${u.files} of ${u.libFiles} files)` : `${u.key} (all ${u.files} files)`)).join(', ')
+      : f.units.some((u) => u.nearest) ? `not in library (nearest ${[...new Set(f.units.map((u) => u.nearest).filter(Boolean))].join(', ')})` : 'not in library'
     const used = [...f.namedBy, ...f.mountedBy, ...f.openBy]
     L.push(`${f.removable ? 'REMOVE' : 'KEEP  '} ${f.path}`)
     L.push(`       size ${gb(f.apparent)}, frees ${gb(f.freedAlone)}, last read ${when(f.lastRead * 1000)}, found by ${f.via}`)
-    L.push(`       library: ${lib}${f.verified ? ' (full sha256 match)' : ''}; ${f.managed ? `SparkMan copy (${f.managed})` : 'made by hand (not in the SparkMan manifest)'}`)
+    L.push(`       library: ${lib}${f.verified ? (f.subset ? ', every file sha256-equal' : ', full sha256 match') : ''}; ${f.managed ? `SparkMan copy (${f.managed})` : f.manifestSubset ? 'in the SparkMan manifest but only a subset: not counted as a SparkMan copy' : 'made by hand (not in the SparkMan manifest)'}`)
     for (const u of f.units) {
       if (u.key || !u.nearest) continue
       L.push(`       ${u.rev ? `snapshot ${u.rev.slice(0, 12)}: ` : ''}differs: ${u.differs.slice(0, 4).join('; ')}${u.differs.length > 4 ? `; +${u.differs.length - 4} more` : ''}`)
