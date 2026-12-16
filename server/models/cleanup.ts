@@ -320,14 +320,21 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
   log(`${scan.folders.length} model folders`)
 
   // 3. the library's lists
-  const entries = await deps.library.entries()
-  const lists = new Map<string, LibraryFile[]>()
-  await pool(entries, 8, async (e) => {
-    try {
-      lists.set(e.key, await deps.library.files(e.key))
-    } catch (err) {
-      notes.push(`library entry ${e.key} skipped: ${(err as Error).message}`)
+  // every list must load: a report missing an entry would call its copies "not in library"
+  const retry = async <T>(what: () => Promise<T>): Promise<T> => {
+    for (let i = 0; ; i++) {
+      try {
+        return await what()
+      } catch (err) {
+        if (i >= 4) throw err
+        await new Promise((r) => setTimeout(r, 2000 * (i + 1)))
+      }
     }
+  }
+  const entries = await retry(() => deps.library.entries())
+  const lists = new Map<string, LibraryFile[]>()
+  await pool(entries, 3, async (e) => {
+    lists.set(e.key, await retry(() => deps.library.files(e.key)))
   })
   const idx = indexLibrary(lists)
   log(`library: ${entries.length} entries with lists`)
