@@ -61,7 +61,7 @@ function DeployLine({ d, state }: { d: ModelDeploy; state: LauncherState }) {
   if (state !== 'deploying') {
     if (d.phase !== 'verified') return null
     return (
-      <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground" data-testid="launcher-deploy">
+      <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground" data-testid="launcher-deploy">
         <ShieldCheck className="size-3 text-brand" />
         Model checked on {d.verified.join(', ')}
       </div>
@@ -251,7 +251,7 @@ export function LaunchersCard() {
                           {(l.state === 'deploying' || l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
                           {l.state}
                         </span>
-                        {l.detail && <div className={cn('max-w-sm text-xs', l.state === 'failed' ? 'text-level-error' : 'text-muted-foreground')}>{l.detail}</div>}
+                        {l.detail && <div className={cn('max-w-sm text-xs whitespace-normal', l.state === 'failed' ? 'text-level-error' : 'text-muted-foreground')}>{l.detail}</div>}
                         {l.deploy && <DeployLine d={l.deploy} state={l.state} />}
                       </TableCell>
                       <TableCell className="text-sm whitespace-nowrap text-muted-foreground" title={l.lastStartedAt ? formatDateTime(l.lastStartedAt) : undefined}>

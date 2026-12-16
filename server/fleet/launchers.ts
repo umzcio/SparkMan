@@ -95,6 +95,12 @@ export function validateLauncher(input: Partial<LauncherInput>, known: (id: stri
   return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, model: validateModel(input.model) }
 }
 
+/** an entry key as people say it: org/name@rev for HF snapshots, the folder otherwise */
+export const modelLabel = (key: string) => {
+  const m = /models--([^_]+?)--(.+)__snapshots__([^_]+)$/.exec(key)
+  return m ? `${m[1]}/${m[2]}@${m[3].slice(0, 8)}` : key.split('__').join('/')
+}
+
 /** the library entry a launcher serves: a well-formed key and a node folder (default: where the entry's kind goes) */
 export function validateModel(m: Partial<LauncherModel> | null | undefined): LauncherModel | null {
   if (m == null || (typeof m === 'object' && !String(m.key ?? '').trim())) return null
@@ -272,7 +278,7 @@ export class LauncherManager {
     this.cancels.set(l.id, ctl)
     this.deploys.delete(l.id)
     this.set(l.id, { state: 'deploying', detail: null, ...(thenStart ? { lastStartedAt: this.now() } : {}), models: [], misses: 0 })
-    this.host.activity(`${thenStart ? 'Starting' : 'Deploying'} ${l.name}: copy and check ${model.key.split('__').pop()} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
+    this.host.activity(`${thenStart ? 'Starting' : 'Deploying'} ${l.name}: copy and check ${modelLabel(model.key)} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
     this.host.changed('nodes')
     const nodes = this.host.nodes()
     const targets = l.nodeIds.map((id) => ({ id, ip: nodes.find((n) => n.id === id)?.ip ?? '' }))

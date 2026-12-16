@@ -316,7 +316,7 @@ export class ModelDeployer {
         if (res.failed.length) {
           const f = res.failed[0]
           const more = res.failed.length > 1 ? ` (and ${res.failed.length - 1} more)` : ''
-          fail(`Hash check failed on ${node.id}: ${f.path} ${f.why === 'differs' ? 'does not match the library' : `is ${f.why}`}${more}. Deploy the model again to repair it.`)
+          fail(`Hash check failed on ${node.id}: ${f.path} ${f.why === 'differs' ? 'does not match the library' : `is ${f.why}`}${more}. Run Deploy model in the launcher's menu to repair it.`)
         }
         const fin = await this.deps.sh(node.id, 'bash -s', { input: FINALIZE_SCRIPT(dir, fromPart), timeoutMs: 60_000 })
         if (fin.code !== 0) fail(`Couldn't finish ${dir} on ${node.id}: ${fin.stdout.trim() || `exit ${fin.code}`}`)
