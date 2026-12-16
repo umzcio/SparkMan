@@ -9,6 +9,7 @@ import { ControllerCard } from './controller-card'
 import { CurveEditor } from './curve-editor'
 import { CoolingHistory } from './cooling-history'
 import { FanCard, FanSparkline } from './fan-card'
+import { RackFanCard } from './rack-fan-card'
 import { ShelfHero } from './shelf-hero'
 import { ZonesDialog } from './zones-dialog'
 
@@ -38,6 +39,8 @@ export function CoolingPage() {
                 {nodes.data && <CurveEditor policy={c.policy} nodes={nodes.data} shelf={c.shelf} />}
                 <ControllerCard controller={c.controller} now={now} onEditZones={() => setZonesOpen(true)} />
               </div>
+              {/* the rack fan is its own thing: no zone, no node temperatures */}
+              <RackFanCard rack={c.rack} disabled={!c.controller.connected} spark={series.data?.map((p) => ({ t: p.t, d: p.rack?.duty })) ?? []} />
               <CoolingHistory fans={c.fans} />
               {nodes.data && <ZonesDialog open={zonesOpen} onOpenChange={setZonesOpen} fans={c.fans} nodes={nodes.data} shelf={c.shelf} />}
             </>

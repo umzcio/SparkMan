@@ -87,6 +87,10 @@ export const RULES: RuleDef[] = [
     id: 'rule-fan-stall', name: 'Fan stalled', condition: 'a fan driven at ≥ 20 % reads ~0 RPM for 15 s', severity: 'critical', defaultEnabled: true, holdS: 0,
     title: (id) => `${id} stalled`,
   },
+  {
+    id: 'rule-rack-probe', name: 'Rack probe lost', condition: 'the rack-air probe, once seen, gives no reading for 10 s (in temp mode the rack fan then runs 100 %)', severity: 'warning', defaultEnabled: true, holdS: 0,
+    title: () => 'Rack probe lost',
+  },
   // fleet-level: the network page's switch poller reports these (NetworkManager)
   {
     id: 'rule-switch-down', name: 'Switch unreachable', condition: 'a switch misses 2 polls in a row (30 s)', severity: 'critical', defaultEnabled: true, holdS: 0,

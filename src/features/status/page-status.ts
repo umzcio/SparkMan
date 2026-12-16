@@ -181,7 +181,7 @@ export function useNetworkStatus(): StatusItem[] | null {
 export function useCoolingStatus(): StatusItem[] | null {
   const cooling = useCooling()
   if (!cooling.data) return null
-  const { controller, fans } = cooling.data
+  const { controller, fans, rack } = cooling.data
   const avg = Math.round(fans.reduce((s, f) => s + f.duty, 0) / Math.max(1, fans.length))
   const driver = fans.filter((f) => f.reason.kind === 'temp' || f.reason.kind === 'load' || f.reason.kind === 'no-data').sort((a, b) => b.duty - a.duty)[0]
   const manual = fans.filter((f) => f.mode === 'manual').length
@@ -195,5 +195,13 @@ export function useCoolingStatus(): StatusItem[] | null {
         : { text: 'Pico not answering', tone: 'warn' },
     ...fans.filter((f) => f.stalled).map((f) => ({ text: `${f.name} stalled`, tone: 'error' as const })),
     ...(manual ? [{ text: `${manual} manual`, tone: 'info' as const }] : []),
+    // the rack fan, apart from the front fans
+    ...(rack
+      ? [
+          rack.supported ? { text: `Rack fan ${rack.duty}%` } : { text: 'Rack fan needs firmware 0.2', tone: 'warn' as const },
+          ...(rack.stalled ? [{ text: 'Rack fan stalled', tone: 'error' as const }] : []),
+          ...(rack.probeLost ? [{ text: 'Rack probe lost', tone: 'error' as const }] : []),
+        ]
+      : []),
   ]
 }

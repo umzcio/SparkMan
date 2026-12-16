@@ -1,9 +1,9 @@
-import { DEFAULT_POLICY, stepDuty, zoneTarget, type CoolingPolicy, type DutyState, type FanReason, type Thermal } from '@/lib/cooling'
+import { DEFAULT_POLICY, DEFAULT_RACK_POLICY, RACK_SMOOTHING, rackTarget, stepDuty, zoneTarget, type CoolingPolicy, type DutyState, type FanReason, type RackPolicy, type RackReason, type Thermal } from '@/lib/cooling'
 import type { CoolingPoint, CoolingState, Fan, TimeRange } from '../types'
 import { seriesTimes } from './metrics'
 import { noise } from './rng'
 
-// Simulated Pico + three 140 mm PWM fans in front of the top shelf.
+// Simulated Pico + three 140 mm PWM fans in front of the top shelf, and the rack fan on the roof with a rack-air probe.
 
 export const FAN_MAX_RPM = 1500
 export const FAN_MIN_RPM = 300
@@ -14,6 +14,9 @@ export const PICO_FIRMWARE = 'sparkman-fan 0.1.0'
 const RPM_TAU_MS = 4_000
 const STALL_RPM = 50
 const HISTORY_MS = 2 * 3_600_000
+export const RACK_MAX_RPM = 3000
+const RACK_MIN_RPM = 400
+export const RACK_PROBE_ID = '28aa000000000001'
 
 /** a history sample plus the airflow each fan-shelf box got, so later zone edits don't rewrite the past */
 type SimPoint = CoolingPoint & { flow: Record<string, number> }
@@ -55,6 +58,8 @@ export class CoolingSim {
   private lastHeartbeatAt: number | null = null
   private lastStepAt: number | null = null
   private history: SimPoint[] = []
+  rackPolicy: RackPolicy = structuredClone(DEFAULT_RACK_POLICY)
+  private rack: { state: DutyState | null; reason: RackReason; rpm: number; tempC: number | null } = { state: null, reason: { kind: 'fixed' }, rpm: 0, tempC: null }
 
   constructor(opts: { seed: number }) {
     this.seed = opts.seed
@@ -113,6 +118,22 @@ export class CoolingSim {
       const f = this.fans.find((x) => x.nodeIds.includes(id))
       point.flow[id] = f ? point.rpm[f.id] / FAN_MAX_RPM : 0
     }
+    // rack air: a few degrees over the room, warmer as the shelf heats up
+    const temps = FAN_SHELF.flatMap((id) => { const t = thermal(id); return t ? [t.gpuTempC] : [] })
+    const r = this.rack
+    r.tempC = Math.round((24 + (temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length - 50 : 0) * 0.15 + 0.3 * noise(this.seed, 'rack', 'temp', Math.floor(now / 60_000))) * 16) / 16
+    if (failsafe) {
+      r.state = { duty: 100, heldAt: now, at: now }
+      r.reason = { kind: 'failsafe' }
+    } else if (this.connected) {
+      const target = rackTarget(this.rackPolicy, r.tempC, true)
+      r.state = target.reason.kind === 'temp' ? stepDuty(r.state, target.duty, now, RACK_SMOOTHING) : { duty: target.duty, heldAt: now, at: now }
+      r.reason = target.reason
+    }
+    const rackDuty = r.state?.duty ?? 100
+    const rackGoal = rackDuty <= 0 ? 0 : Math.max(RACK_MIN_RPM, (RACK_MAX_RPM * rackDuty) / 100)
+    r.rpm = dt === Infinity ? rackGoal : r.rpm + (rackGoal - r.rpm) * (1 - Math.exp(-dt / RPM_TAU_MS))
+    point.rack = { duty: Math.round(rackDuty), rpm: Math.round(r.rpm), tempC: r.tempC }
     this.history.push(point)
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift()
     this.lastStepAt = now
@@ -172,13 +193,27 @@ export class CoolingSim {
       policy: structuredClone(this.policy),
       maxRpm: FAN_MAX_RPM,
       shelf: 1,
+      rack: {
+        name: 'Rack fan',
+        supported: true,
+        duty: Math.round(this.rack.state?.duty ?? 100),
+        rpm: this.connected ? (last?.rack?.rpm ?? 0) : 0,
+        maxRpm: RACK_MAX_RPM,
+        ...structuredClone(this.rackPolicy),
+        reason: { ...this.rack.reason },
+        tempC: this.connected ? this.rack.tempC : null,
+        probeId: RACK_PROBE_ID,
+        probeSeen: true,
+        probeLost: false,
+        stalled: false,
+      },
     }
   }
 
   series(range: TimeRange, now: number): CoolingPoint[] {
     return seriesTimes(range, now).flatMap((t) => {
       const p = this.pointAt(t)
-      return p ? [{ t, duty: { ...p.duty }, rpm: { ...p.rpm }, zoneTempC: { ...p.zoneTempC } }] : []
+      return p ? [{ t, duty: { ...p.duty }, rpm: { ...p.rpm }, zoneTempC: { ...p.zoneTempC }, ...(p.rack ? { rack: { ...p.rack } } : {}) }] : []
     })
   }
 
@@ -194,6 +229,11 @@ export class CoolingSim {
 
   setPolicy(p: CoolingPolicy): void {
     this.policy = structuredClone(p)
+  }
+
+  /** caller validates */
+  setRackPolicy(p: RackPolicy): void {
+    this.rackPolicy = structuredClone(p)
   }
 
   /** caller validates */

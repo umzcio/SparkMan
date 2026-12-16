@@ -115,7 +115,7 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       throw new FleetError('conflict', e instanceof Error ? e.message : String(e))
     }
   }
-  // cooling: the front fans on the Pico
+  // cooling: the front fans and the rack fan on the Pico
   const cooling = (c: Context, fn: (m: CoolingManager) => unknown) => {
     if (!fleet.cooling) return c.json({ error: 'Fan control is off on this host' }, 404)
     try {
@@ -144,6 +144,16 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object') return c.json({ error: 'Expected a policy patch' }, 400)
     return cooling(c, (m) => m.setPolicy(body))
+  }))
+  // the rack fan: its own settings, apart from the front fans' curve and zones
+  app.put(`${base}/cooling/rack`, wrap(async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ error: 'Expected rack fan settings' }, 400)
+    return cooling(c, (m) => m.setRack(body))
+  }))
+  app.post(`${base}/cooling/rack/tach-test`, wrap(async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { seconds?: unknown }
+    return cooling(c, (m) => m.tachTest('rack', typeof body.seconds === 'number' ? body.seconds : 30))
   }))
   app.put(`${base}/cooling/zones`, wrap(async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { zones?: unknown }

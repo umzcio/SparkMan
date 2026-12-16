@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process'
 import { closeSync, constants, createReadStream, existsSync, openSync, readdirSync, readFileSync, realpathSync, writeSync, type ReadStream } from 'node:fs'
 import path from 'node:path'
-import type { CoolingPoint, CoolingState, Fan, TimeRange } from '../../src/api/types.ts'
-import { DEFAULT_POLICY, stepDuty, validatePolicy, zoneTarget, type CoolingPolicy, type DutyState, type FanReason, type Thermal } from '../../src/lib/cooling.ts'
+import type { CoolingPoint, CoolingState, Fan, RackFan, TimeRange } from '../../src/api/types.ts'
+import {
+  DEFAULT_POLICY, DEFAULT_RACK_POLICY, RACK_SMOOTHING, rackTarget, stepDuty, validatePolicy, validateRackPolicy, zoneTarget,
+  type CoolingPolicy, type DutyState, type FanReason, type RackPolicy, type RackReason, type Thermal,
+} from '../../src/lib/cooling.ts'
 import { RANGE_MS, SERIES_POINTS, type FleetDb } from './db.ts'
 
-// The rack's front fans: a Pico on USB (firmware/pico-fan) applies PWM and reads tach; this decides the speeds.
+// The rack's front fans and its rack fan: a Pico on USB (firmware/pico-fan) applies PWM and reads tach; this
+// decides the speeds. The rack fan (on the rack's roof) is its own channel with its own modes, apart from the
+// zoned front fans.
 
 const PICO_VID = '2e8a'
 const FAN_IDS = ['fan-1', 'fan-2', 'fan-3']
@@ -22,12 +27,36 @@ const STALL_RPM = 50
 const HISTORY_MS = 2 * 3_600_000
 const RETRY_MS = 5_000
 const LINK_ALERT_MS = 30_000
+/** the rack fan's Pico channel (after the three front fans), for the tach test */
+const RACK_CHANNEL = 3
+export const RACK_ID = 'rack'
+/** four 120 mm fans on one splitter; 100 % read about 3,000 RPM on the tach */
+export const RACK_MAX_RPM = 3000
+/** the probe reports every second; this long without a reading and it counts as lost */
+export const PROBE_LOST_MS = 10_000
 
 export interface PicoReport {
   rpm: number[]
   duty: number[]
   fw: string
   failsafe: boolean
+  /** the rack fan (firmware 0.2+); absent from older firmware */
+  rack?: { rpm: number; duty: number; tempC: number | null; probe: string | null }
+}
+
+/** One report line from the Pico, or null when it isn't one. */
+export function parseReport(v: Record<string, unknown>): PicoReport | null {
+  if (!Array.isArray(v.rpm) || !Array.isArray(v.duty)) return null
+  const r: PicoReport = { rpm: v.rpm as number[], duty: v.duty as number[], fw: String(v.fw ?? ''), failsafe: v.failsafe === true }
+  if (typeof v.rackRpm === 'number' && typeof v.rackDuty === 'number') {
+    r.rack = {
+      rpm: v.rackRpm,
+      duty: v.rackDuty,
+      tempC: typeof v.rackTempC === 'number' && Number.isFinite(v.rackTempC) ? v.rackTempC : null,
+      probe: typeof v.rackProbe === 'string' && v.rackProbe ? v.rackProbe : null,
+    }
+  }
+  return r
 }
 
 /** The serial side, swappable in tests. */
@@ -36,7 +65,8 @@ export interface PicoLink {
   readonly port: string | null
   /** open (or re-open) when closed; called every tick */
   poll(): void
-  send(duty: number[]): void
+  /** the front fans by Pico channel, and the rack fan */
+  send(duty: number[], rack: number): void
   /** any other firmware command ({"cmd": …}) */
   command(msg: Record<string, unknown>): void
   close(): void
@@ -108,8 +138,8 @@ export class SerialPicoLink implements PicoLink {
       this.buf = this.buf.slice(nl + 1)
       if (!line.startsWith('{')) continue
       try {
-        const v = JSON.parse(line) as Partial<PicoReport>
-        if (Array.isArray(v.rpm) && Array.isArray(v.duty)) this.onReport({ rpm: v.rpm, duty: v.duty, fw: String(v.fw ?? ''), failsafe: v.failsafe === true })
+        const r = parseReport(JSON.parse(line) as Record<string, unknown>)
+        if (r) this.onReport(r)
       } catch {
         // a line cut by a reconnect
       }
@@ -117,8 +147,9 @@ export class SerialPicoLink implements PicoLink {
     if (this.buf.length > 4096) this.buf = ''
   }
 
-  send(duty: number[]): void {
-    this.command({ duty })
+  send(duty: number[], rack: number): void {
+    // firmware before 0.2 ignores "rack"
+    this.command({ duty, rack })
   }
 
   command(msg: Record<string, unknown>): void {
@@ -158,7 +189,7 @@ export interface CoolingHost {
   away(nodeId: string): boolean
   activity(text: string): void
   /** open (detail) or clear (null) a fleet-level cooling incident */
-  incident(ruleId: 'rule-cooling-link' | 'rule-fan-stall', key: string, title: string, detail: string | null): void
+  incident(ruleId: 'rule-cooling-link' | 'rule-fan-stall' | 'rule-rack-probe', key: string, title: string, detail: string | null): void
   changed(): void
 }
 
@@ -172,6 +203,18 @@ interface FanRuntime {
   zeroSince: number | null
 }
 
+interface RackRuntime {
+  policy: RackPolicy
+  /** the last probe that reported (persisted: once seen, temp mode is allowed and a loss raises an alert) */
+  probe: { id: string; seenAt: number } | null
+  state: DutyState | null
+  reason: RackReason
+  /** last reading's time, or when this run started */
+  tempAt: number
+  tempC: number | null
+  zeroSince: number | null
+}
+
 export class CoolingManager {
   private host: CoolingHost
   private db: FleetDb
@@ -179,6 +222,7 @@ export class CoolingManager {
   readonly link: PicoLink
   policy: CoolingPolicy
   private fans: FanRuntime[]
+  private rack: RackRuntime
   private report: (PicoReport & { at: number }) | null = null
   private history: CoolingPoint[] = []
   private timer: NodeJS.Timeout | null = null
@@ -196,6 +240,12 @@ export class CoolingManager {
     this.fans = FAN_IDS.map((id, i) => ({
       id, name: `Fan ${i + 1}`, nodeIds: zones[id] ?? [], state: null, manualDuty: manual[id] ?? null, reason: { kind: 'idle' }, zeroSince: null,
     }))
+    const rackPolicy = { ...structuredClone(DEFAULT_RACK_POLICY), ...this.load<Partial<RackPolicy>>('cooling:rack', {}) }
+    this.rack = {
+      policy: validateRackPolicy(rackPolicy) ? structuredClone(DEFAULT_RACK_POLICY) : rackPolicy,
+      probe: this.load<RackRuntime['probe']>('cooling:rack-probe', null),
+      state: null, reason: { kind: 'fixed' }, tempAt: this.now(), tempC: null, zeroSince: null,
+    }
   }
 
   private load<T>(key: string, fallback: T): T {
@@ -269,12 +319,55 @@ export class CoolingManager {
     })
     const duty: number[] = []
     this.fans.forEach((f, i) => (duty[PICO_CHANNEL[i]] = Math.round(f.state?.duty ?? 100)))
-    this.link.send(duty)
+    const rack = this.stepRack(now, connected, failsafe)
+    if (rack) point.rack = rack
+    this.link.send(duty, Math.round(this.rack.state?.duty ?? 100))
     this.history.push(point)
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift()
     this.alerts(now)
     // the page polls on this topic; every other second is plenty for spinning blades
     if (++this.ticks % 2 === 0) this.host.changed()
+  }
+
+  /** the Pico's rack fields, when it is talking and its firmware has them */
+  private rackReport(connected: boolean): PicoReport['rack'] | null {
+    return connected ? (this.report!.rack ?? null) : null
+  }
+
+  private probeLost(now: number): boolean {
+    return this.rack.probe !== null && this.rack.tempC === null && now - this.rack.tempAt >= PROBE_LOST_MS
+  }
+
+  private stepRack(now: number, connected: boolean, failsafe: boolean): CoolingPoint['rack'] | null {
+    const r = this.rack
+    const rep = this.rackReport(connected)
+    if (rep?.tempC != null) {
+      r.tempC = rep.tempC
+      r.tempAt = now
+      if (rep.probe && (r.probe?.id !== rep.probe || now - r.probe.seenAt >= 3_600_000)) {
+        if (r.probe?.id !== rep.probe) this.host.activity(r.probe ? `Rack probe changed to ${rep.probe}` : `Rack probe found (${rep.probe})`)
+        r.probe = { id: rep.probe, seenAt: now }
+        this.db.set('cooling:rack-probe', JSON.stringify(r.probe))
+      }
+    } else if (rep) {
+      r.tempC = null
+    }
+    // a probe gone quiet holds the last speed until it counts as lost (then temp mode runs 100 %)
+    const temp = r.tempC ?? (this.probeLost(now) ? null : undefined)
+    if (temp !== undefined || r.policy.mode === 'fixed' || r.probe === null) {
+      const target = rackTarget(r.policy, temp ?? null, r.probe !== null)
+      r.state = target.reason.kind === 'temp' ? stepDuty(r.state, target.duty, now, RACK_SMOOTHING) : { duty: target.duty, heldAt: now, at: now }
+      r.reason = target.reason
+    }
+    if (failsafe) r.reason = { kind: 'failsafe' }
+    else if (connected && !rep) r.reason = { kind: 'firmware' }
+    if (!rep) {
+      r.zeroSince = null
+      return null
+    }
+    const applied = failsafe ? 100 : rep.duty
+    r.zeroSince = applied >= 20 && rep.rpm < STALL_RPM ? (r.zeroSince ?? now) : null
+    return { duty: Math.round(applied), rpm: rep.rpm, tempC: r.tempC }
   }
 
   private alerts(now: number): void {
@@ -283,6 +376,38 @@ export class CoolingManager {
     for (const f of this.fans) {
       const stalled = f.zeroSince !== null && now - f.zeroSince >= STALL_MS
       this.host.incident('rule-fan-stall', f.id, `${f.name} stalled`, stalled ? `Tach reads 0 RPM at ${Math.round(f.state?.duty ?? 0)}% — cooling ${f.nodeIds.join(', ') || 'no boxes'}` : null)
+    }
+    const r = this.rack
+    const rackStalled = r.zeroSince !== null && now - r.zeroSince >= STALL_MS
+    this.host.incident('rule-fan-stall', RACK_ID, 'Rack fan stalled', rackStalled ? `Tach reads 0 RPM at ${Math.round(r.state?.duty ?? 0)}% — the fans on the rack's roof` : null)
+    // only once a probe has been seen (temp mode needs one first), and not while the Pico itself is gone
+    const lost = this.connected(now) && this.probeLost(now)
+    this.host.incident('rule-rack-probe', RACK_ID, 'Rack probe lost', lost
+      ? `No reading from the rack-air probe${r.probe ? ` ${r.probe.id}` : ''} for ${Math.round((now - r.tempAt) / 1000)} s; ${r.policy.mode === 'temp' ? 'the rack fan runs at 100 % until it is back' : `the rack fan stays at its fixed ${r.policy.fixedDuty} %`}`
+      : null)
+  }
+
+  private rackState(now: number): RackFan {
+    const r = this.rack
+    const connected = this.connected(now)
+    const rep = this.rackReport(connected)
+    const last = this.history.at(-1)?.rack
+    const supported = rep !== null || (!connected && this.report?.rack !== undefined)
+    return {
+      name: 'Rack fan',
+      supported,
+      duty: supported ? (last?.duty ?? Math.round(r.state?.duty ?? 100)) : null,
+      rpm: supported ? (connected ? (last?.rpm ?? 0) : 0) : null,
+      maxRpm: RACK_MAX_RPM,
+      mode: r.policy.mode,
+      fixedDuty: r.policy.fixedDuty,
+      curve: structuredClone(r.policy.curve),
+      reason: { ...r.reason },
+      tempC: rep ? r.tempC : null,
+      probeId: rep?.probe ?? r.probe?.id ?? null,
+      probeSeen: r.probe !== null,
+      probeLost: connected && this.probeLost(now),
+      stalled: r.zeroSince !== null && now - r.zeroSince >= STALL_MS,
     }
   }
 
@@ -314,6 +439,7 @@ export class CoolingManager {
       policy: structuredClone(this.policy),
       maxRpm: FAN_MAX_RPM,
       shelf: this.host.shelf,
+      rack: this.rackState(now),
     }
   }
 
@@ -328,7 +454,7 @@ export class CoolingManager {
       const t = end - (SERIES_POINTS - 1 - i) * step
       while (j + 1 < this.history.length && this.history[j + 1].t <= t) j++
       const p = this.history[j]
-      if (p && p.t <= t) out.push({ t, duty: { ...p.duty }, rpm: { ...p.rpm }, zoneTempC: { ...p.zoneTempC } })
+      if (p && p.t <= t) out.push({ t, duty: { ...p.duty }, rpm: { ...p.rpm }, zoneTempC: { ...p.zoneTempC }, ...(p.rack ? { rack: { ...p.rack } } : {}) })
     }
     return out
   }
@@ -348,11 +474,32 @@ export class CoolingManager {
   /** The Pico holds this fan's tach line low: it reads 0 RPM while still spinning, so the stall alert can be tested. */
   tachTest(fanId: string, seconds: number): void {
     const i = this.fans.findIndex((x) => x.id === fanId)
-    if (i < 0) throw new CoolingError('not-found', `Fan ${fanId} not found`)
+    if (i < 0 && fanId !== RACK_ID) throw new CoolingError('not-found', `Fan ${fanId} not found`)
     if (!(Number.isFinite(seconds) && seconds >= 1 && seconds <= 60)) throw new CoolingError('invalid', 'Test length must be 1–60 s')
-    if (!this.connected(this.now())) throw new CoolingError('unavailable', 'The Pico isn’t answering')
-    this.link.command({ cmd: 'tach-test', ch: PICO_CHANNEL[i], s: Math.round(seconds) })
-    this.host.activity(`${this.fans[i].name}: tach held at 0 for ${Math.round(seconds)} s (stall alert test)`)
+    const now = this.now()
+    if (!this.connected(now)) throw new CoolingError('unavailable', 'The Pico isn’t answering')
+    if (i < 0 && !this.rackReport(true)) throw new CoolingError('unavailable', 'The rack fan needs Pico firmware 0.2')
+    this.link.command({ cmd: 'tach-test', ch: i < 0 ? RACK_CHANNEL : PICO_CHANNEL[i], s: Math.round(seconds) })
+    this.host.activity(`${i < 0 ? 'Rack fan' : this.fans[i].name}: tach held at 0 for ${Math.round(seconds)} s (stall alert test)`)
+  }
+
+  /** The rack fan's settings: mode, fixed speed, curve. Temp mode needs a probe to have reported once. */
+  setRack(patch: Partial<RackPolicy>): void {
+    if (!patch || typeof patch !== 'object') throw new CoolingError('invalid', 'Expected rack fan settings')
+    const known: (keyof RackPolicy)[] = ['mode', 'fixedDuty', 'curve']
+    const next: RackPolicy = { ...this.rack.policy, ...structuredClone(Object.fromEntries(Object.entries(patch).filter(([k]) => known.includes(k as keyof RackPolicy)))) }
+    if (typeof next.fixedDuty === 'number') next.fixedDuty = Math.round(next.fixedDuty)
+    const err = validateRackPolicy(next)
+    if (err) throw new CoolingError('invalid', err)
+    if (next.mode === 'temp' && this.rack.probe === null) throw new CoolingError('invalid', 'No rack probe has reported yet: the rack fan stays on its fixed speed until one does')
+    const prev = this.rack.policy
+    this.rack.policy = next
+    this.db.set('cooling:rack', JSON.stringify(next))
+    if (next.mode !== prev.mode) this.host.activity(next.mode === 'temp' ? 'Rack fan follows rack air' : `Rack fan fixed at ${next.fixedDuty}%`)
+    else if (next.fixedDuty !== prev.fixedDuty) this.host.activity(`Rack fan fixed at ${next.fixedDuty}%`)
+    if (JSON.stringify(next.curve) !== JSON.stringify(prev.curve)) this.host.activity('Rack fan curve updated')
+    this.step()
+    this.host.changed()
   }
 
   setPolicy(patch: Partial<CoolingPolicy>): void {

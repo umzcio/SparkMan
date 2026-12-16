@@ -1,4 +1,4 @@
-// Fan control for the rack's front fans. Pure, so the simulator and (phase 2) the host's Pico bridge share it.
+// Fan control for the rack's front fans and its rack fan. Pure, so the simulator and the host's Pico bridge share it.
 
 export interface CurvePoint {
   tempC: number
@@ -96,7 +96,7 @@ export function zoneTarget(policy: CoolingPolicy, zone: { id: string; thermal: T
 }
 
 /** Rise at once; after a rise, hold `holdMs`, then fall at `rampDownPerSec` until reaching the target. */
-export function stepDuty(prev: DutyState | null, target: number, now: number, policy: CoolingPolicy): DutyState {
+export function stepDuty(prev: DutyState | null, target: number, now: number, policy: Pick<CoolingPolicy, 'holdMs' | 'rampDownPerSec'>): DutyState {
   if (!prev || target >= prev.duty) return { duty: target, heldAt: now, at: now }
   const holdEnds = prev.heldAt + policy.holdMs
   if (now < holdEnds) return { duty: prev.duty, heldAt: prev.heldAt, at: now }
@@ -106,10 +106,10 @@ export function stepDuty(prev: DutyState | null, target: number, now: number, po
 
 const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi
 
-export function validateCurve(curve: CurvePoint[]): string | null {
+export function validateCurve(curve: CurvePoint[], min = CURVE_TEMP_MIN, max = CURVE_TEMP_MAX): string | null {
   if (!Array.isArray(curve) || curve.length < 2 || curve.length > 6) return 'The curve needs 2 to 6 points'
   for (const p of curve) {
-    if (!p || !inRange(p.tempC, CURVE_TEMP_MIN, CURVE_TEMP_MAX)) return `Points must sit between ${CURVE_TEMP_MIN}–${CURVE_TEMP_MAX} °C`
+    if (!p || !inRange(p.tempC, min, max)) return `Points must sit between ${min}–${max} °C`
     if (!inRange(p.duty, 0, 100)) return 'Fan speed must be 0–100 %'
   }
   for (let i = 1; i < curve.length; i++) {
@@ -144,5 +144,78 @@ export function reasonText(r: FanReason): string {
       return 'Manual'
     case 'failsafe':
       return 'Pico failsafe'
+  }
+}
+
+// ---------- the rack fan ----------
+// Its own channel on the Pico (the fans on the rack's roof), apart from the front fans: no zone, no
+// node temperatures. It runs at a fixed speed, or follows the rack-air probe on its own curve.
+
+/** the rack-air curve's temperature range */
+export const RACK_TEMP_MIN = 15
+export const RACK_TEMP_MAX = 50
+
+export type RackMode = 'fixed' | 'temp'
+
+export interface RackPolicy {
+  /** fixed: always `fixedDuty`; temp: `curve` over the rack-air probe (only once a probe has reported) */
+  mode: RackMode
+  /** 0–100 */
+  fixedDuty: number
+  /** rack air °C → duty, 2–6 points */
+  curve: CurvePoint[]
+}
+
+export const DEFAULT_RACK_POLICY: RackPolicy = {
+  mode: 'fixed',
+  fixedDuty: 40,
+  curve: [
+    { tempC: 25, duty: 30 },
+    { tempC: 30, duty: 45 },
+    { tempC: 35, duty: 70 },
+    { tempC: 40, duty: 100 },
+  ],
+}
+
+/** temp mode slows down gently: rack air moves slowly and the probe reads in 1/16 °C steps */
+export const RACK_SMOOTHING = { holdMs: 60_000, rampDownPerSec: 1 }
+
+export type RackReasonKind = 'fixed' | 'temp' | 'probe-lost' | 'failsafe' | 'firmware'
+
+export interface RackReason {
+  kind: RackReasonKind
+  /** rack air °C for temp */
+  value?: number
+}
+
+/**
+ * What the rack fan should run at. Until a probe has ever reported it runs fixed, whatever the mode says;
+ * in temp mode a probe that stopped reporting (`tempC` null) runs it at 100 %.
+ */
+export function rackTarget(policy: RackPolicy, tempC: number | null, probeSeen: boolean): { duty: number; reason: RackReason } {
+  if (policy.mode === 'fixed' || !probeSeen) return { duty: policy.fixedDuty, reason: { kind: 'fixed' } }
+  if (tempC === null) return { duty: 100, reason: { kind: 'probe-lost' } }
+  return { duty: clampDuty(curveDuty(policy.curve, tempC)), reason: { kind: 'temp', value: tempC } }
+}
+
+export function validateRackPolicy(p: RackPolicy): string | null {
+  if (!p || typeof p !== 'object') return 'Missing rack fan settings'
+  if (p.mode !== 'fixed' && p.mode !== 'temp') return 'Mode must be fixed or temp'
+  if (!inRange(p.fixedDuty, 0, 100)) return 'Fan speed must be 0–100 %'
+  return validateCurve(p.curve, RACK_TEMP_MIN, RACK_TEMP_MAX)
+}
+
+export function rackReasonText(r: RackReason, fixedDuty: number): string {
+  switch (r.kind) {
+    case 'fixed':
+      return `Fixed at ${fixedDuty}%`
+    case 'temp':
+      return `Rack air ${(r.value ?? 0).toFixed(1)} °C`
+    case 'probe-lost':
+      return 'Rack probe lost — running 100%'
+    case 'failsafe':
+      return 'Pico failsafe'
+    case 'firmware':
+      return 'The Pico’s firmware has no rack channel yet'
   }
 }

@@ -1,8 +1,8 @@
-import type { CoolingPolicy, FanReason } from '@/lib/cooling'
+import type { CoolingPolicy, CurvePoint, FanReason, RackMode, RackReason } from '@/lib/cooling'
 import type { TimeRange } from '@/lib/format'
 
 export type { TimeRange }
-export type { CoolingPolicy, CurvePoint, FanReason } from '@/lib/cooling'
+export type { CoolingPolicy, CurvePoint, FanReason, RackMode, RackPolicy, RackReason } from '@/lib/cooling'
 
 export type NodeModel = 'DGX Spark FE' | 'Dell Pro Max GB10' | 'ASUS GX10' | 'Lenovo ThinkStation PGX'
 export type NodeStatus = 'online' | 'degraded' | 'offline' | 'rebooting'
@@ -710,6 +710,37 @@ export interface CoolingController {
   failsafe: boolean
 }
 
+/**
+ * The rack fan: the fans on the rack's roof, on their own Pico channel. Not a front fan: no zone and no
+ * node temperatures; it runs at a fixed speed or follows the rack-air probe.
+ */
+export interface RackFan {
+  name: string
+  /** false while the Pico's firmware predates the rack channel (it needs 0.2) */
+  supported: boolean
+  /** applied, 0–100; null while unsupported */
+  duty: number | null
+  /** from the tach (one fan's); null while unsupported */
+  rpm: number | null
+  maxRpm: number
+  /** the operator's choice; temp only once a probe has reported */
+  mode: RackMode
+  fixedDuty: number
+  /** rack air °C → duty */
+  curve: CurvePoint[]
+  reason: RackReason
+  /** rack air from the probe; null with no probe */
+  tempC: number | null
+  /** the probe's 1-Wire ROM id: the one reporting, else the last one seen; null if none ever has */
+  probeId: string | null
+  /** a probe has reported at least once (temp mode is allowed from then on) */
+  probeSeen: boolean
+  /** a probe was seen but has stopped reporting */
+  probeLost: boolean
+  /** driven at ≥ 20 % but the tach has read ~0, like the front fans' rule */
+  stalled: boolean
+}
+
 export interface CoolingState {
   controller: CoolingController
   fans: Fan[]
@@ -717,6 +748,7 @@ export interface CoolingState {
   maxRpm: number
   /** the shelf the fans cool */
   shelf: number
+  rack: RackFan
 }
 
 export interface CoolingPoint {
@@ -726,6 +758,8 @@ export interface CoolingPoint {
   rpm: Record<string, number>
   /** hottest GPU in each fan's zone; null when none reported */
   zoneTempC: Record<string, number | null>
+  /** the rack fan, apart from the front fans; absent while unsupported */
+  rack?: { duty: number; rpm: number; tempC: number | null }
 }
 
 // ---------- network (the fleet's switches, read-only) ----------

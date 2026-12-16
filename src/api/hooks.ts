@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateDeploymentInput, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -276,3 +276,5 @@ export const useSetFanOverride = () =>
   useAction((c, v: { fanId: string; duty: number | null }) => c.setFanOverride(v.fanId, v.duty), (_, v) => (v.duty === null ? 'Back to auto' : null))
 export const useSetCoolingPolicy = () => useAction((c, v: Partial<CoolingPolicy>) => c.setCoolingPolicy(v), () => 'Fan curve saved')
 export const useSetFanZones = () => useAction((c, v: Record<string, string[]>) => c.setFanZones(v), () => 'Zones saved')
+export const useSetRackFan = () =>
+  useAction((c, v: Partial<RackPolicy>) => c.setRackFan(v), (_, v) => (v.curve ? 'Rack fan curve saved' : v.mode === 'temp' ? 'Rack fan follows rack air' : v.mode === 'fixed' ? 'Rack fan on its fixed speed' : null))

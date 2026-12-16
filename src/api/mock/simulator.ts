@@ -1,4 +1,4 @@
-import { validatePolicy, type CoolingPolicy, type Thermal } from '@/lib/cooling'
+import { validatePolicy, validateRackPolicy, type CoolingPolicy, type RackPolicy, type Thermal } from '@/lib/cooling'
 import { parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
@@ -975,6 +975,17 @@ export class Simulator {
     this.cooling.setPolicy(next)
     this.stepCooling()
     this.log('system', 'Fan curve updated', null)
+    this.changed('cooling')
+  }
+
+  setRackFan(patch: Partial<RackPolicy>): void {
+    const next: RackPolicy = { ...this.cooling.rackPolicy, ...structuredClone(patch) }
+    const err = validateRackPolicy(next)
+    if (err) throw new SimError('invalid', err)
+    const prev = this.cooling.rackPolicy
+    this.cooling.setRackPolicy(next)
+    this.stepCooling()
+    this.log('system', next.mode !== prev.mode ? (next.mode === 'temp' ? 'Rack fan follows rack air' : `Rack fan fixed at ${next.fixedDuty}%`) : next.fixedDuty !== prev.fixedDuty ? `Rack fan fixed at ${next.fixedDuty}%` : 'Rack fan curve updated', null)
     this.changed('cooling')
   }
 

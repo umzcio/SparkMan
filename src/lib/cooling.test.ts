@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_POLICY, curveDuty, nodeDemand, reasonText, stepDuty, validateCurve, validatePolicy, zoneTarget, type CoolingPolicy } from './cooling'
+import { DEFAULT_RACK_POLICY, rackTarget, validateRackPolicy } from './cooling'
 
 const P: CoolingPolicy = DEFAULT_POLICY
 
@@ -102,4 +103,26 @@ describe('validatePolicy on malformed input', () => {
     expect(bad(null)).toMatch(/policy/i)
   })
 })
+})
+
+describe('rack fan', () => {
+  it('runs fixed until a probe has ever reported, whatever the mode says', () => {
+    expect(rackTarget({ ...DEFAULT_RACK_POLICY, mode: 'temp' }, 38, false)).toEqual({ duty: 40, reason: { kind: 'fixed' } })
+    expect(rackTarget(DEFAULT_RACK_POLICY, 38, true)).toEqual({ duty: 40, reason: { kind: 'fixed' } })
+  })
+
+  it('follows its own rack-air curve in temp mode and runs 100 % with no reading', () => {
+    const temp = { ...DEFAULT_RACK_POLICY, mode: 'temp' as const }
+    expect(rackTarget(temp, 30, true)).toEqual({ duty: 45, reason: { kind: 'temp', value: 30 } })
+    expect(rackTarget(temp, 20, true).duty).toBe(30)
+    expect(rackTarget(temp, 45, true).duty).toBe(100)
+    expect(rackTarget(temp, null, true)).toEqual({ duty: 100, reason: { kind: 'probe-lost' } })
+  })
+
+  it('validates mode, fixed speed and a curve in the rack-air range', () => {
+    expect(validateRackPolicy(DEFAULT_RACK_POLICY)).toBeNull()
+    expect(validateRackPolicy({ ...DEFAULT_RACK_POLICY, mode: 'auto' as never })).toMatch(/fixed or temp/)
+    expect(validateRackPolicy({ ...DEFAULT_RACK_POLICY, fixedDuty: -1 })).toMatch(/0–100/)
+    expect(validateRackPolicy({ ...DEFAULT_RACK_POLICY, curve: DEFAULT_POLICY.curve })).toMatch(/15–50 °C/)
+  })
 })

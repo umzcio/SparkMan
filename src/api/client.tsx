@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
+  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
@@ -80,7 +80,7 @@ export interface SparkManClient {
   listActivity(limit?: number): Promise<ActivityEvent[]>
   getFailures(): Promise<FailureInjection>
   setFailures(patch: Partial<FailureInjection>): Promise<void>
-  /** Front fans: controller link, each fan's speed, RPM and reason, and the active policy. */
+  /** Front fans: controller link, each fan's speed, RPM and reason, and the active policy; and the rack fan, apart. */
   getCooling(): Promise<CoolingState>
   getCoolingSeries(range: TimeRange): Promise<CoolingPoint[]>
   /** Pin a fan to `duty` (0–100); null returns it to the curve. */
@@ -89,6 +89,8 @@ export interface SparkManClient {
   setCoolingPolicy(patch: Partial<CoolingPolicy>): Promise<void>
   /** Every fan id → its boxes on the fan shelf; a box may sit in one zone only. */
   setFanZones(zones: Record<string, string[]>): Promise<void>
+  /** The rack fan's mode, fixed speed or rack-air curve. Rejects (invalid) temp mode before a probe has reported. */
+  setRackFan(patch: Partial<RackPolicy>): Promise<void>
   /** The fleet's switches (read-only): their health, every port and what is on it, and each node's own links. */
   getNetwork(): Promise<NetworkState>
   /** Background jobs started on the host with `pnpm job run`, newest first. */

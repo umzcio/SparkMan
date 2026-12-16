@@ -13,6 +13,14 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Cooling: the rack fan, a separate channel on the fan Pico (PWM GP14, tach GP15) for fans on the rack's roof, with
+  its own card apart from the front fans. It runs at a fixed speed (default 40 %), or on its own rack-air curve once a
+  DS18B20 probe (GP13) has reported. In that mode a probe that stops reporting runs it at 100 % and raises a "Rack probe
+  lost" alert; a stalled rack fan raises the front fans' stall alert. Pico firmware 0.2.0 adds the channel, the probe
+  and the rack fields in its report, keeps `{"duty":[…]}` working, and reads the rack tach from the ends of real lows
+  (a splitter ties several tach lines together). With older firmware the card says it needs 0.2. `PUT
+  /api/fleet/cooling/rack` sets the mode, fixed speed and curve.
+
 - Install playbook: §3 now places models by giving the launcher a library model (SparkMan copies and checks them);
   a hand copy checks against the entry's hash list; a new step makes the hash list after a download; how to free
   space with `models:clean`.

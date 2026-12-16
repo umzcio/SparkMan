@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY } from '@/lib/cooling'
+import { DEFAULT_POLICY, DEFAULT_RACK_POLICY } from '@/lib/cooling'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
   ActivityEvent, AlertRule, ApiKey, BenchRun, CatalogModel, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
@@ -96,12 +96,17 @@ export class NullClient implements SparkManClient {
       policy: structuredClone(DEFAULT_POLICY),
       maxRpm: 0,
       shelf: 1,
+      rack: {
+        name: 'Rack fan', supported: false, duty: null, rpm: null, maxRpm: 0, ...structuredClone(DEFAULT_RACK_POLICY), reason: { kind: 'firmware' },
+        tempC: null, probeId: null, probeSeen: false, probeLost: false, stalled: false,
+      },
     }
   }
   async getCoolingSeries(): Promise<CoolingPoint[]> { return [] }
   setFanOverride(): Promise<void> { return notConnected('Cooling') }
   setCoolingPolicy(): Promise<void> { return notConnected('Cooling') }
   setFanZones(): Promise<void> { return notConnected('Cooling') }
+  setRackFan(): Promise<void> { return notConnected('Cooling') }
   async getNetwork(): Promise<NetworkState> { return { switches: [], nodes: [] } }
   async listJobs(): Promise<Job[]> { return [] }
   async getJob(): Promise<JobDetail | null> { return null }

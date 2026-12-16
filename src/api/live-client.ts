@@ -2,7 +2,7 @@ import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
   ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, CatalogModel, StartBenchInput, CreateDeploymentInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
-  SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, NetworkState,
+  SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
 } from './types'
 import type { FleetArea } from '@/lib/data-source'
 
@@ -26,7 +26,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   listIncidents: 'alerts', resolveIncident: 'alerts', listAlertRules: 'alerts', setAlertRuleEnabled: 'alerts',
   listNodeUpdates: 'updates', listRollouts: 'updates', startRollout: 'updates', approveRollout: 'updates', cancelRollout: 'updates',
   listBenchRuns: 'benchmarks', getBenchRun: 'benchmarks', startBench: 'benchmarks', cancelBench: 'benchmarks', deleteBenchRun: 'benchmarks',
-  getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling',
+  getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling', setRackFan: 'cooling',
   getNetwork: 'network',
   listJobs: 'jobs', getJob: 'jobs', streamJob: 'jobs',
   // the simulator's failure switches never exist on a real fleet
@@ -204,6 +204,10 @@ export class LiveClient implements SparkManClient {
 
   async setFanZones(zones: Record<string, string[]>): Promise<void> {
     await call('PUT', '/api/fleet/cooling/zones', { zones })
+  }
+
+  async setRackFan(patch: Partial<RackPolicy>): Promise<void> {
+    await call('PUT', '/api/fleet/cooling/rack', patch)
   }
 
   // ---------- updates ----------

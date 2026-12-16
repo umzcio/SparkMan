@@ -1,5 +1,5 @@
 import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
-import type { BenchRunFilter, CoolingPolicy, CreateDeploymentInput, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateDeploymentInput, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
 import { FLEET_CONFIG, MODEL_CATALOG, NODE_SPECS } from './fixtures'
 import { MockJobs } from './jobs'
 import { mockNetwork } from './network'
@@ -85,6 +85,7 @@ export class MockClient implements SparkManClient {
   setFanOverride(fanId: string, duty: number | null) { return this.run(() => this.sim.setFanOverride(fanId, duty)) }
   setCoolingPolicy(patch: Partial<CoolingPolicy>) { return this.run(() => this.sim.setCoolingPolicy(patch)) }
   setFanZones(zones: Record<string, string[]>) { return this.run(() => this.sim.setFanZones(zones)) }
+  setRackFan(patch: Partial<RackPolicy>) { return this.run(() => this.sim.setRackFan(patch)) }
   getNetwork() { return this.run(() => mockNetwork(this.sim.getNodes(), Date.now())) }
   listJobs() { return this.run(() => this.jobs.list()) }
   getJob(id: string, tailBytes?: number) { return this.run(() => this.jobs.detail(id, tailBytes)) }
