@@ -289,7 +289,8 @@ describe('cleanup on a node (node script run locally)', () => {
     symlinkSync(`../../blobs/${blobSha}`, path.join(home, '.cache/huggingface/hub/models--org--Name/snapshots/rev1/model.safetensors'))
     // the launcher folder only calls into recipes elsewhere in the home folder
     write('swap/up-a.sh', 'R=$HOME/glm53/recipe-a\ncd $R && ./scripts/start.sh 0\n')
-    write('swap/up-b.sh', 'cd $HOME/glm53/recipe-b || exit 1\nexec ./start-tp3.sh\n')
+    write('swap/up-b.sh', 'cd $HOME/glm53/recipe-b || exit 1\nexec ./start-tp3.sh\nKEY=$HOME/.ssh/id_x\n')
+    write('.ssh/config', 'Host x\n')
     write('glm53/recipe-a/.env', 'MODEL_HOST_PATH=$HOME/vt/glm-flash-nvfp4\n')
     write('glm53/recipe-a/scripts/start.sh', 'source .env\n')
     write('glm53/recipe-b/scripts/config.sh', 'MODEL_ID="${MODEL_ID:-org/Name}"\n')

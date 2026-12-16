@@ -330,6 +330,8 @@ def follow_target(t, generic):
         p = os.path.dirname(p)  # a script it calls: read the folder the script lives in
     if p in generic or not os.path.isdir(p) or os.path.islink(p):
         return None
+    if os.path.relpath(p, HOME).startswith('.'):
+        return None  # dot folders (keys, caches, app state) hold no recipes
     if '/models--' in p or has_weights(p) or is_hf_repo(p):
         return None
     return p
@@ -371,7 +373,9 @@ def grep():
             root, hop = todo.pop(0)
             new = set()
             for dp, dns, fns in os.walk(root):
-                dns[:] = [x for x in dns if x not in SKIP and x not in DOC_DIRS and not os.path.islink(os.path.join(dp, x))]
+                # model folders hold configs and tokenizers, not recipes: don't read them
+                dns[:] = [x for x in dns if x not in SKIP and x not in DOC_DIRS and not os.path.islink(os.path.join(dp, x))
+                          and not is_hf_repo(os.path.join(dp, x)) and not has_weights(os.path.join(dp, x))]
                 if dp[len(root):].count('/') >= 6:
                     dns[:] = []
                 for fn in fns:
