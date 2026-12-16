@@ -236,6 +236,8 @@ export function LaunchersCard() {
                         <NodesChain ids={l.nodeIds} />
                       </TableCell>
                       <TableCell className="font-mono text-xs break-all">
+                        {/* one block, so the phone card layout keeps the lines together */}
+                        <div className="min-w-0">
                         {l.sudo && <span className="mr-1 font-sans text-level-warn">root</span>}
                         {l.dir}/{l.startScript}
                         {l.stopScript && <div className="text-muted-foreground">{l.stopScript}</div>}
@@ -245,14 +247,17 @@ export function LaunchersCard() {
                             {keyLabelOf(l.model.key)}
                           </div>
                         )}
+                        </div>
                       </TableCell>
                       <TableCell>
+                        <div className="min-w-0">
                         <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium capitalize', STATE_CLASS[l.state])}>
                           {(l.state === 'deploying' || l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
                           {l.state}
                         </span>
                         {l.detail && <div className={cn('max-w-sm text-xs whitespace-normal', l.state === 'failed' ? 'text-level-error' : 'text-muted-foreground')}>{l.detail}</div>}
                         {l.deploy && <DeployLine d={l.deploy} state={l.state} />}
+                        </div>
                       </TableCell>
                       <TableCell className="text-sm whitespace-nowrap text-muted-foreground" title={l.lastStartedAt ? formatDateTime(l.lastStartedAt) : undefined}>
                         {l.lastStartedAt ? formatRelative(l.lastStartedAt, now) : 'never'}
