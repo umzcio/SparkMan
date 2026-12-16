@@ -21,6 +21,7 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import type { LibraryEntry } from '../../src/api/types.ts'
 import { shq } from '../fleet/ssh.ts'
 
 export interface LibraryConfig {
@@ -40,20 +41,7 @@ export interface LibraryConfig {
   minFreePctByNode: Record<string, number>
 }
 
-export interface LibraryEntry {
-  key: string
-  /** folder relative to the library root */
-  path: string
-  files: number
-  bytes: number
-  /** when the list was made (ISO text as written in INDEX.tsv) */
-  madeAt: string
-  /** Hugging Face cache snapshot, or a plain folder */
-  kind: 'hf' | 'plain'
-  /** HF: org/name and revision */
-  repo: string | null
-  revision: string | null
-}
+export type { LibraryEntry }
 
 export interface HashLine {
   sha256: string

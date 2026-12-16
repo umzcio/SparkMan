@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 
 const STATE_CLASS: Record<LauncherState, string> = {
   idle: 'text-muted-foreground',
+  deploying: 'text-level-info',
   starting: 'text-level-info',
   serving: 'text-brand',
   down: 'text-level-warn',
@@ -44,9 +45,9 @@ function NodesChain({ ids }: { ids: string[] }) {
 
 type SortKey = 'name' | 'nodes' | 'state' | 'lastStarted'
 type StateFilter = 'all' | 'running' | 'idle' | 'failed'
-const RUNNING: LauncherState[] = ['starting', 'serving', 'down', 'stopping']
+const RUNNING: LauncherState[] = ['deploying', 'starting', 'serving', 'down', 'stopping']
 // the State column's order: what's running first, then trouble, then idle
-const STATE_ORDER: Record<LauncherState, number> = { serving: 0, starting: 1, stopping: 2, down: 3, failed: 4, idle: 5 }
+const STATE_ORDER: Record<LauncherState, number> = { serving: 0, starting: 1, deploying: 1, stopping: 2, down: 3, failed: 4, idle: 5 }
 
 function matches(l: Launcher, query: string, state: StateFilter, node: string): boolean {
   if (state === 'running' && !RUNNING.includes(l.state)) return false

@@ -10,6 +10,7 @@ import type { QueryFn } from './agent/types.ts'
 import { createApp } from './app.ts'
 import { AuthStore } from './auth.ts'
 import { loadFleetConfig } from './fleet/config.ts'
+import { libraryConfig } from './models/library.ts'
 import { FleetDb } from './fleet/db.ts'
 import { LogStore } from './fleet/logs.ts'
 import { GatewayDb } from './gateway/store.ts'
@@ -85,6 +86,7 @@ const fleet = fleetCfg
       logArchiveDir: env.SPARKMAN_LOG_ARCHIVE || undefined,
       rolloutApply: env.SPARKMAN_ROLLOUT_APPLY === '1',
       cooling: env.SPARKMAN_FAN !== '0',
+      library: libraryConfig(),
       ...(gatewayDb ? { gateway: gatewayDb } : {}),
       ...(env.SPARKMAN_TOOL_EVAL_BIN && existsSync(env.SPARKMAN_TOOL_EVAL_BIN)
         ? { toolEval: { bin: env.SPARKMAN_TOOL_EVAL_BIN, user: env.SPARKMAN_TOOL_EVAL_USER || undefined, workDir: path.join(fleetDir, 'tool-eval') } }

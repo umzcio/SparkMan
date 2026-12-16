@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import type { Engine, Launcher, LauncherInput, LauncherState, ModelCap } from '../../src/api/types.ts'
+import type { Engine, Launcher, LauncherInput, LauncherModel, LauncherState, ModelCap, ModelDeploy } from '../../src/api/types.ts'
+import type { ModelDeployer } from '../models/deploy.ts'
+import { nodeDirFor, pathOf } from '../models/library.ts'
 import type { FleetDb } from './db.ts'
 import { shq } from './ssh.ts'
 
@@ -40,7 +42,7 @@ const LOG_LINES = 400
 const PROBE_MS = 2500
 
 /** what a running launcher can't change */
-const LOCKED = ['nodeIds', 'dir', 'startScript', 'stopScript', 'port', 'sudo'] as const
+const LOCKED = ['nodeIds', 'dir', 'startScript', 'stopScript', 'port', 'sudo', 'model'] as const
 const CAPS: ModelCap[] = ['tools', 'thinking', 'images']
 const DIR_RE = /^(~\/|\/)[A-Za-z0-9._/+-]*$/
 const SCRIPT_RE = /^[A-Za-z0-9._+-]+\.sh$/
@@ -90,7 +92,21 @@ export function validateLauncher(input: Partial<LauncherInput>, known: (id: stri
   const contextWindow = input.contextWindow == null || String(input.contextWindow) === '' ? null : Number(input.contextWindow)
   if (contextWindow !== null && (!Number.isInteger(contextWindow) || contextWindow < 1 || contextWindow > 100_000_000)) throw new Error('Context window must be a whole number of tokens')
   const caps = CAPS.filter((c) => Array.isArray(input.caps) && input.caps.includes(c))
-  return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes }
+  return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, model: validateModel(input.model) }
+}
+
+/** the library entry a launcher serves: a well-formed key and a node folder (default: where the entry's kind goes) */
+export function validateModel(m: Partial<LauncherModel> | null | undefined): LauncherModel | null {
+  if (m == null || (typeof m === 'object' && !String(m.key ?? '').trim())) return null
+  const key = String(m.key).trim()
+  try {
+    pathOf(key)
+  } catch {
+    throw new Error(`Model: ${key} is not a library entry key`)
+  }
+  const dir = String(m.dir ?? '').trim().replace(/(.)\/+$/, '$1') || nodeDirFor(key)
+  if (!DIR_RE.test(dir) || dir.split('/').includes('..') || dir === '/' || dir === '~/') throw new Error('Model folder must be an absolute path or start with ~/ (letters, digits, . _ - + /)')
+  return { key, dir }
 }
 
 export class LauncherManager {
@@ -100,12 +116,18 @@ export class LauncherManager {
   private fetch: typeof fetch
   /** ids with a start or stop in flight, so refresh leaves them alone */
   private busy = new Set<string>()
+  /** copies from the models library; null = no library on this site */
+  readonly deployer: ModelDeployer | null
+  /** the last model deploy per launcher, and how to cancel one in flight */
+  private deploys = new Map<string, ModelDeploy>()
+  private cancels = new Map<string, AbortController>()
 
-  constructor(host: LaunchHost, db: FleetDb, opts: { now?: () => number; fetch?: typeof fetch } = {}) {
+  constructor(host: LaunchHost, db: FleetDb, opts: { now?: () => number; fetch?: typeof fetch; deployer?: ModelDeployer | null } = {}) {
     this.host = host
     this.db = db
     this.now = opts.now ?? Date.now
     this.fetch = opts.fetch ?? fetch
+    this.deployer = opts.deployer ?? null
     db.db.exec('CREATE TABLE IF NOT EXISTS launchers (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
     this.backfillLastStarted()
   }
@@ -144,7 +166,7 @@ export class LauncherManager {
 
   list(): Launcher[] {
     // launchers saved before capabilities (or these fields) existed have none stored
-    return this.all().map(({ misses: _m, ...l }) => ({ ...l, caps: l.caps ?? [], lastStartedAt: l.lastStartedAt ?? null, archived: l.archived === true }))
+    return this.all().map(({ misses: _m, ...l }) => ({ ...l, caps: l.caps ?? [], lastStartedAt: l.lastStartedAt ?? null, archived: l.archived === true, model: l.model ?? null, deploy: this.deploys.get(l.id) ?? null }))
   }
 
   /** launchers holding their nodes: everything but idle */
@@ -206,6 +228,29 @@ export class LauncherManager {
     const l = this.get(id)
     if (this.busy.has(id)) throw new Error(`${l.name} is already starting or stopping`)
     if (l.state !== 'idle' && l.state !== 'failed') throw new Error(`${l.name} is ${l.state}`)
+    this.checkNodes(l, others)
+    if (l.model) {
+      if (!this.deployer) throw new Error(`${l.name} serves a library model, but this SparkMan has no models library configured`)
+      this.beginDeploy(l, true)
+      return this.list().find((x) => x.id === id)!
+    }
+    return this.runStart(l)
+  }
+
+  /** Copy and check the launcher's model on its nodes without starting it (and repair files that fail the check). */
+  deployModel(id: string, others: Map<string, string>): Launcher {
+    const l = this.get(id)
+    if (!l.model) throw new Error(`${l.name} has no library model`)
+    if (!this.deployer) throw new Error('This SparkMan has no models library configured')
+    if (this.busy.has(id)) throw new Error(`${l.name} is already starting or stopping`)
+    if (l.state !== 'idle' && l.state !== 'failed') throw new Error(`Stop ${l.name} before deploying its model`)
+    this.checkNodes(l, others)
+    this.beginDeploy(l, false)
+    return this.list().find((x) => x.id === id)!
+  }
+
+  /** the nodes must be up, not drained, and not held by anything else (a copy never lands on a host in use) */
+  private checkNodes(l: Stored, others: Map<string, string>): void {
     const nodes = this.host.nodes()
     for (const nid of l.nodeIds) {
       const n = nodes.find((x) => x.id === nid)
@@ -215,8 +260,62 @@ export class LauncherManager {
       const held = others.get(nid)
       if (held) throw new Error(`${nid} is serving ${held}; stop it first`)
       const other = this.holding(nid)
-      if (other && other.id !== id) throw new Error(`${nid} is held by ${other.name}`)
+      if (other && other.id !== l.id) throw new Error(`${nid} is held by ${other.name}`)
     }
+  }
+
+  /** deploying holds the nodes like a start; the copy and check run in the background, then (for a start) start.sh */
+  private beginDeploy(l: Stored, thenStart: boolean): void {
+    const model = l.model!
+    const ctl = new AbortController()
+    this.busy.add(l.id)
+    this.cancels.set(l.id, ctl)
+    this.deploys.delete(l.id)
+    this.set(l.id, { state: 'deploying', detail: null, ...(thenStart ? { lastStartedAt: this.now() } : {}), models: [], misses: 0 })
+    this.host.activity(`${thenStart ? 'Starting' : 'Deploying'} ${l.name}: copy and check ${model.key.split('__').pop()} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
+    this.host.changed('nodes')
+    const nodes = this.host.nodes()
+    const targets = l.nodeIds.map((id) => ({ id, ip: nodes.find((n) => n.id === id)?.ip ?? '' }))
+    void (async () => {
+      try {
+        await this.deployer!.deploy({
+          key: model.key, dir: model.dir, nodes: targets, repair: !thenStart, signal: ctl.signal,
+          onProgress: (p) => {
+            this.deploys.set(l.id, p)
+            this.host.changed('deployments')
+          },
+        })
+        this.host.activity(`${l.name}: model verified on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        const cancelled = ctl.signal.aborted
+        this.busy.delete(l.id)
+        this.cancels.delete(l.id)
+        this.set(l.id, { state: cancelled ? 'idle' : 'failed', detail: cancelled ? 'Model deploy cancelled' : msg, startedAt: null })
+        this.host.activity(`${l.name}: ${cancelled ? 'model deploy cancelled' : `not started: ${msg}`}`, l.nodeIds[0])
+        this.host.changed('nodes')
+        return
+      }
+      this.busy.delete(l.id)
+      this.cancels.delete(l.id)
+      if (!thenStart) {
+        this.set(l.id, { state: 'idle', detail: null, startedAt: null })
+        this.host.changed('nodes')
+        return
+      }
+      try {
+        await this.runStart(this.get(l.id))
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        this.set(l.id, { state: 'failed', detail: msg, startedAt: null })
+        this.host.activity(`${l.name} failed to start: ${msg}`, l.nodeIds[0])
+        this.host.changed('nodes')
+      }
+    })()
+  }
+
+  private async runStart(l: Stored): Promise<Launcher> {
+    const id = l.id
     const head = l.nodeIds[0]
     const script = `set -e
 R=${RUN}; mkdir -p "$R"; D=${dirArg(l.dir)}
@@ -225,6 +324,7 @@ R=${RUN}; mkdir -p "$R"; D=${dirArg(l.dir)}
 ${l.sudo ? `sudo -n true 2>/dev/null || { echo "$(id -un) can't sudo without a password on $(hostname -s)"; exit 3; }` : ''}
 if [ -s "$R/${l.id}.pid" ] && kill -0 -- -"$(cat "$R/${l.id}.pid")" 2>/dev/null; then echo running; exit 0; fi
 rm -f "$R/${l.id}.exit"
+${l.model ? `export SPARKMAN_MODEL_DIR=${dirArg(l.model.dir)} SPARKMAN_MODEL_KEY=${shq(l.model.key)}` : ''}
 echo "=== $(date -u +%FT%TZ) SparkMan: start ${l.startScript} in $D" > "$R/${l.id}.log"
 setsid bash -c 'cd "$1" && ${l.sudo ? 'sudo -n -H ' : ''}bash "./$2"; echo $? > "$3.exit"' _ "$D" ${shq(l.startScript)} "$R/${l.id}" >>"$R/${l.id}.log" 2>&1 </dev/null &
 echo $! > "$R/${l.id}.pid"
@@ -248,6 +348,12 @@ echo started`
    */
   async stop(id: string): Promise<void> {
     const l = this.get(id)
+    const deploying = this.cancels.get(id)
+    if (deploying) {
+      // nothing runs on the head yet: stopping a deploy ends the copy or check, and leaves what was copied for next time
+      deploying.abort()
+      return
+    }
     if (this.busy.has(id)) throw new Error(`${l.name} is already starting or stopping`)
     if (l.state === 'idle') return
     this.busy.add(id)
@@ -328,6 +434,12 @@ echo "$rc"`
     const nodes = this.host.nodes()
     await Promise.all(this.all().map(async (l) => {
       if (this.busy.has(l.id) || l.state === 'stopping') return
+      if (l.state === 'deploying') {
+        // a deploy only lives in this process: after a restart there is nothing left to follow
+        this.save({ ...l, state: 'idle', detail: 'Model deploy interrupted (SparkMan restarted); start again to finish it', startedAt: null })
+        this.host.changed('nodes')
+        return
+      }
       const head = nodes.find((n) => n.id === l.nodeIds[0])
       if (!head || (head.status !== 'online' && head.status !== 'degraded')) return
       const r = await this.host.sh(head.id, `R=${RUN}; a=0; g=$(cat "$R/${l.id}.pid" 2>/dev/null); [ -n "$g" ] && kill -0 -- -"$g" 2>/dev/null && a=1; echo "$a $([ -n "$g" ] && echo p || echo -) $(cat "$R/${l.id}.exit" 2>/dev/null)"`, { timeoutMs: 15_000 }).catch(() => null)

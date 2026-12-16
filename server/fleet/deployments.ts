@@ -5,6 +5,7 @@ import type { FleetDb } from './db.ts'
 import { generatedTokens, TokenCounters } from './engine-metrics.ts'
 import { engineCounts, EngineUsage } from './engine-usage.ts'
 import { LauncherManager } from './launchers.ts'
+import type { ModelDeployer } from '../models/deploy.ts'
 import { shq } from './ssh.ts'
 
 /** vLLM build proven on GB10 (arm64, CUDA 13); pinned by digest so every node runs the same bits. */
@@ -83,7 +84,7 @@ export class DeploymentManager {
   /** models the user's own scripts start (any engine, any number of nodes) */
   readonly launchers: LauncherManager
 
-  constructor(host: DeployHost, db: FleetDb, gw: GatewayDb, opts: { now?: () => number; fetch?: typeof fetch; rates?: DeploymentManager['rates'] } = {}) {
+  constructor(host: DeployHost, db: FleetDb, gw: GatewayDb, opts: { now?: () => number; fetch?: typeof fetch; rates?: DeploymentManager['rates']; deployer?: ModelDeployer | null } = {}) {
     this.host = host
     this.db = db
     this.gw = gw
@@ -93,7 +94,7 @@ export class DeploymentManager {
     this.rates = opts.rates ?? (() => new Map())
     db.db.exec('CREATE TABLE IF NOT EXISTS managed_deployments (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
     this.engineUsage = new EngineUsage(db.db)
-    this.launchers = new LauncherManager(host, db, { now: this.now, fetch: this.fetch })
+    this.launchers = new LauncherManager(host, db, { now: this.now, fetch: this.fetch, deployer: opts.deployer ?? null })
   }
 
   start(): void {
@@ -383,11 +384,24 @@ setsid nohup sh -c '
     return this.list().find((d) => d.id === id)!
   }
 
-  /** Start a launcher, unless one of its nodes serves something else. */
-  async startLauncher(id: string): Promise<Launcher> {
+  /** nodes that deployments other than launcher `id` hold, and what they serve */
+  private heldBy(id: string): Map<string, string> {
     const others = new Map<string, string>()
     // Ollama loads on demand and unloads when idle, so it shares a node instead of holding it
     for (const d of this.list()) if (d.launcherId !== id && d.engine !== 'Ollama') for (const r of d.replicas) for (const n of r.nodeIds) others.set(n, d.model)
+    return others
+  }
+
+  /** Copy and check a launcher's library model on its nodes, without starting it. */
+  deployLauncherModel(id: string): Launcher {
+    const l = this.launchers.deployModel(id, this.heldBy(id))
+    void this.refresh()
+    return l
+  }
+
+  /** Start a launcher, unless one of its nodes serves something else. */
+  async startLauncher(id: string): Promise<Launcher> {
+    const others = this.heldBy(id)
     const l = await this.launchers.start(id, others)
     void this.refresh()
     return l
@@ -434,7 +448,7 @@ function catalogMeta(id: string): Pick<RouteTarget, 'contextLength' | 'caps' | '
 }
 
 const LAUNCHER_STATUS: Record<LauncherState, DeploymentStatus> = {
-  idle: 'stopped', starting: 'loading', serving: 'serving', down: 'degraded', stopping: 'stopped', failed: 'degraded',
+  idle: 'stopped', deploying: 'loading', starting: 'loading', serving: 'serving', down: 'degraded', stopping: 'stopped', failed: 'degraded',
 }
 
 /** A launcher that holds its nodes, as a deployment row. */

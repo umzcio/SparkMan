@@ -108,7 +108,55 @@ export interface CreateDeploymentInput {
 /** model features a client can rely on (Kimi Code's tool_use / thinking / image_in) */
 export type ModelCap = 'tools' | 'thinking' | 'images'
 
-export type LauncherState = 'idle' | 'starting' | 'serving' | 'down' | 'stopping' | 'failed'
+export type LauncherState = 'idle' | 'deploying' | 'starting' | 'serving' | 'down' | 'stopping' | 'failed'
+
+/** A model folder in the shared models library that has a sha256 list (GET /fleet/library). */
+export interface LibraryEntry {
+  /** the folder's path in the library with "/" as "__" */
+  key: string
+  /** folder relative to the library root */
+  path: string
+  files: number
+  bytes: number
+  /** when its hash list was made */
+  madeAt: string
+  /** a Hugging Face cache snapshot, or a plain folder */
+  kind: 'hf' | 'plain'
+  /** HF: org/name and revision */
+  repo: string | null
+  revision: string | null
+}
+
+/** The library entry a launcher serves, and where its scripts expect it on every node. */
+export interface LauncherModel {
+  key: string
+  /** absolute, or ~/ for the SSH user's home; the same on every node */
+  dir: string
+}
+
+/** A launcher's model deploy: copy from the library, then a full sha256 check on every node. */
+export interface ModelDeploy {
+  key: string
+  dir: string
+  phase: 'checking' | 'copying' | 'hashing' | 'verified' | 'failed'
+  /** the node being worked on */
+  host: string | null
+  hosts: string[]
+  /** nodes whose copy passed the check */
+  verified: string[]
+  /** copy to `host` */
+  bytesDone: number
+  bytesTotal: number
+  /** bytes/s of the copy or the hash check */
+  rate: number | null
+  /** hash check on `host` */
+  hashDone: number
+  hashTotal: number
+  /** why it failed, naming the file */
+  error: string | null
+  startedAt: number
+  updatedAt: number
+}
 
 export interface LauncherInput {
   name: string
@@ -130,6 +178,8 @@ export interface LauncherInput {
   /** the window the scripts give the engine, for engines that don't report one (TensorFold's Zig engine); the reported one wins. null = unknown */
   contextWindow?: number | null
   notes: string
+  /** the library entry it serves: copied to every node and checked before each start; null = the scripts find their own weights */
+  model?: LauncherModel | null
 }
 
 export interface Launcher extends LauncherInput {
@@ -147,6 +197,8 @@ export interface Launcher extends LauncherInput {
   lastStartedAt: number | null
   /** tucked into the Archived section; still startable */
   archived: boolean
+  /** the last model deploy (copy and hash check) since SparkMan started; null = none */
+  deploy: ModelDeploy | null
 }
 
 export interface CatalogModel {

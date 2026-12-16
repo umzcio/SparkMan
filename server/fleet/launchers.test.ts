@@ -5,6 +5,7 @@ import { FleetDb } from './db.ts'
 import { DeploymentManager, type DeployHost } from './deployments.ts'
 import type { LauncherInput } from '../../src/api/types.ts'
 import { cleanLog, engineOf, LOAD_TIMEOUT_MS, validateLauncher } from './launchers.ts'
+import type { ModelDeployer } from '../models/deploy.ts'
 
 const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } })
 const RING: LauncherInput = { name: 'GLM ring', nodeIds: ['spark-01', 'spark-02', 'spark-03'], dir: '~/swap', startScript: 'up-glm.sh', stopScript: 'down-glm.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, notes: '' }
@@ -198,5 +199,83 @@ describe('launchers', () => {
     expect(cleanLog('a\r\rb')).toBe('b')
     expect(engineOf('vllm')).toBe('vLLM')
     expect(engineOf('someone')).toBe('Script')
+  })
+})
+
+const KEY = 'Fam__hub__models--org--Name__snapshots__abc123'
+
+/** setup() with a fake model deployer whose deploy resolves or rejects as the test says */
+function withDeployer(result: () => Promise<unknown>) {
+  const base = setup()
+  const calls: { key: string; dir: string; nodes: string[]; repair?: boolean }[] = []
+  const deployer = {
+    library: {},
+    deploy: async (r: { key: string; dir: string; nodes: { id: string }[]; repair?: boolean; onProgress?: (p: unknown) => void }) => {
+      calls.push({ key: r.key, dir: r.dir, nodes: r.nodes.map((n) => n.id), repair: r.repair })
+      r.onProgress?.({ key: r.key, phase: 'copying', host: r.nodes[0].id })
+      return result()
+    },
+  } as unknown as ModelDeployer
+  const m = new DeploymentManager({ nodes: () => base.nodes, groups: () => [], sh: base.sh, activity: vi.fn(), changed: vi.fn() }, new FleetDb(':memory:'), new GatewayDb(':memory:'), { deployer, fetch: base.fetchMock as unknown as typeof fetch })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  return { ...base, m, calls, settle }
+}
+
+describe('launchers with a library model', () => {
+  it('validates the model field: key shape and node folder, default folder by kind', () => {
+    const known = (id: string) => id.startsWith('spark-')
+    expect(validateLauncher(RING, known).model).toBeNull()
+    expect(validateLauncher({ ...RING, model: { key: KEY, dir: '' } }, known).model).toEqual({ key: KEY, dir: '~/.cache/huggingface/hub/models--org--Name/snapshots/abc123' })
+    expect(validateLauncher({ ...RING, model: { key: 'Fam__plain', dir: '/data/m/' } }, known).model).toEqual({ key: 'Fam__plain', dir: '/data/m' })
+    expect(() => validateLauncher({ ...RING, model: { key: 'Fam__..__x', dir: '' } }, known)).toThrow(/not a library entry key/)
+    expect(() => validateLauncher({ ...RING, model: { key: KEY, dir: '~/a b' } }, known)).toThrow(/Model folder/)
+    expect(() => validateLauncher({ ...RING, model: { key: KEY, dir: '~/' } }, known)).toThrow(/Model folder/)
+  })
+
+  it('deploys to every node first, then starts with SPARKMAN_MODEL_DIR', async () => {
+    const { m, sh, calls, settle } = withDeployer(async () => ({}))
+    const l = m.launchers.create({ ...RING, model: { key: KEY, dir: '~/models/x' } })
+    const started = await m.startLauncher(l.id)
+    expect(started.state).toBe('deploying')
+    await settle()
+    expect(calls).toEqual([{ key: KEY, dir: '~/models/x', nodes: ['spark-01', 'spark-02', 'spark-03'], repair: false }])
+    const start = sh.mock.calls.find((c) => c[2]?.input?.includes('setsid'))!
+    expect(start[2]!.input).toContain(`export SPARKMAN_MODEL_DIR="$HOME"/'models/x' SPARKMAN_MODEL_KEY='${KEY}'`)
+    expect(m.launchers.list()[0].state).toBe('starting')
+  })
+
+  it('a failed hash check stops the start and names the file (negative control)', async () => {
+    const { m, sh, settle } = withDeployer(async () => { throw new Error('Hash check failed on spark-02: model-00003.safetensors does not match the library') })
+    const l = m.launchers.create({ ...RING, model: { key: KEY, dir: '~/models/x' } })
+    await m.startLauncher(l.id)
+    await settle()
+    const after = m.launchers.list()[0]
+    expect(after.state).toBe('failed')
+    expect(after.detail).toMatch(/spark-02: model-00003.safetensors/)
+    expect(sh.mock.calls.some((c) => c[2]?.input?.includes('setsid'))).toBe(false)
+  })
+
+  it('holds the nodes while deploying: another launcher cannot start there, and stop cancels the copy', async () => {
+    let release: () => void = () => {}
+    const { m, settle } = withDeployer(() => new Promise((_, rej) => { release = () => rej(new Error('Deploy cancelled')) }))
+    const a = m.launchers.create({ ...RING, model: { key: KEY, dir: '~/models/x' } })
+    const b = m.launchers.create({ ...RING, name: 'other', nodeIds: ['spark-03'] })
+    await m.startLauncher(a.id)
+    await expect(m.startLauncher(b.id)).rejects.toThrow(/spark-03/)
+    await m.launchers.stop(a.id)
+    release()
+    await settle()
+    expect(m.launchers.list().find((x) => x.id === a.id)).toMatchObject({ state: 'idle', detail: 'Model deploy cancelled' })
+  })
+
+  it('deploy without start repairs (repair: true) and leaves the launcher idle', async () => {
+    const { m, sh, calls, settle } = withDeployer(async () => ({}))
+    const l = m.launchers.create({ ...RING, model: { key: KEY, dir: '~/models/x' } })
+    m.deployLauncherModel(l.id)
+    await settle()
+    expect(calls[0].repair).toBe(true)
+    expect(m.launchers.list()[0].state).toBe('idle')
+    expect(sh.mock.calls.some((c) => c[2]?.input?.includes('setsid'))).toBe(false)
+    expect(() => m.deployLauncherModel(m.launchers.create({ ...RING, name: 'plain' }).id)).toThrow(/no library model/)
   })
 })

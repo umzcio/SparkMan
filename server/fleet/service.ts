@@ -20,6 +20,8 @@ import { runToolEval, type ToolEvalOptions } from '../bench/tooleval.ts'
 import { SAMPLER_INTERVAL_S, SAMPLER_SCRIPT } from './sampler-script.ts'
 import { derivePoint, isFacts, isRawSample, liveStats, type NodeFacts, type RawSample } from './sample.ts'
 import { shq, type SshRunner } from './ssh.ts'
+import { ModelDeployer } from '../models/deploy.ts'
+import { Library, type LibraryConfig } from '../models/library.ts'
 import {
   PROCESSES_SCRIPT, firmwareRows, healthChecks, healthStatus, parsePackages, parseProcesses, parseToolOutput, toEnvelope, type ToolOutput,
 } from './tools.ts'
@@ -69,6 +71,8 @@ export interface FleetServiceOptions {
   toolEval?: ToolEvalOptions
   /** drive the rack's front fans through the Pico on USB */
   cooling?: boolean
+  /** the shared models library launchers deploy from (the site config's `library`) */
+  library?: LibraryConfig | null
 }
 
 /** The live fleet behind SparkMan's node pages: samplers, history and NVIDIA's tools over SSH. */
@@ -174,7 +178,21 @@ export class FleetService {
           },
           activity: (text, nodeId) => this.db.addActivity('deploy', text, nodeId),
           changed: (topic) => this.changed(topic),
-        }, db, gw, { now: this.now, rates: () => deploymentRates(gw, this.now()) })
+        }, db, gw, {
+          now: this.now,
+          rates: () => deploymentRates(gw, this.now()),
+          deployer: opts.library
+            ? new ModelDeployer({
+                library: new Library(opts.library),
+                sshUser: cfg.sshUser,
+                sshKeyPath: cfg.sshKeyPath,
+                sh: async (id, command, o) => {
+                  const r = await this.ssh.run(this.require(id).host, command, { timeoutMs: o?.timeoutMs, input: o?.input })
+                  return { code: r.code, stdout: r.stdout }
+                },
+              })
+            : null,
+        })
       : null
     // each deployment's live rate (its engine's token counter, else its finished gateway requests); the gateway's own
     // figure only counts a request once it ends, so it reads 0 while long requests stream

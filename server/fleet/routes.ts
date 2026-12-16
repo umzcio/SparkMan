@@ -205,7 +205,22 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
         throw new FleetError('conflict', e instanceof Error ? e.message : String(e))
       }
     }
-    const launcherBody = async (c: Context) => (await c.req.json().catch(() => ({}))) as Partial<LauncherInput>
+    // a launcher may only name a library entry that has a hash list
+    const launcherBody = async (c: Context) => {
+      const b = (await c.req.json().catch(() => ({}))) as Partial<LauncherInput>
+      const key = b.model && typeof b.model === 'object' ? String(b.model.key ?? '').trim() : ''
+      if (key) {
+        const lib = deps.launchers.deployer?.library
+        if (!lib) throw new FleetError('conflict', 'This SparkMan has no models library configured')
+        await conflict(() => lib.entry(key))
+      }
+      return b
+    }
+    app.get(`${base}/library`, wrap(async () => {
+      const lib = deps.launchers.deployer?.library
+      return lib ? await conflict(() => lib.entries()) : []
+    }))
+    app.post(`${base}/launchers/:id/deploy`, wrap((c) => conflict(() => deps.deployLauncherModel(nid(c)))))
     app.get(`${base}/launchers`, wrap(() => deps.launchers.list()))
     app.post(`${base}/launchers`, wrap(async (c) => { const b = await launcherBody(c); return conflict(() => deps.launchers.create(b)) }))
     app.put(`${base}/launchers/:id`, wrap(async (c) => {
