@@ -141,6 +141,10 @@ describe('cleanup on a node (node script run locally)', () => {
     // 4. pinned
     goodCopy('models/pinned')
     write('models/pinned/.sparkman-keep', '')
+    // docs and logs in a recipe folder don't count
+    goodCopy('models/Doc-Named-1')
+    write('recipe/README.md', 'Tested with $HOME/models/Doc-Named-1\n')
+    write('recipe/logs/run.log', 'loading /x/models/Doc-Named-1\n')
     // a launcher on another node naming "good" does not keep it here
     write('other/start.sh', 'MODEL_DIR=$HOME/models/good\n')
     const p = await plan([launcher({}), launcher({ id: 'ln-2', name: 'Elsewhere', nodeIds: ['n2'], dir: '~/other' })])
@@ -151,11 +155,12 @@ describe('cleanup on a node (node script run locally)', () => {
     expect(verdict(p, 'models/named')).toMatchObject({ removable: false, verified: true, reasons: ['named by a launcher'] })
     expect(verdict(p, 'models/named')!.namedBy[0]).toContain('~/recipe/start.sh')
     expect(verdict(p, 'models/pinned')).toMatchObject({ removable: false, verified: true, pinned: true, reasons: ['pinned'] })
-    expect(p.selected).toEqual([path.join(home, 'models/good')])
+    expect(verdict(p, 'models/Doc-Named-1')!.removable).toBe(true)
+    expect(p.selected.sort()).toEqual([path.join(home, 'models/Doc-Named-1'), path.join(home, 'models/good')])
     expect(formatPlan(p, 'dry-run')).toContain('REMOVE ' + path.join(home, 'models/good'))
 
     const res = await applyPlan(p, local, () => {}, fakeDocker([]))
-    expect(res).toEqual([expect.objectContaining({ path: path.join(home, 'models/good'), ok: true })])
+    expect(res.every((r) => r.ok)).toBe(true)
     expect(readdirSync(path.join(home, 'models')).sort()).toEqual(['flipped', 'named', 'pinned', 'stranger'])
   })
 

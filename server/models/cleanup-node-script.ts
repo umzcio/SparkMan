@@ -307,6 +307,10 @@ def inuse():
                 procs.setdefault(f, []).append('%s (pid %s)' % (name, pid))
     out({'mounts': mounts, 'dockerError': err, 'procs': procs})
 
+# prose and records, not configuration: docs, licenses, changelogs, logs, patches
+DOC = re.compile(r'\.(md|rst|log|patch|diff|html)$|^(README|LICENSE|NOTICE|CREDITS|CHANGELOG|AUTHORS)', re.I)
+DOC_DIRS = {'docs', 'logs', '.github'}
+
 PATH_RE = re.compile(r'(?<![\w$.-])((?:~|\$HOME|\$\{HOME\}|/[A-Za-z0-9._+-]+)(?:/[A-Za-z0-9._+-]+)+)')
 
 def grep():
@@ -319,12 +323,12 @@ def grep():
             hits.append({'dir': d, 'missing': True})
             continue
         for dp, dns, fns in os.walk(root):
-            dns[:] = [x for x in dns if x not in SKIP and not os.path.islink(os.path.join(dp, x))]
+            dns[:] = [x for x in dns if x not in SKIP and x not in DOC_DIRS and not os.path.islink(os.path.join(dp, x))]
             if dp[len(root):].count('/') >= 6:
                 dns[:] = []
             for fn in fns:
                 fp = os.path.join(dp, fn)
-                if WEIGHT.search(fn):
+                if WEIGHT.search(fn) or DOC.search(fn):
                     continue
                 try:
                     if os.path.getsize(fp) > 4 << 20:
