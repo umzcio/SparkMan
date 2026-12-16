@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { UsageBar } from '@/components/usage-bar'
 import { formatCompact, formatGB, formatPercent, formatRelative, formatTemp, formatWatts } from '@/lib/format'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { Faceplate } from '@/components/faceplate'
 import { Ticker } from '@/components/ticker'
 import { stagger } from '@/lib/motion'
@@ -56,6 +57,7 @@ const ACTIVITY_ICON: Record<ActivityKind, LucideIcon> = {
 }
 
 function NodeCard({ node, deployment, index }: { node: FleetNode; deployment?: Deployment; index: number }) {
+  const [unit] = useTempUnit()
   const reachable = node.live !== null
   return (
     <Link
@@ -83,7 +85,7 @@ function NodeCard({ node, deployment, index }: { node: FleetNode; deployment?: D
         <div className="mt-3 grid grid-cols-3 gap-2">
           <UsageBar label="GPU" value={node.live?.gpuUtil ?? null} />
           <UsageBar label="Mem" value={node.live ? (node.live.memUsedGB / node.memoryGB) * 100 : null} />
-          <UsageBar label="Temp" value={node.live?.gpuTempC ?? null} format={formatTemp} />
+          <UsageBar label="Temp" value={node.live?.gpuTempC ?? null} format={(v) => formatTemp(v, unit)} />
         </div>
       </div>
     </Link>

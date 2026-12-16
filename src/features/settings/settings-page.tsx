@@ -14,6 +14,7 @@ import { Faceplate } from '@/components/faceplate'
 import { NodeStatusDot } from '@/components/node-status-dot'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
+import { TempUnitToggle } from '@/components/temp-unit-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -81,6 +82,9 @@ function Appearance() {
             Light
           </ToggleGroupItem>
         </ToggleGroup>
+      </Row>
+      <Row label="Temperature" hint="How temperatures show in this browser. SparkMan stores and alerts in °C either way.">
+        <TempUnitToggle labels="long" />
       </Row>
     </Group>
   )

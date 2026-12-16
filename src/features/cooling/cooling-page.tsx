@@ -3,6 +3,7 @@ import { useCooling, useCoolingSeries, useNodes } from '@/api/hooks'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { StatusLine } from '@/components/status-line'
+import { TempUnitToggle } from '@/components/temp-unit-toggle'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCoolingStatus } from '@/features/status/page-status'
 import { ControllerCard } from './controller-card'
@@ -22,7 +23,7 @@ export function CoolingPage() {
   const now = Date.now()
   return (
     <>
-      <PageHeader fleetData="cooling" crumbs={[{ label: 'Fleet', to: '/' }, { label: 'Cooling' }]} title="Cooling" description={<StatusLine items={status} />} />
+      <PageHeader fleetData="cooling" crumbs={[{ label: 'Fleet', to: '/' }, { label: 'Cooling' }]} title="Cooling" description={<StatusLine items={status} />} actions={<TempUnitToggle />} />
       <PageBody>
         <QueryState query={cooling} skeleton={<Skeleton className="h-64 w-full" />}>
           {(c) => (

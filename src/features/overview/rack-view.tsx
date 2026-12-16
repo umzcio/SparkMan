@@ -5,6 +5,7 @@ import { NodeStatusDot, STATUS_LABEL } from '@/components/node-status-dot'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { UsageBar } from '@/components/usage-bar'
 import { formatDuration, formatTemp, formatWatts } from '@/lib/format'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { stagger } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { Faceplate } from '@/components/faceplate'
@@ -23,6 +24,7 @@ const LED_SIDE: Partial<Record<FleetNode['model'], string>> = { 'Lenovo ThinkSta
 const MODEL_SHORT: Record<FleetNode['model'], string> = { 'DGX Spark FE': 'DGX Spark', 'Dell Pro Max GB10': 'Dell Pro Max GB10', 'ASUS GX10': 'ASUS Ascent GX10', 'Lenovo ThinkStation PGX': 'Lenovo ThinkStation PGX' }
 
 function QuickStats({ node, deployment, now }: { node: FleetNode; deployment?: Deployment; now: number }) {
+  const [unit] = useTempUnit()
   const live = node.live
   return (
     <div className="space-y-3" data-testid="rack-quick-stats">
@@ -46,7 +48,7 @@ function QuickStats({ node, deployment, now }: { node: FleetNode; deployment?: D
         <div className="grid grid-cols-4 gap-2">
           <UsageBar label="GPU" value={live.gpuUtil} />
           <UsageBar label="Mem" value={(live.memUsedGB / node.memoryGB) * 100} />
-          <UsageBar label="Temp" value={live.gpuTempC} format={formatTemp} />
+          <UsageBar label="Temp" value={live.gpuTempC} format={(v) => formatTemp(v, unit)} />
           <UsageBar label="Power" value={live.gpuPowerW == null ? null : (live.gpuPowerW / 140) * 100} format={() => formatWatts(live.gpuPowerW)} />
         </div>
       ) : (

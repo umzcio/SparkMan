@@ -1,4 +1,7 @@
 // Fan control for the rack's front fans and its rack fan. Pure, so the simulator and the host's Pico bridge share it.
+// Everything here is °C; `unit` only changes how the texts for the UI read.
+
+import { formatTemp, tempValue, unitSymbol, type TempUnit } from './temp'
 
 export interface CurvePoint {
   tempC: number
@@ -106,10 +109,10 @@ export function stepDuty(prev: DutyState | null, target: number, now: number, po
 
 const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi
 
-export function validateCurve(curve: CurvePoint[], min = CURVE_TEMP_MIN, max = CURVE_TEMP_MAX): string | null {
+export function validateCurve(curve: CurvePoint[], min = CURVE_TEMP_MIN, max = CURVE_TEMP_MAX, unit: TempUnit = 'C'): string | null {
   if (!Array.isArray(curve) || curve.length < 2 || curve.length > 6) return 'The curve needs 2 to 6 points'
   for (const p of curve) {
-    if (!p || !inRange(p.tempC, min, max)) return `Points must sit between ${min}–${max} °C`
+    if (!p || !inRange(p.tempC, min, max)) return `Points must sit between ${tempValue(min, unit)}–${tempValue(max, unit)} ${unitSymbol(unit)}`
     if (!inRange(p.duty, 0, 100)) return 'Fan speed must be 0–100 %'
   }
   for (let i = 1; i < curve.length; i++) {
@@ -119,9 +122,9 @@ export function validateCurve(curve: CurvePoint[], min = CURVE_TEMP_MIN, max = C
   return null
 }
 
-export function validatePolicy(p: CoolingPolicy): string | null {
+export function validatePolicy(p: CoolingPolicy, unit: TempUnit = 'C'): string | null {
   if (!p || typeof p !== 'object') return 'Missing cooling policy'
-  const curve = validateCurve(p.curve)
+  const curve = validateCurve(p.curve, CURVE_TEMP_MIN, CURVE_TEMP_MAX, unit)
   if (curve) return curve
   if (!p.loadFloor || !inRange(p.loadFloor.util, 0, 100) || !inRange(p.loadFloor.duty, 0, 100)) return 'Load floor must be 0–100 %'
   if (!inRange(p.minDuty, 0, 100)) return 'Minimum speed must be 0–100 %'
@@ -130,10 +133,10 @@ export function validatePolicy(p: CoolingPolicy): string | null {
   return null
 }
 
-export function reasonText(r: FanReason): string {
+export function reasonText(r: FanReason, unit: TempUnit = 'C'): string {
   switch (r.kind) {
     case 'temp':
-      return `${r.nodeId} ${Math.round(r.value ?? 0)} °C`
+      return `${r.nodeId} ${formatTemp(r.value ?? 0, unit)}`
     case 'load':
       return `Load floor · ${r.nodeId} ${Math.round(r.value ?? 0)}% GPU`
     case 'no-data':
@@ -198,19 +201,19 @@ export function rackTarget(policy: RackPolicy, tempC: number | null, probeSeen: 
   return { duty: clampDuty(curveDuty(policy.curve, tempC)), reason: { kind: 'temp', value: tempC } }
 }
 
-export function validateRackPolicy(p: RackPolicy): string | null {
+export function validateRackPolicy(p: RackPolicy, unit: TempUnit = 'C'): string | null {
   if (!p || typeof p !== 'object') return 'Missing rack fan settings'
   if (p.mode !== 'fixed' && p.mode !== 'temp') return 'Mode must be fixed or temp'
   if (!inRange(p.fixedDuty, 0, 100)) return 'Fan speed must be 0–100 %'
-  return validateCurve(p.curve, RACK_TEMP_MIN, RACK_TEMP_MAX)
+  return validateCurve(p.curve, RACK_TEMP_MIN, RACK_TEMP_MAX, unit)
 }
 
-export function rackReasonText(r: RackReason, fixedDuty: number): string {
+export function rackReasonText(r: RackReason, fixedDuty: number, unit: TempUnit = 'C'): string {
   switch (r.kind) {
     case 'fixed':
       return `Fixed at ${fixedDuty}%`
     case 'temp':
-      return `Rack air ${(r.value ?? 0).toFixed(1)} °C`
+      return `Rack air ${formatTemp(r.value ?? 0, unit, { digits: 1 })}`
     case 'probe-lost':
       return 'Rack probe lost — running 100%'
     case 'failsafe':

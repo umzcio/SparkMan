@@ -3,6 +3,7 @@ import type { CoolingState, FleetNode, RackFan } from '@/api/types'
 import { Faceplate } from '@/components/faceplate'
 import { curveDuty } from '@/lib/cooling'
 import { formatTemp } from '@/lib/format'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { cn } from '@/lib/utils'
 import { FanBlade } from './fan-blade'
 import { FAN_COLORS, RACK_COLOR } from './fan-colors'
@@ -22,6 +23,7 @@ function heat(node: FleetNode, curve: CoolingState['policy']['curve']): string {
  * the four fans on the rack's roof, one channel, with no zone; and the rack-air probe.
  */
 export function ShelfHero({ cooling, nodes }: { cooling: CoolingState; nodes: FleetNode[] }) {
+  const [unit] = useTempUnit()
   const shelf = nodes.filter((n) => n.rack.shelf === cooling.shelf).sort((a, b) => a.rack.slot - b.rack.slot)
   const color = (fanId: string) => FAN_COLORS[cooling.fans.findIndex((f) => f.id === fanId) % FAN_COLORS.length]
   return (
@@ -41,7 +43,7 @@ export function ShelfHero({ cooling, nodes }: { cooling: CoolingState; nodes: Fl
                 <Faceplate model={n.model} className={cn('w-full', !n.live && 'opacity-40 grayscale')} />
                 <span className="w-full truncate text-center font-mono text-[9px] text-muted-foreground md:text-[11px]">{n.id}</span>
                 <span className={cn('rounded px-1 font-mono text-[9px] tabular-nums md:text-xs', heat(n, cooling.policy.curve))} data-testid="hero-temp">
-                  {n.live ? formatTemp(n.live.gpuTempC) : 'no data'}
+                  {n.live ? formatTemp(n.live.gpuTempC, unit) : 'no data'}
                 </span>
               </div>
             )
@@ -68,6 +70,7 @@ export function ShelfHero({ cooling, nodes }: { cooling: CoolingState; nodes: Fl
 
 /** the rack's roof: four fans on one splitter, drawn as one channel, and the probe hanging in the rack air */
 function RackRoof({ rack }: { rack: RackFan }) {
+  const [unit] = useTempUnit()
   const rpm = rack.rpm ?? 0
   return (
     <div className="space-y-2">
@@ -100,7 +103,7 @@ function RackRoof({ rack }: { rack: RackFan }) {
           title={rack.probeId ? `Rack-air probe ${rack.probeId}` : 'No rack-air probe yet'}
         >
           <Thermometer className="size-3" aria-hidden />
-          rack air {rack.tempC !== null ? `${rack.tempC.toFixed(1)} °C` : rack.probeLost ? 'probe lost' : 'no probe'}
+          rack air {rack.tempC !== null ? formatTemp(rack.tempC, unit, { digits: 1 }) : rack.probeLost ? 'probe lost' : 'no probe'}
         </span>
       </div>
     </div>

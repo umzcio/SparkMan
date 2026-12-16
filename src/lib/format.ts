@@ -34,9 +34,7 @@ export function formatWatts(w: number | null | undefined): string {
   return isMissing(w) ? DASH : `${Math.round(w)} W`
 }
 
-export function formatTemp(c: number | null | undefined): string {
-  return isMissing(c) ? DASH : `${Math.round(c)} °C`
-}
+export { formatTemp } from './temp'
 
 const numberFmt = new Intl.NumberFormat('en-US')
 const compactFmt = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })

@@ -7,6 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatDateTime, formatTimeTick } from '@/lib/format'
+import { formatInUnit, toUnit } from '@/lib/temp'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { FAN_COLORS, RACK_AIR_COLOR, RACK_COLOR } from './fan-colors'
 
 
@@ -16,6 +18,10 @@ export const COOLING_RANGES: TimeRange[] = ['15m', '1h', '6h', '24h', '7d']
 export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) {
   const [range, setRange] = useState<TimeRange>('15m')
   const series = useCoolingSeries(range)
+  const [unit] = useTempUnit()
+  // temperatures are charted in the chosen unit, so the axis ticks land on its round numbers
+  const inUnit = (c: number | null | undefined) => (c == null ? null : toUnit(c, unit))
+  const tempFloor = Math.floor(toUnit(30, unit) / 5) * 5
   const config: ChartConfig = Object.fromEntries([
     ...fans.map((f, i) => [`duty_${f.id}`, { label: f.name, color: FAN_COLORS[i % FAN_COLORS.length] }]),
     // the rack fan and rack air: their own lines, apart from the zone fans
@@ -36,10 +42,10 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
   const data = (series.data ?? []).map((p) => ({
     t: p.t,
     ...Object.fromEntries(fans.map((f) => [`duty_${f.id}`, p.duty[f.id] ?? null])),
-    hottest: hottest(p)?.temp ?? null,
+    hottest: inUnit(hottest(p)?.temp),
     hottestNode: hottest(p)?.node ?? null,
     rackDuty: p.rack?.duty ?? null,
-    rackAir: p.rack?.tempC ?? null,
+    rackAir: inUnit(p.rack?.tempC),
   }))
   return (
     <Card className="gap-3 py-4" data-testid="cooling-history">
@@ -54,7 +60,7 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={(t: number) => formatTimeTick(t, range)} tickLine={false} axisLine={false} minTickGap={40} fontSize={11} />
               <YAxis yAxisId="duty" domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} tickLine={false} axisLine={false} width={40} fontSize={11} />
-              <YAxis yAxisId="temp" orientation="right" domain={[(min: number) => Math.min(30, Math.floor(min / 5) * 5), 'auto']} allowDecimals={false} tickFormatter={(v: number) => `${v} °C`} tickLine={false} axisLine={false} width={48} fontSize={11} />
+              <YAxis yAxisId="temp" orientation="right" domain={[(min: number) => Math.min(tempFloor, Math.floor(min / 5) * 5), 'auto']} allowDecimals={false} tickFormatter={(v: number) => formatInUnit(v, unit)} tickLine={false} axisLine={false} width={48} fontSize={11} />
               <ChartTooltip
                 content={
                   <ChartTooltipContent
@@ -63,7 +69,7 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
                       <div className="flex w-full items-center gap-2">
                         <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: item.color }} aria-hidden />
                         <span className="text-muted-foreground">{config[String(name)]?.label}{name === 'hottest' && item.payload?.hottestNode ? ` · ${item.payload.hottestNode}` : ''}</span>
-                        <span className="ml-auto pl-3 font-mono font-medium tabular-nums">{isTemp(String(name)) ? `${Number(value).toFixed(name === 'rackAir' ? 1 : 0)} °C` : `${Math.round(Number(value))}%`}</span>
+                        <span className="ml-auto pl-3 font-mono font-medium tabular-nums">{isTemp(String(name)) ? formatInUnit(Number(value), unit, { digits: name === 'rackAir' ? 1 : 0 }) : `${Math.round(Number(value))}%`}</span>
                       </div>
                     )}
                   />

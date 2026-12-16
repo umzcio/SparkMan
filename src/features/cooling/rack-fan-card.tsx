@@ -13,6 +13,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { DEFAULT_RACK_POLICY, RACK_TEMP_MAX, RACK_TEMP_MIN, rackReasonText, validateRackPolicy } from '@/lib/cooling'
 import { formatDateTime, formatTimeTick } from '@/lib/format'
+import { formatInUnit, formatTemp, toUnit, type TempUnit } from '@/lib/temp'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { cn } from '@/lib/utils'
 import { COOLING_RANGES } from './cooling-history'
 import { CurveChart } from './curve-editor'
@@ -24,12 +26,14 @@ import { RACK_AIR_COLOR, RACK_COLOR } from './fan-colors'
 
 const COMMIT_DELAY_MS = 350
 const RANGE = { min: RACK_TEMP_MIN, max: RACK_TEMP_MAX }
-const TEMP_TICKS = [15, 25, 35, 45]
+/** axis labels, in each unit's own round numbers */
+const TEMP_TICKS: Record<TempUnit, number[]> = { C: [15, 25, 35, 45], F: [60, 75, 90, 105, 120] }
 const AIR_CONFIG: ChartConfig = { air: { label: 'Rack air', color: RACK_AIR_COLOR } }
 const sameCurve = (a: CurvePoint[], b: CurvePoint[]) => JSON.stringify(a) === JSON.stringify(b)
 
 export function RackFanCard({ rack, disabled = false, spark }: { rack: RackFan; disabled?: boolean; spark: { t: number; d: number | undefined }[] }) {
   const set = useSetRackFan()
+  const [unit] = useTempUnit()
   const off = disabled || !rack.supported
   return (
     <Card className={cn('gap-3 py-4', (rack.stalled || rack.probeLost) && 'border-level-error/50')} data-testid="rack-fan-card">
@@ -52,7 +56,7 @@ export function RackFanCard({ rack, disabled = false, spark }: { rack: RackFan; 
                 {rack.rpm === null ? '—' : rack.rpm.toLocaleString()} <span className="text-xs">/ {rack.maxRpm.toLocaleString()} rpm</span>
               </span>
             </div>
-            <p className="truncate text-sm text-muted-foreground" data-testid="rack-reason">{rackReasonText(rack.reason, rack.fixedDuty)}</p>
+            <p className="truncate text-sm text-muted-foreground" data-testid="rack-reason">{rackReasonText(rack.reason, rack.fixedDuty, unit)}</p>
             <FanSparkline points={spark} color={RACK_COLOR} />
             {/* the controls: mode, and the fixed speed when fixed */}
             <div className="mt-auto space-y-3 border-t pt-3">
@@ -136,8 +140,10 @@ function FixedSpeed({ rack, disabled }: { rack: RackFan; disabled: boolean }) {
 function RackAir({ rack }: { rack: RackFan }) {
   const [range, setRange] = useState<TimeRange>('15m')
   const series = useCoolingSeries(range)
-  const reading = rack.tempC !== null ? `${rack.tempC.toFixed(1)} °C` : rack.probeLost ? 'probe lost' : !rack.supported ? '—' : rack.probeSeen ? 'no reading' : 'no probe yet'
-  const data = (series.data ?? []).map((p) => ({ t: p.t, air: p.rack?.tempC ?? null }))
+  const [unit] = useTempUnit()
+  const reading = rack.tempC !== null ? formatTemp(rack.tempC, unit, { digits: 1 }) : rack.probeLost ? 'probe lost' : !rack.supported ? '—' : rack.probeSeen ? 'no reading' : 'no probe yet'
+  // charted in the chosen unit, so the axis ticks land on its round numbers
+  const data = (series.data ?? []).map((p) => ({ t: p.t, air: p.rack?.tempC == null ? null : toUnit(p.rack.tempC, unit) }))
   const any = data.some((p) => p.air !== null)
   return (
     <div className="flex min-h-40 flex-col gap-2 rounded-md border px-3 py-2.5" data-testid="rack-air">
@@ -160,7 +166,7 @@ function RackAir({ rack }: { rack: RackFan }) {
           <LineChart data={data} margin={{ left: 0, right: 4, top: 4, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={(t: number) => formatTimeTick(t, range)} tickLine={false} axisLine={false} minTickGap={40} fontSize={11} />
-            <YAxis domain={[(min: number) => Math.floor(min - 1), (max: number) => Math.ceil(max + 1)]} tickFormatter={(v: number) => `${v} °C`} tickLine={false} axisLine={false} width={48} fontSize={11} allowDecimals={false} tickCount={3} />
+            <YAxis domain={[(min: number) => Math.floor(min - 1), (max: number) => Math.ceil(max + 1)]} tickFormatter={(v: number) => formatInUnit(v, unit)} tickLine={false} axisLine={false} width={48} fontSize={11} allowDecimals={false} tickCount={3} />
             <ChartTooltip
               content={
                 <ChartTooltipContent
@@ -168,7 +174,7 @@ function RackAir({ rack }: { rack: RackFan }) {
                   formatter={(value) => (
                     <div className="flex w-full items-center gap-2">
                       <span className="text-muted-foreground">Rack air</span>
-                      <span className="ml-auto pl-3 font-mono font-medium tabular-nums">{Number(value).toFixed(1)} °C</span>
+                      <span className="ml-auto pl-3 font-mono font-medium tabular-nums">{formatInUnit(Number(value), unit, { digits: 1 })}</span>
                     </div>
                   )}
                 />
@@ -189,6 +195,7 @@ function RackAir({ rack }: { rack: RackFan }) {
 /** the rack-air curve: the front fans' editor, over rack air instead of GPU temperature */
 function RackCurve({ rack }: { rack: RackFan }) {
   const save = useSetRackFan()
+  const [unit] = useTempUnit()
   const [draft, setDraft] = useState(rack.curve)
   // a newly saved curve replaces the draft unless the draft holds unsaved edits
   const [saved, setSaved] = useState(rack.curve)
@@ -197,7 +204,7 @@ function RackCurve({ rack }: { rack: RackFan }) {
     if (sameCurve(draft, saved)) setDraft(rack.curve)
   }
   const dirty = !sameCurve(draft, rack.curve)
-  const error = validateRackPolicy({ mode: 'temp', fixedDuty: rack.fixedDuty, curve: draft })
+  const error = validateRackPolicy({ mode: 'temp', fixedDuty: rack.fixedDuty, curve: draft }, unit)
   return (
     <div className="space-y-2 border-t pt-3" data-testid="rack-curve">
       <div className="flex items-center justify-between gap-2">
@@ -213,11 +220,13 @@ function RackCurve({ rack }: { rack: RackFan }) {
       </div>
       <CurveChart
         curve={draft}
+        saved={rack.curve}
         onChange={setDraft}
         range={RANGE}
         tempTicks={TEMP_TICKS}
+        unit={unit}
         label="Rack fan speed by rack-air temperature"
-        dots={rack.tempC === null ? [] : [{ key: 'rack-air', tempC: rack.tempC, title: `Rack air ${rack.tempC.toFixed(1)} °C` }]}
+        dots={rack.tempC === null ? [] : [{ key: 'rack-air', tempC: rack.tempC, title: `Rack air ${formatTemp(rack.tempC, unit, { digits: 1 })}` }]}
         wide
       />
       {error && <p className="text-sm text-level-error">{error}</p>}

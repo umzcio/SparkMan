@@ -2,7 +2,8 @@ import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, us
 import type { StatusItem } from '@/components/status-line'
 import { BENCH_KIND_LABEL } from '@/lib/bench'
 import { reasonText } from '@/lib/cooling'
-import { formatCompact, formatDuration, formatRelative } from '@/lib/format'
+import { formatCompact, formatDuration, formatRelative, formatTemp } from '@/lib/format'
+import { useTempUnit } from '@/lib/use-temp-unit'
 
 // Live page subtitles: each hook returns a few facts for its page, or null while loading.
 
@@ -12,6 +13,7 @@ const DAY = 86_400_000
 export function useOverviewStatus(): StatusItem[] | null {
   const nodes = useNodes()
   const incidents = useIncidents()
+  const [unit] = useTempUnit()
   if (!nodes.data || !incidents.data) return null
   const live = nodes.data.filter((n) => n.live)
   const hottest = live.reduce<(typeof live)[number] | null>((m, n) => (!m || n.live!.gpuTempC > m.live!.gpuTempC ? n : m), null)
@@ -19,7 +21,7 @@ export function useOverviewStatus(): StatusItem[] | null {
   const ongoing = incidents.data.filter((i) => i.status === 'ongoing').length
   return [
     ongoing ? { text: plural(ongoing, 'open incident'), tone: 'warn' } : { text: 'No open incidents', tone: 'ok' },
-    ...(hottest ? [{ text: `Hottest ${hottest.id} ${Math.round(hottest.live!.gpuTempC)} °C`, tone: hottest.live!.gpuTempC >= 80 ? ('warn' as const) : undefined }] : []),
+    ...(hottest ? [{ text: `Hottest ${hottest.id} ${formatTemp(hottest.live!.gpuTempC, unit)}`, tone: hottest.live!.gpuTempC >= 80 ? ('warn' as const) : undefined }] : []),
     ...(busiest ? [{ text: `Busiest ${busiest.id} ${Math.round(busiest.live!.gpuUtil)}% GPU` }] : []),
   ]
 }
@@ -180,6 +182,7 @@ export function useNetworkStatus(): StatusItem[] | null {
 
 export function useCoolingStatus(): StatusItem[] | null {
   const cooling = useCooling()
+  const [unit] = useTempUnit()
   if (!cooling.data) return null
   const { controller, fans, rack } = cooling.data
   const avg = Math.round(fans.reduce((s, f) => s + f.duty, 0) / Math.max(1, fans.length))
@@ -187,7 +190,7 @@ export function useCoolingStatus(): StatusItem[] | null {
   const manual = fans.filter((f) => f.mode === 'manual').length
   return [
     { text: `${plural(fans.length, 'fan')} · avg ${avg}%` },
-    ...(driver ? [{ text: driver.reason.kind === 'temp' ? `Driven by ${reasonText(driver.reason)}` : reasonText(driver.reason), tone: driver.reason.kind === 'no-data' ? ('warn' as const) : undefined }] : []),
+    ...(driver ? [{ text: driver.reason.kind === 'temp' ? `Driven by ${reasonText(driver.reason, unit)}` : reasonText(driver.reason, unit), tone: driver.reason.kind === 'no-data' ? ('warn' as const) : undefined }] : []),
     controller.failsafe
       ? { text: 'Pico offline — failsafe 100%', tone: 'error' }
       : controller.connected
@@ -198,7 +201,7 @@ export function useCoolingStatus(): StatusItem[] | null {
     // the rack fan, apart from the front fans
     ...(rack
       ? [
-          rack.supported ? { text: `Rack fan ${rack.duty}%${rack.tempC !== null ? ` · rack air ${rack.tempC.toFixed(1)} °C` : ''}` } : { text: 'Rack fan needs firmware 0.2', tone: 'warn' as const },
+          rack.supported ? { text: `Rack fan ${rack.duty}%${rack.tempC !== null ? ` · rack air ${formatTemp(rack.tempC, unit, { digits: 1 })}` : ''}` } : { text: 'Rack fan needs firmware 0.2', tone: 'warn' as const },
           ...(rack.stalled ? [{ text: 'Rack fan stalled', tone: 'error' as const }] : []),
           ...(rack.probeLost ? [{ text: 'Rack probe lost', tone: 'error' as const }] : []),
         ]

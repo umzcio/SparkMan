@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- A °C/°F toggle for every temperature on screen: in Settings › Appearance beside the theme, in the Cooling page
+  header, and in the command menu. It is a display preference kept in this browser (like the theme) and switches the
+  page live; the server, API, database, alert rules and fan curves stay in °C. Node cards, node charts, the rack
+  picture, the fan and rack fan cards, the cooling charts, status lines and switch health all follow it. The fan curve
+  and rack-air curve editors show and step in the chosen unit and save exact °C; points you don't move keep their °C.
+
 - Cooling: fan history is kept in the fleet database like node metrics (2 s samples for a day, minute averages for 30
   days), so the charts carry on across a restart: each fan's speed and RPM, the hottest box and which box it was, and
   the rack fan's speed, RPM and rack air. The cooling charts offer 15m, 1h, 6h, 24h and 7d. A failing database write

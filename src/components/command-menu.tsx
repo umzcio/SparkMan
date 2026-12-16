@@ -1,10 +1,11 @@
 import { useNavigate } from '@tanstack/react-router'
-import { Boxes, Moon, Sun } from 'lucide-react'
+import { Boxes, Moon, Sun, Thermometer } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useEffect, useState } from 'react'
 import { useDeployments, useNodes } from '@/api/hooks'
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { NAV_GROUPS } from '@/lib/nav'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { NodeStatusDot } from './node-status-dot'
 
 const OPEN_EVENT = 'sparkman:command-menu'
@@ -17,6 +18,7 @@ export function CommandMenu() {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const { resolvedTheme, setTheme } = useTheme()
+  const [tempUnit, setTempUnit] = useTempUnit()
   const { data: nodes } = useNodes()
   const { data: deployments } = useDeployments()
 
@@ -78,6 +80,10 @@ export function CommandMenu() {
             <CommandItem value="toggle theme dark light" onSelect={() => run(() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark'))}>
               {resolvedTheme === 'dark' ? <Sun /> : <Moon />}
               Toggle theme
+            </CommandItem>
+            <CommandItem value="toggle temperature unit celsius fahrenheit" onSelect={() => run(() => setTempUnit(tempUnit === 'C' ? 'F' : 'C'))}>
+              <Thermometer />
+              Show temperatures in {tempUnit === 'C' ? '°F' : '°C'}
             </CommandItem>
           </CommandGroup>
         </CommandList>

@@ -7,20 +7,24 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CURVE_TEMP_MAX, CURVE_TEMP_MIN, DEFAULT_POLICY, curveDuty, validatePolicy } from '@/lib/cooling'
-import { fromPx, toPx, type Box, type TempRange } from './curve-geometry'
+import { curveTempToDisplay, formatTemp, fromUnit, unitSymbol, type TempUnit } from '@/lib/temp'
+import { useTempUnit } from '@/lib/use-temp-unit'
+import { fromPxRaw, snapTemp, stepTemp, toPx, type Box, type TempRange } from './curve-geometry'
 
 // wide screens get a long, low chart; phones a taller one so labels and points stay readable
 const WIDE: Box = { w: 760, h: 260, pad: 44 }
 const NARROW: Box = { w: 400, h: 260, pad: 44 }
 // a curve across a whole card: longer still, so it doesn't grow tall
 const EXTRA_WIDE: Box = { w: 1100, h: 260, pad: 44 }
-const TEMP_TICKS = [30, 45, 60, 75, 90]
+/** axis labels, in each unit's own round numbers */
+const TEMP_TICKS: Record<TempUnit, number[]> = { C: [30, 45, 60, 75, 90], F: [100, 125, 150, 175, 200] }
 const GPU_RANGE: TempRange = { min: CURVE_TEMP_MIN, max: CURVE_TEMP_MAX }
 const DUTY_TICKS = [0, 25, 50, 75, 100]
 const same = (a: CoolingPolicy, b: CoolingPolicy) => JSON.stringify(a) === JSON.stringify(b)
 
 export function CurveEditor({ policy, nodes, shelf: fanShelf }: { policy: CoolingPolicy; nodes: FleetNode[]; shelf: number }) {
   const save = useSetCoolingPolicy()
+  const [unit] = useTempUnit()
   const [draft, setDraft] = useState(policy)
   // a newly saved policy replaces the draft unless the draft holds unsaved edits
   const [saved, setSaved] = useState(policy)
@@ -29,7 +33,7 @@ export function CurveEditor({ policy, nodes, shelf: fanShelf }: { policy: Coolin
     if (same(draft, saved)) setDraft(policy)
   }
   const dirty = !same(draft, policy)
-  const error = validatePolicy(draft)
+  const error = validatePolicy(draft, unit)
   const shelf = nodes.filter((n) => n.rack.shelf === fanShelf && n.live)
 
   return (
@@ -48,11 +52,13 @@ export function CurveEditor({ policy, nodes, shelf: fanShelf }: { policy: Coolin
       <CardContent className="space-y-4 px-4">
         <CurveChart
           curve={draft.curve}
+          saved={policy.curve}
           onChange={(curve) => setDraft((d) => ({ ...d, curve }))}
           range={GPU_RANGE}
           tempTicks={TEMP_TICKS}
+          unit={unit}
           label="Fan speed by GPU temperature"
-          dots={shelf.map((n) => ({ key: n.id, tempC: n.live!.gpuTempC, title: `${n.id} ${Math.round(n.live!.gpuTempC)} °C` }))}
+          dots={shelf.map((n) => ({ key: n.id, tempC: n.live!.gpuTempC, title: `${n.id} ${formatTemp(n.live!.gpuTempC, unit)}` }))}
         />
         {error && (
           <p className="text-sm text-level-error" data-testid="curve-error">{error}</p>
@@ -67,12 +73,20 @@ export function CurveEditor({ policy, nodes, shelf: fanShelf }: { policy: Coolin
   )
 }
 
-/** The drag-to-edit curve: points by pointer or arrow keys (Shift for 5), live readings as dots on it. */
-export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel, dots, wide = false }: {
+/**
+ * The drag-to-edit curve: points by pointer or arrow keys (Shift for 5), live readings as dots on it. Points are
+ * °C; the axis and the editing steps are whole degrees of `unit`.
+ */
+export function CurveChart({ curve, saved, onChange, range, tempTicks, unit, label: ariaLabel, dots, wide = false }: {
   curve: CurvePoint[]
+  /** the saved curve: a point moved back onto its saved whole degree takes its saved °C again, so it doesn't drift */
+  saved?: CurvePoint[]
   onChange: (curve: CurvePoint[]) => void
+  /** °C */
   range: TempRange
-  tempTicks: number[]
+  /** axis labels per unit, in that unit */
+  tempTicks: Record<TempUnit, number[]>
+  unit: TempUnit
   label: string
   dots: { key: string; tempC: number; title: string }[]
   /** full card width: a longer box above 900 px */
@@ -97,7 +111,11 @@ export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel
   // the latest curve for the window listeners of a drag in progress
   const latest = useRef(curve)
   latest.current = curve
-  const move = (i: number, p: CurvePoint) => onChange(latest.current.map((q, j) => (j === i ? p : q)))
+  const move = (i: number, p: CurvePoint) => {
+    const was = saved?.[i]
+    const tempC = was && curveTempToDisplay(was.tempC, unit) === curveTempToDisplay(p.tempC, unit) ? was.tempC : p.tempC
+    onChange(latest.current.map((q, j) => (j === i ? { ...p, tempC } : q)))
+  }
   const px = (p: CurvePoint) => toPx(p, BOX, range)
   const clampT = (t: number) => Math.min(range.max, Math.max(range.min, t))
 
@@ -108,7 +126,8 @@ export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel
     const follow = (ev: globalThis.PointerEvent) => {
       if (!svg.current) return
       const r = svg.current.getBoundingClientRect()
-      move(i, fromPx(((ev.clientX - r.left) / r.width) * BOX.w, ((ev.clientY - r.top) / r.height) * BOX.h, BOX, range))
+      const p = fromPxRaw(((ev.clientX - r.left) / r.width) * BOX.w, ((ev.clientY - r.top) / r.height) * BOX.h, BOX, range)
+      move(i, { tempC: snapTemp(p.tempC, latest.current[i].tempC, range, unit), duty: p.duty })
     }
     const release = () => {
       setDragging(null)
@@ -123,10 +142,15 @@ export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel
   const onKey = (i: number) => (e: KeyboardEvent) => {
     const p = curve[i]
     const step = e.shiftKey ? 5 : 1
-    const next = { ArrowUp: { ...p, duty: p.duty + step }, ArrowDown: { ...p, duty: p.duty - step }, ArrowRight: { ...p, tempC: p.tempC + step }, ArrowLeft: { ...p, tempC: p.tempC - step } }[e.key]
+    const next = {
+      ArrowUp: { ...p, duty: p.duty + step },
+      ArrowDown: { ...p, duty: p.duty - step },
+      ArrowRight: { ...p, tempC: stepTemp(p.tempC, step, range, unit) },
+      ArrowLeft: { ...p, tempC: stepTemp(p.tempC, -step, range, unit) },
+    }[e.key]
     if (!next) return
     e.preventDefault()
-    move(i, { tempC: clampT(next.tempC), duty: Math.min(100, Math.max(0, next.duty)) })
+    move(i, { tempC: next.tempC, duty: Math.min(100, Math.max(0, next.duty)) })
   }
 
   const path = curve.map((p, i) => `${i ? 'L' : 'M'}${px(p).x},${px(p).y}`).join(' ')
@@ -149,8 +173,8 @@ export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel
           </g>
         )
       })}
-      {tempTicks.map((t) => (
-        <text key={t} x={px({ tempC: t, duty: 0 }).x} y={BOX.h - 10} textAnchor="middle" className="fill-muted-foreground" fontSize={label}>{t} °C</text>
+      {tempTicks[unit].map((t) => (
+        <text key={t} x={px({ tempC: fromUnit(t, unit), duty: 0 }).x} y={BOX.h - 10} textAnchor="middle" className="fill-muted-foreground" fontSize={label} data-testid="curve-temp-tick">{t} {unitSymbol(unit)}</text>
       ))}
       <path d={ends} className="stroke-brand/40" strokeWidth={2} strokeDasharray="4 4" fill="none" />
       <path d={path} className="stroke-brand" strokeWidth={2.5} fill="none" />
@@ -181,7 +205,7 @@ export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={p.duty}
-              aria-valuetext={`${p.tempC} °C, ${p.duty}%`}
+              aria-valuetext={`${curveTempToDisplay(p.tempC, unit)} ${unitSymbol(unit)}, ${p.duty}%`}
               onKeyDown={onKey(i)}
               onPointerDown={grab(i)}
               data-testid="curve-point"

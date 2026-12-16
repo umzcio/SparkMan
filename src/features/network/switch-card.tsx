@@ -1,7 +1,8 @@
 import type { NetworkSwitch, SwitchHealthReading } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { formatDuration, formatRelative } from '@/lib/format'
+import { formatDuration, formatRelative, formatTemp } from '@/lib/format'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { cn } from '@/lib/utils'
 import { roleLabel } from './format'
 import { SwitchFaceplate } from './switch-faceplate'
@@ -52,12 +53,16 @@ export function SwitchCard({ sw, now }: { sw: NetworkSwitch; now: number }) {
   )
 }
 
+/** as many decimals as the switch reported (up to 2), so °C reads exactly as before */
+const decimals = (v: number) => Math.min(2, (String(v).split('.')[1] ?? '').length)
+
 function Health({ h }: { h: SwitchHealthReading }) {
+  const [unit] = useTempUnit()
   return (
     <li className="inline-flex items-center gap-1.5">
       <span className={cn('size-1.5 rounded-full', DOT[h.status])} aria-hidden />
       <span className="text-muted-foreground">{h.label}</span>
-      <span className="font-mono tabular-nums">{h.value != null ? `${h.value}${h.unit === '%' || h.unit === '°C' ? '' : ' '}${h.unit}` : h.state}</span>
+      <span className="font-mono tabular-nums">{h.value != null ? (h.unit === '°C' ? formatTemp(h.value, unit, { digits: decimals(h.value), tight: true }) : `${h.value}${h.unit === '%' ? '' : ' '}${h.unit}`) : h.state}</span>
     </li>
   )
 }

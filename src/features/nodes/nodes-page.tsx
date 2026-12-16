@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { UsageBar } from '@/components/usage-bar'
 import { formatRelative, formatTemp } from '@/lib/format'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { stagger } from '@/lib/motion'
 import { StatusLine } from '@/components/status-line'
 import { useNodesStatus } from '@/features/status/page-status'
@@ -25,6 +26,7 @@ const MATCH: Record<StatusFilter, (s: NodeStatus) => boolean> = {
 }
 
 function NodeRow({ node, model, now, index }: { node: FleetNode; model?: string; now: number; index: number }) {
+  const [unit] = useTempUnit()
   return (
     <li className="enter-fade-up" style={stagger(index)}>
       <Link
@@ -47,7 +49,7 @@ function NodeRow({ node, model, now, index }: { node: FleetNode; model?: string;
           <UsageBar label="GPU" value={node.live?.gpuUtil ?? null} />
           <UsageBar label="Mem" value={node.live ? (node.live.memUsedGB / node.memoryGB) * 100 : null} />
           <UsageBar label="Disk" value={node.live?.diskUsedPct ?? null} />
-          <UsageBar label="Temp" value={node.live?.gpuTempC ?? null} format={formatTemp} />
+          <UsageBar label="Temp" value={node.live?.gpuTempC ?? null} format={(v) => formatTemp(v, unit)} />
         </div>
         <div className="hidden text-right text-xs md:block">
           <div className="font-mono tabular-nums">{node.live ? formatRelative(node.lastSeen, now) : STATUS_LABEL[node.status]}</div>

@@ -7,10 +7,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatGB, formatPercent, formatRate, formatTemp, formatWatts } from '@/lib/format'
 import { Ticker } from '@/components/ticker'
 import { stagger } from '@/lib/motion'
+import { formatInUnit, toUnit } from '@/lib/temp'
+import { useTempUnit } from '@/lib/use-temp-unit'
 
 export function NodeMetricsTab({ node, range }: { node: FleetNode; range: TimeRange }) {
   const metrics = useNodeMetrics(node.id, range)
   const live = node.live
+  const [unit] = useTempUnit()
   return (
     <QueryState
       query={metrics}
@@ -31,14 +34,14 @@ export function NodeMetricsTab({ node, range }: { node: FleetNode; range: TimeRa
             <MetricChart className="enter-fade-up" style={stagger(3)}
               title="Temperature"
               icon={Thermometer}
-              data={data}
+              data={unit === 'C' ? data : data.map((p) => ({ ...p, gpuTempC: p.gpuTempC == null ? p.gpuTempC : toUnit(p.gpuTempC, unit), acpiTempC: p.acpiTempC == null ? p.acpiTempC : toUnit(p.acpiTempC, unit) }))}
               range={range}
-              domain={[20, 'auto']}
-              format={(v) => formatTemp(v)}
+              domain={[unit === 'C' ? 20 : 70, 'auto']}
+              format={(v) => formatInUnit(v, unit)}
               current={
                 live ? (
                   <>
-                    <Ticker value={live.gpuTempC} format={formatTemp} /> · <Ticker value={live.acpiTempC} format={formatTemp} />
+                    <Ticker value={live.gpuTempC} format={(v) => formatTemp(v, unit)} /> · <Ticker value={live.acpiTempC} format={(v) => formatTemp(v, unit)} />
                   </>
                 ) : (
                   '—'

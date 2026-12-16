@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { reasonText } from '@/lib/cooling'
+import { useTempUnit } from '@/lib/use-temp-unit'
 import { cn } from '@/lib/utils'
 
 /** keyboard steps arrive one commit per key; wait for a pause before pinning the fan */
@@ -15,6 +16,7 @@ const COMMIT_DELAY_MS = 350
 
 export function FanCard({ fan, maxRpm, disabled = false, children }: { fan: Fan; maxRpm: number; disabled?: boolean; children?: ReactNode }) {
   const setOverride = useSetFanOverride()
+  const [unit] = useTempUnit()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const commit = (duty: number) => {
@@ -52,7 +54,7 @@ export function FanCard({ fan, maxRpm, disabled = false, children }: { fan: Fan;
             {fan.rpm.toLocaleString()} <span className="text-xs">/ {maxRpm.toLocaleString()} rpm</span>
           </span>
         </div>
-        <p className="truncate text-sm text-muted-foreground" data-testid="fan-reason">{reasonText(fan.reason)}</p>
+        <p className="truncate text-sm text-muted-foreground" data-testid="fan-reason">{reasonText(fan.reason, unit)}</p>
         {children}
         <div className="flex items-center gap-3">
           <SliderPrimitive.Root
