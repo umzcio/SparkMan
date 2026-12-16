@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- `pnpm -s models:clean --node <id> [--dry-run | --apply] [--free <GB>]`: lists a node's model folders (`~/models`,
+  the Hugging Face cache, the folders its launchers' recipes name; `--scan-home` for the whole home folder) with their
+  size, the bytes removing each would really free (hard links counted), the library entry each matches and what uses
+  it. A folder is removed only if a full sha256 of every file on the node equals a library hash list, no launcher on
+  that node names it (model field or recipe), no running container mounts it, and it holds no `.sparkman-keep` pin.
+  `--apply` re-hashes everything first and re-checks each folder right before removing it.
 - Launchers can serve a model from a shared models library (`library` in the site config: the library host, its
   sha256 lists, and the read-only mount SparkMan copies from). Pick the entry in the launcher form; each start copies
   what a node lacks (new folders land as `.part` and are renamed after the check), checks every file's sha256 on every
