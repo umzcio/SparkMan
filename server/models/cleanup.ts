@@ -483,6 +483,7 @@ export function formatPlan(p: NodePlan, mode: 'dry-run' | 'apply'): string {
   L.push(`models:clean ${mode} for ${p.node}, ${new Date(p.at).toISOString()}`)
   L.push(`disk ${gb(p.disk.size)}, free ${gb(p.disk.free)}. Sizes are unique-inode bytes (GB = 10^9); "frees" = what removing the folder alone frees (hard links elsewhere free nothing).`)
   L.push('Removable = full sha256 of every file equals a library hash list, no launcher on this node names it, no container mounts it, not pinned.')
+  L.push('"last read" = newest access time of the folder\'s files; hashing for this report reads them too, so it can show the report\'s own time.')
   L.push('')
   const sorted = [...p.folders].sort((a, b) => Number(b.removable) - Number(a.removable) || b.apparent - a.apparent)
   for (const f of sorted) {
