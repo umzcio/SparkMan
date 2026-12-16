@@ -60,7 +60,7 @@ export function CoolingHistory({ fans, rack }: { fans: Fan[]; rack?: RackFan }) 
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={(t: number) => formatTimeTick(t, range)} tickLine={false} axisLine={false} minTickGap={40} fontSize={11} />
               <YAxis yAxisId="duty" domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} tickLine={false} axisLine={false} width={40} fontSize={11} />
-              <YAxis yAxisId="temp" orientation="right" domain={[(min: number) => Math.min(tempFloor, Math.floor(min / 5) * 5), 'auto']} allowDecimals={false} tickFormatter={(v: number) => formatInUnit(v, unit)} tickLine={false} axisLine={false} width={48} fontSize={11} />
+              <YAxis yAxisId="temp" orientation="right" domain={[(min: number) => Math.min(tempFloor, Math.floor(min / 5) * 5), 'auto']} allowDecimals={false} tickFormatter={(v: number) => formatInUnit(v, unit)} tickLine={false} axisLine={false} width={unit === 'F' ? 56 : 48} fontSize={11} />
               <ChartTooltip
                 content={
                   <ChartTooltipContent

@@ -166,7 +166,7 @@ function RackAir({ rack }: { rack: RackFan }) {
           <LineChart data={data} margin={{ left: 0, right: 4, top: 4, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={(t: number) => formatTimeTick(t, range)} tickLine={false} axisLine={false} minTickGap={40} fontSize={11} />
-            <YAxis domain={[(min: number) => Math.floor(min - 1), (max: number) => Math.ceil(max + 1)]} tickFormatter={(v: number) => formatInUnit(v, unit)} tickLine={false} axisLine={false} width={48} fontSize={11} allowDecimals={false} tickCount={3} />
+            <YAxis domain={[(min: number) => Math.floor(min - 1), (max: number) => Math.ceil(max + 1)]} tickFormatter={(v: number) => formatInUnit(v, unit)} tickLine={false} axisLine={false} width={unit === 'F' ? 56 : 48} fontSize={11} allowDecimals={false} tickCount={3} />
             <ChartTooltip
               content={
                 <ChartTooltipContent
