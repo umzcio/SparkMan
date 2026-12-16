@@ -4,7 +4,7 @@ import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE,
 import type {
   ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, CreateDeploymentInput, Deployment, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
-  Launcher, LauncherInput, LauncherState, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
+  Launcher, LauncherInput, LauncherState, LibraryEntry, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
 } from '../types'
 import { GATEWAY_TARGET } from '../types'
@@ -432,6 +432,25 @@ export class Simulator {
     this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, lastStartedAt: now } : x))
     this.log('deploy', `Starting ${l.name} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
     this.changed('deployments', 'nodes')
+    return this.getLaunchers().find((x) => x.id === id)!
+  }
+
+  /** a small fake models library */
+  listLibrary(): LibraryEntry[] {
+    const hf = (fam: string, org: string, name: string, rev: string, files: number, bytes: number): LibraryEntry => {
+      const path = `${fam}/hub/models--${org}--${name}/snapshots/${rev}`
+      return { key: path.split('/').join('__'), path, files, bytes, madeAt: '2026-12-01T12:00:00Z', kind: 'hf', repo: `${org}/${name}`, revision: rev }
+    }
+    return [
+      hf('Qwen', 'Qwen', 'Qwen3-8B', '9c925d64d72725edaf899c6cb9c377fd0709d9c5', 14, 16_400_000_000),
+      hf('OpenAI', 'openai', 'gpt-oss-120b', 'b5c939de8f754692c1647ca79fbf85e8c1e70f8a', 21, 65_200_000_000),
+      { key: 'Example__example-70B-NVFP4', path: 'Example/example-70B-NVFP4', files: 22, bytes: 41_800_000_000, madeAt: '2026-12-01T12:00:00Z', kind: 'plain', repo: null, revision: null },
+    ]
+  }
+
+  deployLauncherModel(id: string): Launcher {
+    const l = this.requireLauncher(id, null)
+    if (!l.model) throw new SimError('conflict', `${l.name} has no library model`)
     return this.getLaunchers().find((x) => x.id === id)!
   }
 

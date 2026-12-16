@@ -19,6 +19,7 @@ export const qk = {
   catalog: ['catalog'] as const,
   // under deployments so a deployments change refreshes them
   launchers: ['deployments', 'launchers'] as const,
+  library: ['deployments', 'library'] as const,
   launcherLog: (id: string) => ['deployments', 'launchers', id, 'log'] as const,
   gatewayInfo: ['gateway', 'info'] as const,
   gatewaySeries: (range: TimeRange) => ['gateway', 'series', range] as const,
@@ -119,6 +120,12 @@ export function useLaunchers() {
   const c = useClient()
   return useQuery({ queryKey: qk.launchers, queryFn: () => c.listLaunchers(), meta: LIVE })
 }
+/** entries of the models library (for the launcher form's model picker) */
+export function useLibrary(enabled = true) {
+  const c = useClient()
+  return useQuery({ queryKey: qk.library, queryFn: () => c.listLibrary(), enabled, staleTime: 60_000 })
+}
+
 /** the scripts' output; polled while the log is open */
 export function useLauncherLog(id: string | null) {
   const c = useClient()
@@ -249,6 +256,7 @@ export const useSaveLauncher = () =>
   useAction((c, v: { id: string | null; input: LauncherInput }) => (v.id ? c.updateLauncher(v.id, v.input) : c.createLauncher(v.input)), (l, v) => (v.id ? `${l.name} saved` : `${l.name} added`))
 export const useDeleteLauncher = () => useAction((c, id: string) => c.deleteLauncher(id), () => 'Launcher removed')
 export const useArchiveLauncher = () => useAction((c, v: { id: string; archived: boolean }) => c.archiveLauncher(v.id, v.archived), (l) => `${l.archived ? 'Archived' : 'Unarchived'} ${l.name}`)
+export const useDeployLauncherModel = () => useAction((c, id: string) => c.deployLauncherModel(id), (l) => `Deploying the model of ${l.name}`)
 export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id), (l) => `Starting ${l.name}`)
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')
 export const useCreateKey = () => useAction((c, v: CreateKeyInput) => c.createKey(v))

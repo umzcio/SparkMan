@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, FailureInjection, FleetNode, FleetSummary,
+  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
@@ -39,6 +39,10 @@ export interface SparkManClient {
   deleteLauncher(id: string): Promise<void>
   startLauncher(id: string): Promise<Launcher>
   archiveLauncher(id: string, archived: boolean): Promise<Launcher>
+  /** copy and check a launcher's library model on its nodes without starting it (repairs files that fail) */
+  deployLauncherModel(id: string): Promise<Launcher>
+  /** entries of the shared models library that have a hash list */
+  listLibrary(): Promise<LibraryEntry[]>
   /** the last few hundred lines the scripts printed on the head */
   getLauncherLog(id: string): Promise<string>
   getGatewayInfo(): Promise<GatewayInfo>

@@ -1,7 +1,7 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Cable, ChevronRight, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Cable, ChevronRight, HardDriveDownload, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, ShieldCheck, Square, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { useArchiveLauncher, useDeleteLauncher, useLauncherLog, useLaunchers, useNodes, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
-import type { Launcher, LauncherInput, LauncherState, ModelCap } from '@/api/types'
+import { useArchiveLauncher, useDeleteLauncher, useDeployLauncherModel, useLauncherLog, useLaunchers, useLibrary, useNodes, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
+import type { Launcher, LauncherInput, LauncherState, LibraryEntry, ModelCap, ModelDeploy } from '@/api/types'
 import { EmptyState, QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -40,6 +41,55 @@ function NodesChain({ ids }: { ids: string[] }) {
         </Fragment>
       ))}
     </span>
+  )
+}
+
+/** decimal units, as the server's deploy messages and the library index count them */
+const gb = (b: number) => `${(b / 1e9).toFixed(1)} GB`
+const mbps = (r: number | null) => (r ? `${Math.round(r / 1e6)} MB/s` : '')
+
+/** a library entry by what people call it: the HF repo and short revision, or the folder */
+const entryLabel = (e: Pick<LibraryEntry, 'kind' | 'repo' | 'revision' | 'path'>) => (e.kind === 'hf' && e.repo ? `${e.repo} @${(e.revision ?? '').slice(0, 8)}` : e.path)
+/** the same from a key alone (the launcher row has no library lookup) */
+const keyLabelOf = (key: string) => {
+  const m = /models--([^_]+?)--(.+)__snapshots__([^_]+)$/.exec(key)
+  return m ? `${m[1]}/${m[2]} @${m[3].slice(0, 8)}` : key.split('__').join('/')
+}
+
+/** the model deploy under the launcher's state: copy progress, then the hash check */
+function DeployLine({ d, state }: { d: ModelDeploy; state: LauncherState }) {
+  if (state !== 'deploying') {
+    if (d.phase !== 'verified') return null
+    return (
+      <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground" data-testid="launcher-deploy">
+        <ShieldCheck className="size-3 text-brand" />
+        Model checked on {d.verified.join(', ')}
+      </div>
+    )
+  }
+  const step = d.hosts.length > 1 ? ` (${d.hosts.indexOf(d.host ?? '') + 1} of ${d.hosts.length})` : ''
+  const copying = d.phase === 'copying'
+  const done = copying ? d.bytesDone : d.hashDone
+  const total = copying ? d.bytesTotal : d.hashTotal
+  const pct = total ? (100 * done) / total : 0
+  const title = copying ? `Copying to ${d.host}${step}` : d.phase === 'hashing' ? `sha256 check on ${d.host}${step}` : `Comparing ${d.host ?? 'nodes'}${step} with the library`
+  return (
+    <div className="mt-1 flex w-64 flex-col gap-1 text-xs text-muted-foreground" data-testid="launcher-deploy">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate" title={title}>{title}</span>
+        <span className="shrink-0 font-mono tabular-nums">{mbps(d.rate)}</span>
+      </div>
+      {(copying || d.phase === 'hashing') && (
+        <>
+          <Progress value={pct} aria-label={copying ? 'Copy progress' : 'Hash check progress'} />
+          <div className="flex justify-between font-mono tabular-nums">
+            <span>{gb(done)} of {gb(total)}</span>
+            <span>{Math.floor(pct)}%</span>
+          </div>
+        </>
+      )}
+      {d.verified.length > 0 && <div>Checked: {d.verified.join(', ')}</div>}
+    </div>
   )
 }
 
@@ -88,6 +138,7 @@ export function LaunchersCard() {
   const stop = useStopLauncher()
   const remove = useDeleteLauncher()
   const archive = useArchiveLauncher()
+  const deployModel = useDeployLauncherModel()
   const nodes = useNodes()
   const [editing, setEditing] = useState<Launcher | 'new' | null>(null)
   const [logOf, setLogOf] = useState<Launcher | null>(null)
@@ -188,13 +239,20 @@ export function LaunchersCard() {
                         {l.sudo && <span className="mr-1 font-sans text-level-warn">root</span>}
                         {l.dir}/{l.startScript}
                         {l.stopScript && <div className="text-muted-foreground">{l.stopScript}</div>}
+                        {l.model && (
+                          <div className="mt-1 flex items-center gap-1 font-sans text-muted-foreground" title={`${l.model.key.split('__').join('/')} → ${l.model.dir}`}>
+                            <HardDriveDownload className="size-3 shrink-0" aria-label="Library model" />
+                            {keyLabelOf(l.model.key)}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium capitalize', STATE_CLASS[l.state])}>
-                          {(l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
+                          {(l.state === 'deploying' || l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
                           {l.state}
                         </span>
-                        {l.detail && <div className="text-xs text-muted-foreground">{l.detail}</div>}
+                        {l.detail && <div className={cn('max-w-sm text-xs', l.state === 'failed' ? 'text-level-error' : 'text-muted-foreground')}>{l.detail}</div>}
+                        {l.deploy && <DeployLine d={l.deploy} state={l.state} />}
                       </TableCell>
                       <TableCell className="text-sm whitespace-nowrap text-muted-foreground" title={l.lastStartedAt ? formatDateTime(l.lastStartedAt) : undefined}>
                         {l.lastStartedAt ? formatRelative(l.lastStartedAt, now) : 'never'}
@@ -227,6 +285,12 @@ export function LaunchersCard() {
                                 <Pencil />
                                 Edit
                               </DropdownMenuItem>
+                              {l.model && (
+                                <DropdownMenuItem disabled={!canEdit(l) || deployModel.isPending} onSelect={() => deployModel.mutate(l.id)}>
+                                  <HardDriveDownload />
+                                  Deploy model (copy and check)
+                                </DropdownMenuItem>
+                              )}
                               {l.state === 'failed' && (
                                 <DropdownMenuItem onSelect={() => setStopping(l)}>
                                   <Square />
@@ -282,8 +346,8 @@ export function LaunchersCard() {
           <DialogHeader>
             <DialogTitle>Stop {stopping?.name}?</DialogTitle>
             <DialogDescription>
-              {stopping?.stopScript ? `SparkMan runs ${stopping.stopScript} on ${stopping.nodeIds[0]}, then ends whatever ${stopping.startScript} left running.` : `SparkMan ends ${stopping?.startScript} and everything it started on ${stopping?.nodeIds[0]}.`}{' '}
-              Agents requesting its models get 404 from the gateway.
+              {stopping?.state === 'deploying' ? 'SparkMan ends the model copy or check. What was copied stays on the nodes and the next start picks up from there.' : stopping?.stopScript ? `SparkMan runs ${stopping.stopScript} on ${stopping.nodeIds[0]}, then ends whatever ${stopping.startScript} left running.` : `SparkMan ends ${stopping?.startScript} and everything it started on ${stopping?.nodeIds[0]}.`}{' '}
+              {stopping?.state !== 'deploying' && 'Agents requesting its models get 404 from the gateway.'}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -334,7 +398,14 @@ const CAP_LABELS: [ModelCap, string][] = [
   ['images', 'Read images'],
 ]
 
-const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '' }
+const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', model: null }
+const NO_MODEL = '__none__'
+
+/** where the server puts an entry when the form leaves the folder empty (HF snapshots into the HF cache) */
+function defaultModelDir(e: LibraryEntry): string {
+  const m = /models--([^/]+?)--([^/]+)\/snapshots\/([^/]+)$/.exec(e.path)
+  return m ? `~/.cache/huggingface/hub/models--${m[1]}--${m[2]}/snapshots/${m[3]}` : `~/models/library/${e.path}`
+}
 
 function LauncherSheet({ editing, onClose }: { editing: Launcher | 'new' | null; onClose: () => void }) {
   return (
@@ -350,7 +421,10 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const nodes = useNodes()
   const save = useSaveLauncher()
   const init = editing === 'new' ? EMPTY : editing
-  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes })
+  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, model: init.model ?? null })
+  const library = useLibrary()
+  const entries = library.data ?? []
+  const picked = form.model ? entries.find((e) => e.key === form.model!.key) : undefined
   const [port, setPort] = useState(String(init.port))
   const [maxOut, setMaxOut] = useState(init.maxOutput === null ? '' : String(init.maxOutput))
   const [ctxWin, setCtxWin] = useState(init.contextWindow == null ? '' : String(init.contextWindow))
@@ -373,7 +447,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
         <SheetDescription>SparkMan runs the start script on the head over SSH, detached, and the model counts as serving once the port answers /v1/models.</SheetDescription>
       </SheetHeader>
       <div className="flex flex-col gap-5 px-4">
-        {locked && <p className="text-sm text-muted-foreground">It’s running, so its nodes, folder, scripts, port and root setting are fixed until you stop it.</p>}
+        {locked && <p className="text-sm text-muted-foreground">It’s running, so its nodes, folder, scripts, port, root setting and model are fixed until you stop it.</p>}
         <div className="flex flex-col gap-2">
           <Label htmlFor="ln-name">Name</Label>
           <Input id="ln-name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="GLM ring (TensorFold)" required />
@@ -415,6 +489,41 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
           <Label htmlFor="ln-dir">Folder on the head</Label>
           <Input id="ln-dir" disabled={locked} className="font-mono" value={form.dir} onChange={(e) => set({ dir: e.target.value })} placeholder="~/swap" required />
         </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="ln-model">Model (library entry)</Label>
+          <Select
+            disabled={locked}
+            value={form.model?.key ?? NO_MODEL}
+            onValueChange={(v) => {
+              const e = entries.find((x) => x.key === v)
+              set({ model: e ? { key: e.key, dir: defaultModelDir(e) } : null })
+            }}
+          >
+            <SelectTrigger id="ln-model" className="w-full">
+              <SelectValue placeholder={library.isLoading ? 'Loading the library…' : 'None'} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_MODEL}>None: the scripts find their own weights</SelectItem>
+              {form.model && !picked && <SelectItem value={form.model.key}>{keyLabelOf(form.model.key)} (not in the library)</SelectItem>}
+              {entries.map((e) => (
+                <SelectItem key={e.key} value={e.key}>
+                  <span className="truncate">{entryLabel(e)}</span>
+                  <span className="ml-auto pl-2 font-mono text-xs text-muted-foreground tabular-nums">{gb(e.bytes)}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {library.isError ? 'Could not read the models library.' : 'Each start copies what a node lacks from the library and checks every file’s sha256 on every node before the start script runs. The script gets the folder as SPARKMAN_MODEL_DIR.'}
+          </p>
+        </div>
+        {form.model && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="ln-model-dir">Model folder on every node</Label>
+            <Input id="ln-model-dir" disabled={locked} className="font-mono" value={form.model.dir} onChange={(e) => set({ model: { key: form.model!.key, dir: e.target.value } })} placeholder={picked ? defaultModelDir(picked) : '~/models/…'} />
+            <p className="text-xs text-muted-foreground">Where your scripts expect the weights. Hugging Face entries default to the HF cache, so MODEL_ID plus the revision resolve.</p>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-2">
             <Label htmlFor="ln-start">Start script</Label>

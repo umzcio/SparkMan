@@ -1,7 +1,7 @@
 import { DEFAULT_POLICY } from '@/lib/cooling'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
-  ActivityEvent, AlertRule, ApiKey, BenchRun, CatalogModel, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, FleetNode, FleetSummary,
+  ActivityEvent, AlertRule, ApiKey, BenchRun, CatalogModel, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
 } from './types'
@@ -47,6 +47,8 @@ export class NullClient implements SparkManClient {
   deleteLauncher(): Promise<void> { return notConnected('Deployments') }
   startLauncher(): Promise<Launcher> { return notConnected('Deployments') }
   archiveLauncher(): Promise<Launcher> { return notConnected('Deployments') }
+  deployLauncherModel(): Promise<Launcher> { return notConnected('Deployments') }
+  async listLibrary(): Promise<LibraryEntry[]> { return [] }
   getLauncherLog(): Promise<string> { return notConnected('Deployments') }
   async getGatewayInfo(): Promise<GatewayInfo> { return { baseUrl: '', defaultModel: '', models: [] } }
   async getGatewaySeries(range: TimeRange): Promise<GatewayPoint[]> {
