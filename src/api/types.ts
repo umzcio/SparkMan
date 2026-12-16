@@ -125,6 +125,8 @@ export interface LibraryEntry {
   /** HF: org/name and revision */
   repo: string | null
   revision: string | null
+  /** why it can't be served (a partial download: INDEX.md says PARTIAL, or shards are missing from its list); null = usable */
+  problem: string | null
 }
 
 /** The library entry a launcher serves, and where its scripts expect it on every node. */

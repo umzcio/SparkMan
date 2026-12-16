@@ -439,12 +439,12 @@ export class Simulator {
   listLibrary(): LibraryEntry[] {
     const hf = (fam: string, org: string, name: string, rev: string, files: number, bytes: number): LibraryEntry => {
       const path = `${fam}/hub/models--${org}--${name}/snapshots/${rev}`
-      return { key: path.split('/').join('__'), path, files, bytes, madeAt: '2026-12-01T12:00:00Z', kind: 'hf', repo: `${org}/${name}`, revision: rev }
+      return { key: path.split('/').join('__'), path, files, bytes, madeAt: '2026-12-01T12:00:00Z', kind: 'hf', repo: `${org}/${name}`, revision: rev, problem: null }
     }
     return [
       hf('Qwen', 'Qwen', 'Qwen3-8B', '9c925d64d72725edaf899c6cb9c377fd0709d9c5', 14, 16_400_000_000),
       hf('OpenAI', 'openai', 'gpt-oss-120b', 'b5c939de8f754692c1647ca79fbf85e8c1e70f8a', 21, 65_200_000_000),
-      { key: 'Example__example-70B-NVFP4', path: 'Example/example-70B-NVFP4', files: 22, bytes: 41_800_000_000, madeAt: '2026-12-01T12:00:00Z', kind: 'plain', repo: null, revision: null },
+      { key: 'Example__example-70B-NVFP4', path: 'Example/example-70B-NVFP4', files: 22, bytes: 41_800_000_000, madeAt: '2026-12-01T12:00:00Z', kind: 'plain', repo: null, revision: null, problem: null },
     ]
   }
 

@@ -281,6 +281,7 @@ export class ModelDeployer {
     }
     try {
       emit(true)
+      await this.library.entry(key).catch((e: Error) => fail(e.message))
       const files = await this.library.files(key).catch((e: Error) => fail(e.message))
       const total = files.reduce((s, f) => s + f.bytes, 0)
       // look at every node first: nothing is copied unless the whole launcher fits

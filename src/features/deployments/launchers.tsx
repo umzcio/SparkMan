@@ -423,7 +423,8 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const init = editing === 'new' ? EMPTY : editing
   const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, model: init.model ?? null })
   const library = useLibrary()
-  const entries = library.data ?? []
+  // partial downloads can't be served, so they are never offered
+  const entries = (library.data ?? []).filter((e) => !e.problem)
   const picked = form.model ? entries.find((e) => e.key === form.model!.key) : undefined
   const [port, setPort] = useState(String(init.port))
   const [maxOut, setMaxOut] = useState(init.maxOutput === null ? '' : String(init.maxOutput))

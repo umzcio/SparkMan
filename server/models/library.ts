@@ -4,8 +4,10 @@
  * API (for the deploy step and the cleanup command):
  *   libraryConfig(file?)            -> LibraryConfig | null    the `library` block of the site config (null = no library)
  *   new Library(cfg, run?)          one reader; `run(cmd)` runs a shell command on the library host (default: ssh)
- *   lib.entries()                   -> LibraryEntry[]          every entry with a hash list (from <sums>/INDEX.tsv)
- *   lib.entry(key)                  -> LibraryEntry            one entry by key; throws "No library entry <key>"
+ *   lib.entries()                   -> LibraryEntry[]          every entry in <sums>/INDEX.tsv; `problem` is set (and the
+ *                                                              entry must not be served) for partial downloads: INDEX.md
+ *                                                              row says PARTIAL, or N-of-M shards missing from its list
+ *   lib.entry(key)                  -> LibraryEntry            one usable entry by key; throws for unknown or partial ones
  *   lib.hashList(key)               -> HashLine[]              its list, parsed from <sums>/<key>.sha256
  *   lib.files(key)                  -> LibraryFile[]           the list joined with each file's size in the library
  *   lib.sourceDir(key)              -> string                  the entry on the SparkMan host's read-only mount
@@ -78,7 +80,63 @@ export function nodeDirFor(key: string): string {
 function describe(key: string, files: number, bytes: number, madeAt: string): LibraryEntry {
   const path = pathOf(key)
   const hf = HF_RE.exec(path)
-  return { key, path, files, bytes, madeAt, kind: hf ? 'hf' : 'plain', repo: hf ? `${hf[1]}/${hf[2]}` : null, revision: hf ? hf[3] : null }
+  return { key, path, files, bytes, madeAt, kind: hf ? 'hf' : 'plain', repo: hf ? `${hf[1]}/${hf[2]}` : null, revision: hf ? hf[3] : null, problem: null }
+}
+
+/** `name-00003-of-00024.ext` sets in a file list that lack some of their parts: "has 1 of 24 shards (model-*.safetensors)" */
+export function missingShards(paths: string[]): string | null {
+  const sets = new Map<string, { total: number; have: Set<number> }>()
+  for (const p of paths) {
+    const m = /^(.*?)(\d+)-of-(\d+)(\.[^/]+)$/.exec(p)
+    if (!m) continue
+    const k = `${m[1]}*${m[4]}|${Number(m[3])}`
+    const s = sets.get(k) ?? { total: Number(m[3]), have: new Set<number>() }
+    s.have.add(Number(m[2]))
+    sets.set(k, s)
+  }
+  for (const [k, s] of sets) if (s.have.size < s.total) return `has ${s.have.size} of ${s.total} shards (${k.split('|')[0]})`
+  return null
+}
+
+/**
+ * Rows of the library's INDEX.md marked PARTIAL, as matchers: an HF repo folder (models--org--name) with an optional
+ * short revision (@abcdef12), or a plain Family/Model folder.
+ */
+export function partialRows(indexMd: string): { repoDir: string | null; rev: string | null; path: string | null }[] {
+  const out: { repoDir: string | null; rev: string | null; path: string | null }[] = []
+  for (const line of indexMd.split('\n')) {
+    if (!line.startsWith('|') || !/\bPARTIAL\b/.test(line)) continue
+    const cols = line.split('|').map((c) => c.trim())
+    const repoDir = /models--[A-Za-z0-9._-]+--[A-Za-z0-9._-]+/.exec(line)?.[0] ?? null
+    const rev = /@([0-9a-f]{7,40})\b/.exec(line)?.[1] ?? null
+    const model = (cols[2] ?? '').replace(/\s*\(.*?\)\s*$/, '')
+    out.push({ repoDir, rev, path: repoDir ? null : cols[1] && model ? `${cols[1]}/${model}` : null })
+  }
+  return out
+}
+
+/** files a safetensors index maps that the list lacks; undefined when the index can't be read (keep the first verdict) */
+export function indexProblem(indexJson: string, listPaths: string[]): string | null | undefined {
+  let files: string[]
+  try {
+    files = [...new Set(Object.values((JSON.parse(indexJson) as { weight_map?: Record<string, string> }).weight_map ?? {}))]
+  } catch {
+    return undefined
+  }
+  if (!files.length) return undefined
+  const have = new Set(listPaths)
+  const missing = files.filter((f) => !have.has(f))
+  return missing.length ? `a partial download: its list lacks ${missing.length} of the ${files.length} files its safetensors index maps` : null
+}
+
+/** the reason an entry is not usable, or null */
+export function entryProblem(e: LibraryEntry, partial: ReturnType<typeof partialRows>, listPaths: string[] | undefined): string | null {
+  for (const r of partial) {
+    const hit = r.repoDir ? e.path.includes(`/${r.repoDir}/`) && (!r.rev || (e.revision ?? '').startsWith(r.rev)) : r.path === e.path
+    if (hit) return 'a partial download (INDEX.md says PARTIAL)'
+  }
+  const shards = listPaths ? missingShards(listPaths) : null
+  return shards ? `a partial download: its list ${shards}` : null
 }
 
 /** `<sha256>  <path>` lines (sha256sum's text or `*` binary marker); blank lines skipped; anything else throws. */
@@ -183,14 +241,49 @@ export class Library {
     return r.stdout
   }
 
+  /** every entry in INDEX.tsv, each with `problem` set when it is a partial download (one ssh call) */
   entries(): Promise<LibraryEntry[]> {
-    return this.cached('index', async () => parseIndex(await this.read(`${this.cfg.sumsDir}/INDEX.tsv`)))
+    return this.cached('index', async () => {
+      const MARK = '@@sparkman-library@@'
+      const r = await this.run(`cd ${shq(this.cfg.sumsDir)} && cat INDEX.tsv && echo ${MARK} md && { cat ${shq(`${this.cfg.root}/INDEX.md`)} 2>/dev/null || true; } && for f in *.sha256; do echo "${MARK} list $f"; cat "$f"; done`)
+      if (r.code !== 0) throw new Error(`library: cannot read the index (${r.stderr.trim() || `exit ${r.code}`})`)
+      const parts = r.stdout.split(`${MARK} `)
+      const index = parseIndex(parts[0])
+      let md = ''
+      const lists = new Map<string, string[]>()
+      for (const part of parts.slice(1)) {
+        const nl = part.indexOf('\n')
+        const head = part.slice(0, nl)
+        const body = part.slice(nl + 1)
+        if (head === 'md') md = body
+        else if (head.startsWith('list ')) lists.set(head.slice(5).replace(/\.sha256$/, ''), body.split('\n').filter(Boolean).map((l) => l.slice(66).replace(/^\.\//, '')))
+      }
+      const partial = partialRows(md)
+      const out = index.map((e) => ({ ...e, problem: lists.has(e.key) ? entryProblem(e, partial, lists.get(e.key)) : 'no hash list file' }))
+      // shard names can mislead (a repo may number 62 shards "of-00063" and name the last one differently): where the
+      // entry has a safetensors index, the files it maps decide
+      const recheck = out.filter((e) => e.problem?.includes('shards') && lists.get(e.key)?.includes('model.safetensors.index.json'))
+      if (recheck.length) {
+        const cmd = recheck.map((e) => `echo ${MARK} ${e.key}; cat ${shq(`${this.cfg.root}/${e.path}/model.safetensors.index.json`)}`).join('; ')
+        const j = await this.run(cmd)
+        for (const part of j.stdout.split(`${MARK} `).slice(1)) {
+          const nl = part.indexOf('\n')
+          const e = out.find((x) => x.key === part.slice(0, nl))
+          if (!e) continue
+          const v = indexProblem(part.slice(nl + 1), lists.get(e.key) ?? [])
+          if (v !== undefined) e.problem = v
+        }
+      }
+      return out
+    })
   }
 
+  /** one usable entry by key; throws for an unknown key or a partial download */
   async entry(key: string): Promise<LibraryEntry> {
     pathOf(key)
     const e = (await this.entries()).find((x) => x.key === key)
     if (!e) throw new Error(`No library entry ${key} (or it has no hash list yet)`)
+    if (e.problem) throw new Error(`Library entry ${e.path} is ${e.problem}; it can't be served`)
     return e
   }
 

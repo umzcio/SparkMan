@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { keyOf, Library, nodeDirFor, parseHashList, parseIndex, pathOf, type LibraryConfig } from './library.ts'
+import { indexProblem, keyOf, Library, missingShards, nodeDirFor, parseHashList, parseIndex, partialRows, pathOf, type LibraryConfig } from './library.ts'
 
 const A = 'a'.repeat(64)
 const B = 'B'.repeat(64)
@@ -45,7 +45,7 @@ describe('library reader', () => {
 
   it('joins the list with library sizes and fails on a listed file that is missing', async () => {
     const run = async (cmd: string) => {
-      if (cmd.includes('INDEX.tsv')) return { code: 0, stdout: `${HF_KEY}\t2\t30\tx\n`, stderr: '' }
+      if (cmd.includes('INDEX.tsv')) return { code: 0, stdout: `${HF_KEY}\t2\t30\tx\n@@sparkman-library@@ md\n@@sparkman-library@@ list ${HF_KEY}.sha256\n${A}  a.json\n${B}  w.safetensors\n`, stderr: '' }
       if (cmd.startsWith('cat')) return { code: 0, stdout: `${A}  a.json\n${B}  w.safetensors\n`, stderr: '' }
       if (cmd.includes('find -L')) return { code: 0, stdout: '10\ta.json\n20\tw.safetensors\n5\t.copied\n', stderr: '' }
       return { code: 1, stdout: '', stderr: 'no' }
@@ -62,5 +62,43 @@ describe('library reader', () => {
     expect(lib.minFreeGB('n1')).toBe(200)
     const short = new Library(CFG, async (cmd) => (cmd.includes('find') ? { code: 0, stdout: '10\ta.json\n', stderr: '' } : run(cmd)))
     await expect(short.files(HF_KEY)).rejects.toThrow(/w.safetensors is in the hash list/)
+  })
+
+  it('marks partial downloads so they are never served (negative control)', async () => {
+    expect(missingShards(['config.json', 'model-00001-of-00024.safetensors', 'model.safetensors.index.json'])).toBe('has 1 of 24 shards (model-*.safetensors)')
+    expect(missingShards(['model-00001-of-00002.safetensors', 'model-00002-of-00002.safetensors', 'mtp.safetensors'])).toBeNull()
+    // the safetensors index decides when shard names mislead (62 numbered "of-00063" + one named file)
+    const idx = JSON.stringify({ weight_map: { a: 'model-00001-of-00003.safetensors', b: 'model-00002-of-00003.safetensors', c: 'model-summary.safetensors' } })
+    expect(indexProblem(idx, ['model-00001-of-00003.safetensors', 'model-00002-of-00003.safetensors', 'model-summary.safetensors'])).toBeNull()
+    expect(indexProblem(idx, ['model-00001-of-00003.safetensors'])).toBe('a partial download: its list lacks 2 of the 3 files its safetensors index maps')
+    expect(indexProblem('not json', [])).toBeUndefined()
+    const md = [
+      '| Family | Model | Size | Source | Copied |',
+      '| Org | models--org--Big (partial) | 15G | PARTIAL, not a usable model: shard 1 of 24 only @fec223cb | 2026-11-15 |',
+      '| Org | plain-partial | 1G | PARTIAL download | x |',
+      '| Org | models--org--Fine | 1G | all good @abc12345 | x |',
+    ].join('\n')
+    expect(partialRows(md)).toEqual([{ repoDir: 'models--org--Big', rev: 'fec223cb', path: null }, { repoDir: null, rev: null, path: 'Org/plain-partial' }])
+    const big = 'Org__hub__models--org--Big__snapshots__fec223cb020dabff'
+    const shards = 'Org__hub__models--org--Sharded__snapshots__aaaa'
+    const run = async (cmd: string) => ({
+      code: 0,
+      stderr: '',
+      stdout: cmd.includes('INDEX.tsv')
+        ? `key\tpath\tfiles\tbytes\tmade_at\tsource\n${big}\tx\t3\t9\tt\tb\n${shards}\tx\t1\t9\tt\tb\nOrg__plain-partial\tx\t1\t1\tt\tb\nOrg__ok\tx\t1\t1\tt\tb\nOrg__nolist\tx\t1\t1\tt\tb\n@@sparkman-library@@ md\n${md}\n` +
+          `@@sparkman-library@@ list ${big}.sha256\n${A}  config.json\n@@sparkman-library@@ list ${shards}.sha256\n${A}  model-00001-of-00002.safetensors\n@@sparkman-library@@ list Org__plain-partial.sha256\n${A}  w.bin\n@@sparkman-library@@ list Org__ok.sha256\n${A}  w.bin\n`
+        : '',
+    })
+    const lib = new Library(CFG, run)
+    const byKey = Object.fromEntries((await lib.entries()).map((e) => [e.key, e.problem]))
+    expect(byKey).toEqual({
+      [big]: 'a partial download (INDEX.md says PARTIAL)',
+      [shards]: 'a partial download: its list has 1 of 2 shards (model-*.safetensors)',
+      'Org__plain-partial': 'a partial download (INDEX.md says PARTIAL)',
+      Org__ok: null,
+      Org__nolist: 'no hash list file',
+    })
+    await expect(lib.entry(big)).rejects.toThrow(/partial download/)
+    expect((await lib.entry('Org__ok')).key).toBe('Org__ok')
   })
 })
