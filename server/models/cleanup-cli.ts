@@ -105,9 +105,10 @@ async function main() {
   const call = nodeCallVia((host, command, input, timeoutMs) => ssh.run(target(host), command, { input, timeoutMs }))
   const log = (s: string) => console.error(`[models:clean ${new Date().toTimeString().slice(0, 8)}] ${s}`)
   try {
+    const library = new Library(libCfg)
     const plan = await planCleanup(
-      { node: o.node, roots: o.roots.length ? o.roots : undefined, scanHome: o.scanHome, within: o.within || undefined, useCache: !o.apply, freeBytes: o.free !== undefined ? o.free * 1e9 : undefined, log },
-      { call, library: new Library(libCfg), launchers: readLaunchers(dbFile), cache: fileCache(cacheDir) },
+      { node: o.node, floorBytes: library.minFreeGB(o.node) * 1e9, roots: o.roots.length ? o.roots : undefined, scanHome: o.scanHome, within: o.within || undefined, useCache: !o.apply, freeBytes: o.free !== undefined ? o.free * 1e9 : undefined, log },
+      { call, library, launchers: readLaunchers(dbFile), cache: fileCache(cacheDir) },
     )
     const text = formatPlan(plan, o.apply ? 'apply' : 'dry-run')
     if (o.out) writeFileSync(o.out, text)

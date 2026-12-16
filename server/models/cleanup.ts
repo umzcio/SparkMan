@@ -129,6 +129,7 @@ export interface NodePlan {
   /** what --free picked (paths), and what that frees */
   selected: string[]
   selectedBytes: number
+  floorBytes?: number
   notes: string[]
 }
 
@@ -262,6 +263,8 @@ export interface PlanOptions {
   docker?: string
   /** only consider folders inside this folder (e.g. one cache root, or a test folder) */
   within?: string
+  /** the free-space floor copies keep on this node (bytes), for the report */
+  floorBytes?: number
   log?: (s: string) => void
 }
 
@@ -432,7 +435,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
     }
   }
   for (const m of missingRecipe) notes.push(`recipe folder missing on its head: ${m} (its launcher keeps every folder on this node it might name)`)
-  return { node: opts.node, home: scan.home, disk: scan.disk, at: now(), folders: reports, removableBytes, selected: selected.map((r) => r.path), selectedBytes: freedTogether(selected), notes }
+  return { node: opts.node, home: scan.home, disk: scan.disk, at: now(), folders: reports, removableBytes, selected: selected.map((r) => r.path), selectedBytes: freedTogether(selected), floorBytes: opts.floorBytes, notes }
 }
 
 const when = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '-')
@@ -471,6 +474,10 @@ export function formatPlan(p: NodePlan, mode: 'dry-run' | 'apply'): string {
   }
   const rem = p.folders.filter((f) => f.removable)
   L.push(`TOTAL removable: ${rem.length} folders, frees ${gb(p.removableBytes)} together (${p.removableBytes} bytes); free after: ${gb(p.disk.free + p.removableBytes)}`)
+  if (p.floorBytes !== undefined) {
+    const after = p.disk.free + p.removableBytes
+    L.push(`  free-space floor for copies on this node: ${gb(p.floorBytes)}; free now ${gb(p.disk.free)} (${p.disk.free >= p.floorBytes ? 'above' : 'below'}), after removing all ${gb(after)} (${after >= p.floorBytes ? 'above' : 'below'}; room for copies: ${gb(Math.max(0, after - p.floorBytes))})`)
+  }
   const handMade = rem.filter((f) => !f.managed)
   L.push(`  of these, SparkMan copies: ${rem.length - handMade.length} (${gb(freedTogether(rem.filter((f) => f.managed)))}); made by hand: ${handMade.length} (${gb(freedTogether(handMade))}) - automatic eviction would touch only SparkMan copies`)
   if (p.selected.length !== rem.length) L.push(`--free picked ${p.selected.length} folders (oldest read first), frees ${gb(p.selectedBytes)}`)
