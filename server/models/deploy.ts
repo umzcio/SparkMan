@@ -205,7 +205,11 @@ except Exception:
     m = {}
 m['version'] = 1
 c = m.setdefault('copies', {})
-c[os.path.realpath(sys.argv[1])] = {'key': sys.argv[2], 'files': int(sys.argv[3]), 'bytes': int(sys.argv[4]), 'verifiedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'origin': sys.argv[5]}
+d = os.path.realpath(sys.argv[1])
+prev = c.get(d) or {}
+# a copy SparkMan made stays 'copied' when a later start only checks it
+origin = 'copied' if prev.get('key') == sys.argv[2] and prev.get('origin') == 'copied' else sys.argv[5]
+c[d] = {'key': sys.argv[2], 'files': int(sys.argv[3]), 'bytes': int(sys.argv[4]), 'verifiedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'origin': origin}
 t = p + '.tmp'
 with open(t, 'w') as f:
     json.dump(m, f, indent=1, sort_keys=True)
