@@ -13,6 +13,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Install playbook: §3 now places models by giving the launcher a library model (SparkMan copies and checks them);
+  a hand copy checks against the entry's hash list; a new step makes the hash list after a download; how to free
+  space with `models:clean`.
+
 - `pnpm -s models:clean --node <id> [--dry-run | --apply] [--free <GB>]`: lists a node's model folders (`~/models`,
   the Hugging Face cache, the folders its launchers' recipes name; `--scan-home` for the whole home folder) with their
   size, the bytes removing each would really free (hard links counted), the library entry each matches and what uses

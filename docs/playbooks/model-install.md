@@ -49,8 +49,24 @@ the disk, and the Hugging Face login.
    every checksum matches.
 5. Record it: a row in the library's `INDEX.md` and a `.copied` note in the repo folder (source, revision, date,
    file count and bytes, "verified").
+6. **Make its hash list**: `.sums/<key>.sha256` under the library root (key = the entry's path with `/` as `__`; for
+   a Hugging Face repo, the snapshot folder) plus its row in `.sums/INDEX.tsv`. The site notes name the tool; it only
+   hashes new files. Without a list, SparkMan won't offer the entry to launchers.
 
-## 3. Copy to the head
+## 3. Copy to the nodes
+
+Let SparkMan do it: give the launcher (§7) a **model**, the library entry, and the folder on every node where the
+recipe expects it (Hugging Face entries default to the HF cache path, so `MODEL_ID` plus the pinned revision
+resolve). Each start then copies what a node lacks from the library, checks every file's sha256 on every node,
+and only then runs the start script, with the folder in `SPARKMAN_MODEL_DIR`. A copy that would leave a node under
+its free-space floor (`minFreeGB`, default 200 GB) is refused before any byte moves, and a file that fails its
+check stops the start and names the file; **Deploy model** in the launcher's menu re-copies just the bad files.
+During the first start, watch the launcher row: it shows which node is copying, the rate, and the check.
+
+So for the first hand-run start (§5), create the launcher with its model first and start it once from SparkMan to
+place the weights, or copy by hand as below.
+
+**By hand** (only when a launcher can't be used yet):
 
 1. **Check the head's cache is yours**: `ls -ld ~/.cache/huggingface/hub`. A root-owned cache (left by an earlier
    root download) makes the copy fail with "Permission denied"; `sudo chown -R <user>: ~/.cache/huggingface/hub`
@@ -63,10 +79,13 @@ the disk, and the Hugging Face login.
    rsync -aL --partial <library-mount>/<Family>/hub/models--<org>--<name>/snapshots/<sha>/ \
      <head>:.cache/huggingface/hub/models--<org>--<name>/snapshots/<sha>/
    ```
-3. **Check**: same file count and same total bytes on both sides
-   (`find -L <snapshot> -type f | wc -l` and `du -sbL <snapshot>`). With the snapshot present at the pinned revision,
-   the recipe's own `hf download` finds it and downloads nothing (it may still ask the Hub for metadata; a public
-   repo needs no token for that).
+3. **Check** against the entry's hash list: `cd <snapshot> && sha256sum -c <library-mount>/.sums/<key>.sha256`
+   must print no failures. Then set the launcher's model anyway; its next start finds the files already checked
+   and copies nothing.
+
+**Freeing space** on a node: `pnpm -s models:clean --node <id>` reports which model folders are verified copies
+of library entries that no launcher names and no container mounts; `--apply` removes only those (pin a folder with
+a `.sparkman-keep` file). Run the report first and show it to the operator; removing needs their go.
 
 ## 4. Multi-node prerequisites
 
@@ -132,8 +151,9 @@ started itself; a server started by hand shows up as "discovered" with no capabi
 
 1. Create the launcher (Deployments → Launchers, or `POST /api/fleet/launchers` with `content-type: application/json`):
    `name`, `nodeIds` (head first, every node it occupies), `dir`, `startScript` (the wrapper), `stopScript`
-   (the recipe's stop), `port`, `sudo` (false unless the scripts need root), `caps` (`tools`, `thinking`, `images`),
-   `maxOutput`, `contextWindow`, `notes` (recipe, commit, revision, layout).
+   (the recipe's stop), `port`, `sudo` (false unless the scripts need root), `model` (`{key, dir}`: the library
+   entry and its folder on every node, §3), `caps` (`tools`, `thinking`, `images`), `maxOutput`, `contextWindow`,
+   `notes` (recipe, commit, revision, layout).
 2. Stop the hand-started server (the recipe's `stop.sh`), then start the model **from the launcher**. Check the
    deployment shows the right context and capabilities and that the gateway routes its served name.
 3. Restarting SparkMan for any reason: restart `sparkman` only. `sparkman-gateway` carries clients' in-flight
