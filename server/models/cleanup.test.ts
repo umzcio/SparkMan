@@ -228,6 +228,16 @@ describe('cleanup on a node (node script run locally)', () => {
     expect(verdict(p, 'work/out/good-out')).toMatchObject({ via: 'launcher path', verified: true, removable: false, reasons: ['named by a launcher'] })
   })
 
+  it('keeps a folder with a copy in progress', async () => {
+    goodCopy('models/good')
+    write('models/good/sub.part/x', 'partial')
+    goodCopy('models/other.part')
+    const p = await plan()
+    expect(verdict(p, 'models/good')!.removable).toBe(false)
+    expect(verdict(p, 'models/good')!.problems).toEqual(['copy in progress: sub.part'])
+    expect(verdict(p, 'models/other.part')).toMatchObject({ removable: false, reasons: ['unverifiable content'], problems: ['copy in progress'] })
+  })
+
   it('refuses to delete a folder that changed after the check', async () => {
     goodCopy('models/good')
     const p = await plan()

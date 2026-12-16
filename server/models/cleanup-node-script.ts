@@ -163,6 +163,14 @@ def describe(p, via):
          'pinned': os.path.exists(os.path.join(p, PIN)), 'problems': []}
     if d['symlink']:
         return d
+    # a copy in progress (the deploy step writes <dir>.part and renames it after its check)
+    for dp, dns, fns in os.walk(p):
+        part = [x for x in dns + fns if x.endswith('.part') or '.sparkman-removing-' in x]
+        if part:
+            d['problems'].append('copy in progress: ' + os.path.relpath(os.path.join(dp, part[0]), p))
+            break
+    if p.endswith('.part'):
+        d['problems'].append('copy in progress')
     d.update(space(p))
     d['fingerprint'] = fingerprint(p)
     if d['kind'] == 'hf':
@@ -190,7 +198,8 @@ def describe(p, via):
             if orphans:
                 d['problems'].append('%d blob(s) no snapshot uses (e.g. %s)' % (len(orphans), orphans[0][:24]))
     else:
-        d['files'], d['problems'] = content(p, True)
+        d['files'], probs = content(p, True)
+        d['problems'] += probs
     return d
 
 def scan():
