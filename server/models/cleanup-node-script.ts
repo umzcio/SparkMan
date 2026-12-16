@@ -361,14 +361,15 @@ def grep():
     for the given names; returns the hits, every path-like token, and the folders followed"""
     pats = [p for p in REQ.get('patterns', []) if p]
     generic = generic_paths()
-    hits, bydir, followed, nfiles = [], {}, {}, 0
+    hits, bydir, followed, nfiles, truncated = [], {}, {}, 0, []
+    cap = REQ.get('maxFiles', 40000)
     for d in REQ['dirs']:
         tokens = bydir.setdefault(d, set())
         top = expand(d)
         if not os.path.isdir(top):
             hits.append({'dir': d, 'missing': True})
             continue
-        todo, seen, counts = [(top, 0)], [top], {}
+        todo, seen, counts, n = [(top, 0)], [top], {}, 0
         while todo:
             root, hop = todo.pop(0)
             new = set()
@@ -384,7 +385,8 @@ def grep():
                     if text is None:
                         continue
                     nfiles += 1
-                    if nfiles > 50000:
+                    n += 1
+                    if n > cap:
                         break
                     for m in PATH_RE.finditer(text):
                         new.add(m.group(1))
@@ -396,7 +398,12 @@ def grep():
                                     hits.append({'dir': d, 'file': shown, 'pattern': p, 'line': line.strip()[:300]})
                                     counts[p] = counts.get(p, 0) + 1
                                     break
+                if n > cap:
+                    break
             tokens |= new
+            if n > cap:
+                truncated.append(d)  # read only part: the caller can't rule anything out for this launcher
+                break
             if hop >= 2:
                 continue
             for t in sorted(new):
@@ -405,7 +412,7 @@ def grep():
                     seen.append(f)
                     todo.append((f, hop + 1))
         followed[d] = ['~/' + os.path.relpath(x, HOME) for x in seen[1:]]
-    out({'hits': hits, 'tokens': {d: sorted(t)[:5000] for d, t in bydir.items()}, 'followed': followed, 'files': nfiles})
+    out({'hits': hits, 'tokens': {d: sorted(t)[:5000] for d, t in bydir.items()}, 'followed': followed, 'truncated': truncated, 'files': nfiles})
 
 def delete():
     p = REQ['path']

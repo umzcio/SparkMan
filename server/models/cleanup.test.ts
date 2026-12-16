@@ -305,6 +305,18 @@ describe('cleanup on a node (node script run locally)', () => {
     expect(verdict(q, 'vt/unused-copy')!.removable).toBe(true)
   })
 
+  it('counts the file cap per launcher folder, and a search cut short keeps everything', async () => {
+    goodCopy('models/one-copy-1')
+    for (let i = 0; i < 5; i++) write(`big/f${i}.sh`, 'true\n')
+    write('small/start.sh', 'MODEL_DIR=$HOME/models/one-copy-1\n')
+    // the big folder alone passes the cap; the small one is still read in full
+    const p = await planCleanup({ node: 'n1', maxRecipeFiles: 3, docker: fakeDocker([]) }, { call: local, library: library(), launchers: [launcher({ name: 'Big', dir: '~/big' }), launcher({ id: 'ln-2', name: 'Small', dir: '~/small' })] })
+    const v = verdict(p, 'models/one-copy-1')!
+    expect(v.namedBy.some((x) => x.startsWith('launcher "Small": ~/small/start.sh'))).toBe(true)
+    expect(v.namedBy.some((x) => x.includes('"Big": recipe search of ~/big stopped at the file cap'))).toBe(true)
+    expect(v.removable).toBe(false)
+  })
+
   it('labels a folder holding part of an entry as a subset, and never counts it as a SparkMan copy', async () => {
     write('models/part/model.safetensors', WEIGHTS)
     goodCopy('models/whole')

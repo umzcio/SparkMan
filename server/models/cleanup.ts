@@ -302,6 +302,8 @@ export interface PlanOptions {
   docker?: string
   /** only consider folders inside this folder (e.g. one cache root, or a test folder) */
   within?: string
+  /** most text files read per launcher folder and the folders it leads to (default 40000) */
+  maxRecipeFiles?: number
   /** the free-space floor copies keep on this node (bytes), for the report */
   floorBytes?: number
   log?: (s: string) => void
@@ -350,9 +352,12 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
   /** "head:dir" -> folders the recipe's paths led to (read too) */
   const followed = new Map<string, string[]>()
   const missingRecipe = new Set<string>()
+  /** recipe searches that hit the file cap: their launchers keep every folder (nothing can be ruled out) */
+  const truncatedRecipe = new Set<string>()
   for (const [head, ls] of heads) {
-    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns: [], tokens: true }, 300_000)) as { hits: { dir: string; missing?: boolean }[]; tokens: Record<string, string[]>; followed?: Record<string, string[]> }
+    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns: [], tokens: true, maxFiles: opts.maxRecipeFiles }, 300_000)) as { hits: { dir: string; missing?: boolean }[]; tokens: Record<string, string[]>; followed?: Record<string, string[]> }
     for (const [dir, fs] of Object.entries(r.followed ?? {})) followed.set(`${head}:${dir}`, fs)
+    for (const dir of (r as { truncated?: string[] }).truncated ?? []) truncatedRecipe.add(`${head}:${dir}`)
     for (const h of r.hits) if (h.missing) missingRecipe.add(`${head}:${h.dir}`)
     for (const [dir, ts] of Object.entries(r.tokens)) {
       recipePaths.set(`${head}:${dir}`, ts)
@@ -432,7 +437,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
   const patterns = [...new Set([...names.values()].flat())]
   const hits: { head: string; dir: string; file: string; pattern: string; line: string }[] = []
   for (const [head, ls] of heads) {
-    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns, tokens: false }, 300_000)) as { hits: { dir: string; file?: string; pattern?: string; line?: string; missing?: boolean }[] }
+    const r = (await deps.call(head, { cmd: 'grep', dirs: [...new Set(ls.map((l) => l.dir))], patterns, tokens: false, maxFiles: opts.maxRecipeFiles }, 300_000)) as { hits: { dir: string; file?: string; pattern?: string; line?: string; missing?: boolean }[] }
     for (const h of r.hits) if (!h.missing) hits.push({ head, dir: h.dir, file: h.file!, pattern: h.pattern!, line: h.line! })
   }
 
@@ -466,6 +471,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
         if (pathNames(t, f.path, scan.home)) namedBy.add(`${label}: path ${t}`)
       }
       if (missingRecipe.has(`${l.nodeIds[0]}:${l.dir}`)) namedBy.add(`${label}: recipe folder ${l.dir} missing on ${l.nodeIds[0]}, can't check`)
+      if (truncatedRecipe.has(`${l.nodeIds[0]}:${l.dir}`)) namedBy.add(`${label}: recipe search of ${l.dir} stopped at the file cap, can't check`)
     }
     const mountedBy = use.mounts.filter((m) => inside(f.path, m.source) || inside(m.source, f.path)).map((m) => `${m.container} (${m.source})`)
     const openBy = use.procs[f.path] ?? []
@@ -500,6 +506,7 @@ export async function planCleanup(opts: PlanOptions, deps: PlanDeps): Promise<No
       selected.push(r)
     }
   }
+  for (const m of truncatedRecipe) notes.push(`recipe search stopped at the file cap: ${m} (its launcher keeps every folder on this node)`)
   for (const m of missingRecipe) notes.push(`recipe folder missing on its head: ${m} (its launcher keeps every folder on this node it might name)`)
   return { node: opts.node, home: scan.home, disk: scan.disk, at: now(), folders: reports, removableBytes, selected: selected.map((r) => r.path), selectedBytes: freedTogether(selected), floorBytes: opts.floorBytes, recipes: mine.map((l) => ({ launcher: l.name, head: l.nodeIds[0], dir: l.dir, followed: followed.get(`${l.nodeIds[0]}:${l.dir}`) ?? [] })), notes }
 }
