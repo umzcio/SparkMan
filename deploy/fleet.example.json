@@ -62,5 +62,15 @@
       "tlsFingerprint": "AA:BB:...",
       "expectMbps": 200000
     }
-  ]
+  ],
+  "library": {
+    "host": "admin@10.0.1.5",
+    "root": "/pool/models",
+    "sumsDir": "/pool/models/.sums",
+    "mount": "/srv/models",
+    "minFreePct": 15,
+    "minFreePctByNode": {
+      "spark-03": 10
+    }
+  }
 }
