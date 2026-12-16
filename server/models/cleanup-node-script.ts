@@ -349,6 +349,11 @@ def read_text(fp):
         return None
     return '\n'.join(l for l in data.decode('utf-8', 'replace').splitlines() if not l.lstrip().startswith(('#', '//')))
 
+def names_in(line, name):
+    """the same rule as namesIn() on the SparkMan side: a whole name; a plain word only as a path component"""
+    before = '(?<=/)' if re.fullmatch('[A-Za-z]+', name) else r'(?<![A-Za-z0-9_.+])(?<![A-Za-z0-9_.+]-)'
+    return re.search(before + re.escape(name) + r'(?![A-Za-z0-9_+-]|\.[A-Za-z0-9])', line) is not None
+
 def grep():
     """per launcher folder: its text files plus the folders its paths lead to (2 hops, up to 20 folders), searched
     for the given names; returns the hits, every path-like token, and the folders followed"""
@@ -361,7 +366,7 @@ def grep():
         if not os.path.isdir(top):
             hits.append({'dir': d, 'missing': True})
             continue
-        todo, seen = [(top, 0)], [top]
+        todo, seen, counts = [(top, 0)], [top], {}
         while todo:
             root, hop = todo.pop(0)
             new = set()
@@ -381,10 +386,12 @@ def grep():
                         new.add(m.group(1))
                     shown = os.path.relpath(fp, top) if fp.startswith(top + '/') else '~/' + os.path.relpath(fp, HOME) if fp.startswith(HOME + '/') else fp
                     for p in pats:
-                        if p in text:
+                        if p in text and counts.get(p, 0) < 5:
                             for line in text.splitlines():
-                                if p in line:
+                                if p in line and names_in(line, p):
                                     hits.append({'dir': d, 'file': shown, 'pattern': p, 'line': line.strip()[:300]})
+                                    counts[p] = counts.get(p, 0) + 1
+                                    break
             tokens |= new
             if hop >= 2:
                 continue
