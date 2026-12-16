@@ -85,6 +85,9 @@ describe('cleanup helpers', () => {
     expect(namesIn('MODEL_DIR=$HOME/models/Bolt-v2-h2', 'Bolt-v2')).toBe(false)
     expect(namesIn('MODEL_DIR=$HOME/models/Bolt-v2.bak', 'Bolt-v2')).toBe(false)
     expect(namesIn('use Bolt-v2.', 'Bolt-v2')).toBe(true)
+    // shell defaults: ${X:-name}
+    expect(namesIn('DRAFT_ID="${DRAFT_ID:-incoai/Ornith-DFlash2}"', 'incoai/Ornith-DFlash2')).toBe(true)
+    expect(namesIn('X=foo-Bolt-v2', 'Bolt-v2')).toBe(false)
     // plain words count only as a path component
     expect(namesIn('this works and is good', 'good')).toBe(false)
     expect(namesIn('MODEL_DIR=$HOME/models/good', 'good')).toBe(true)
@@ -242,10 +245,13 @@ describe('cleanup on a node (node script run locally)', () => {
 
   it('finds the folders a launcher points at outside the usual roots, and keeps them', async () => {
     goodCopy('work/out/good-out')
+    goodCopy('work/out/default-out')
+    write('recipe/config.sh', 'OUT="${OUT:-$HOME/work/out/default-out}"\n')
     write('recipe/start.sh', 'exec serve /dev/null\n')
     write('recipe/env', `WEIGHTS=${path.join(home, 'work/out/good-out')}/model.safetensors\n`)
     const p = await plan([launcher({})])
     expect(verdict(p, 'work/out/good-out')).toMatchObject({ via: 'launcher path', verified: true, removable: false, reasons: ['named by a launcher'] })
+    expect(verdict(p, 'work/out/default-out')).toMatchObject({ via: 'launcher path', removable: false, reasons: ['named by a launcher'] })
   })
 
   it('keeps a folder with a copy in progress', async () => {

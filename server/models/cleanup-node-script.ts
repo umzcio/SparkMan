@@ -311,7 +311,7 @@ def inuse():
 DOC = re.compile(r'\.(md|rst|log|patch|diff|html)$|^(README|LICENSE|NOTICE|CREDITS|CHANGELOG|AUTHORS)', re.I)
 DOC_DIRS = {'docs', 'logs', '.github'}
 
-PATH_RE = re.compile(r'(?<![\w$.-])((?:~|\$HOME|\$\{HOME\}|/[A-Za-z0-9._+-]+)(?:/[A-Za-z0-9._+-]+)+)')
+PATH_RE = re.compile(r'(?<![\w$.])(?<![\w$.]-)((?:~|\$HOME|\$\{HOME\}|/[A-Za-z0-9._+-]+)(?:/[A-Za-z0-9._+-]+)+)')
 
 def grep():
     pats = [p for p in REQ.get('patterns', []) if p]

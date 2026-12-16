@@ -152,7 +152,8 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  */
 export function namesIn(line: string, name: string): boolean {
   const plain = /^[A-Za-z]+$/.test(name)
-  const before = plain ? '(?<=/)' : '(?<![A-Za-z0-9_.+-])'
+  // a "-" counts as part of a longer name only after a name character (so shell's ${X:-name} still names it)
+  const before = plain ? '(?<=/)' : '(?<![A-Za-z0-9_.+])(?<![A-Za-z0-9_.+]-)'
   return new RegExp(`${before}${esc(name)}(?![A-Za-z0-9_+-]|\\.[A-Za-z0-9])`).test(line)
 }
 
