@@ -41,7 +41,7 @@ export function CoolingPage() {
               </div>
               {/* the rack fan is its own thing: no zone, no node temperatures */}
               <RackFanCard rack={c.rack} disabled={!c.controller.connected} spark={series.data?.map((p) => ({ t: p.t, d: p.rack?.duty })) ?? []} />
-              <CoolingHistory fans={c.fans} />
+              <CoolingHistory fans={c.fans} rack={c.rack} />
               {nodes.data && <ZonesDialog open={zonesOpen} onOpenChange={setZonesOpen} fans={c.fans} nodes={nodes.data} shelf={c.shelf} />}
             </>
           )}

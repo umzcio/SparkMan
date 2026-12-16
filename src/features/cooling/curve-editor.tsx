@@ -12,6 +12,8 @@ import { fromPx, toPx, type Box, type TempRange } from './curve-geometry'
 // wide screens get a long, low chart; phones a taller one so labels and points stay readable
 const WIDE: Box = { w: 760, h: 260, pad: 44 }
 const NARROW: Box = { w: 400, h: 260, pad: 44 }
+// a curve across a whole card: longer still, so it doesn't grow tall
+const EXTRA_WIDE: Box = { w: 1100, h: 260, pad: 44 }
 const TEMP_TICKS = [30, 45, 60, 75, 90]
 const GPU_RANGE: TempRange = { min: CURVE_TEMP_MIN, max: CURVE_TEMP_MAX }
 const DUTY_TICKS = [0, 25, 50, 75, 100]
@@ -66,13 +68,15 @@ export function CurveEditor({ policy, nodes, shelf: fanShelf }: { policy: Coolin
 }
 
 /** The drag-to-edit curve: points by pointer or arrow keys (Shift for 5), live readings as dots on it. */
-export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel, dots }: {
+export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel, dots, wide = false }: {
   curve: CurvePoint[]
   onChange: (curve: CurvePoint[]) => void
   range: TempRange
   tempTicks: number[]
   label: string
   dots: { key: string; tempC: number; title: string }[]
+  /** full card width: a longer box above 900 px */
+  wide?: boolean
 }) {
   const [dragging, setDragging] = useState<number | null>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -85,7 +89,7 @@ export function CurveChart({ curve, onChange, range, tempTicks, label: ariaLabel
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const BOX = width > 0 && width < 520 ? NARROW : WIDE
+  const BOX = width > 0 && width < 520 ? NARROW : wide && width >= 900 ? EXTRA_WIDE : WIDE
   const unitsPerPx = width > 0 ? BOX.w / width : 1
   const label = Math.max(11, 10 * unitsPerPx)
   const hitR = Math.max(18, 14 * unitsPerPx)

@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Cooling: the rack fan on the page as what it is. The rack picture shows its four 120 mm fans on the rack's roof
+  (spinning with its RPM, with duty and RPM) apart from the zone fans, and the rack-air probe's reading. The Rack fan
+  card shows the hardware, its controls together, and the probe's reading with a 15 min / 1 h rack-air history. The
+  bottom chart (now "Fan speed and temperatures", with a legend) adds the rack fan's speed and rack air, and the header
+  reads e.g. "Rack fan 37% · rack air 23.9 °C".
+
 - Cooling: the rack fan, a separate channel on the fan Pico (PWM GP14, tach GP15) for fans on the rack's roof, with
   its own card apart from the front fans. It runs at a fixed speed (default 40 %), or on its own rack-air curve once a
   DS18B20 probe (GP13) has reported. In that mode a probe that stops reporting runs it at 100 % and raises a "Rack probe

@@ -22,7 +22,10 @@ const RACK: RackFan = {
   tempC: null, probeId: null, probeSeen: false, probeLost: false, stalled: false,
 }
 
+const series = [{ t: 1_000, duty: {}, rpm: {}, zoneTempC: {}, rack: { duty: 37, rpm: 1260, tempC: 23.9 } }]
+
 function renderCard(rack: RackFan, client: Partial<SparkManClient> = {}) {
+  client = { getCoolingSeries: vi.fn().mockResolvedValue(series), ...client }
   const qc = new QueryClient()
   const wrap = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>
@@ -53,9 +56,21 @@ describe('RackFanCard', () => {
   it('shows the reading and the curve editor in temp mode', () => {
     renderCard({ ...RACK, mode: 'temp', tempC: 27.06, probeId: '28ff00000000aa01', probeSeen: true, reason: { kind: 'temp', value: 27.06 } })
     expect(screen.getByTestId('rack-temp').textContent).toBe('27.1 °C')
-    expect(screen.getByText('28ff00000000aa01')).toBeTruthy()
+    expect(screen.getByText('DS18B20 28ff00000000aa01')).toBeTruthy()
     expect(screen.getByTestId('rack-curve')).toBeTruthy()
     expect(screen.getAllByTestId('curve-point')).toHaveLength(4)
+    expect(screen.getByText('Follows the rack-air curve below.')).toBeTruthy()
+  })
+
+  it('shows its hardware, and the rack-air history once readings exist', async () => {
+    renderCard({ ...RACK, tempC: 23.9, probeId: '28ff00000000aa01', probeSeen: true })
+    expect(screen.getByText('4 × 120 mm · roof')).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('rack-air-chart')).toBeTruthy())
+  })
+
+  it('says so when the range holds no rack-air readings', async () => {
+    renderCard(RACK, { getCoolingSeries: vi.fn().mockResolvedValue([{ t: 1_000, duty: {}, rpm: {}, zoneTempC: {} }]) })
+    await waitFor(() => expect(screen.getByText('No rack-air readings in this range')).toBeTruthy())
   })
 
   it('switches to temp mode through the API once a probe has reported', async () => {

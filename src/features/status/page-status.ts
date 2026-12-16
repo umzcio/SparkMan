@@ -198,7 +198,7 @@ export function useCoolingStatus(): StatusItem[] | null {
     // the rack fan, apart from the front fans
     ...(rack
       ? [
-          rack.supported ? { text: `Rack fan ${rack.duty}%` } : { text: 'Rack fan needs firmware 0.2', tone: 'warn' as const },
+          rack.supported ? { text: `Rack fan ${rack.duty}%${rack.tempC !== null ? ` · rack air ${rack.tempC.toFixed(1)} °C` : ''}` } : { text: 'Rack fan needs firmware 0.2', tone: 'warn' as const },
           ...(rack.stalled ? [{ text: 'Rack fan stalled', tone: 'error' as const }] : []),
           ...(rack.probeLost ? [{ text: 'Rack probe lost', tone: 'error' as const }] : []),
         ]

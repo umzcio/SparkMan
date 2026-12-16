@@ -83,13 +83,13 @@ export function FanCard({ fan, maxRpm, disabled = false, children }: { fan: Fan;
 }
 
 /** the last 15 minutes of a fan's commanded speed */
-export function FanSparkline({ points }: { points: { t: number; d: number | undefined }[] }) {
+export function FanSparkline({ points, color = 'var(--brand)' }: { points: { t: number; d: number | undefined }[]; color?: string }) {
   return (
     <div className="h-10" aria-hidden>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 2, right: 0, bottom: 2, left: 0 }}>
           <YAxis hide domain={[0, 100]} />
-          <Line dataKey="d" type="stepAfter" stroke="var(--brand)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          <Line dataKey="d" type="stepAfter" stroke={color} strokeWidth={1.5} dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>
