@@ -98,6 +98,12 @@ describe('Tier 2 driver', () => {
     expect(readItems(path.join(dir, 'results', 'quick-model-b', 'ifeval.jsonl'))!.errored).toBe(2)
   }, 30_000)
 
+  it('refuses to merge into a label that exists (merge conflict)', async () => {
+    const dir = fakeEvals()
+    mkdirSync(path.join(dir, 'results', 'taken'))
+    await expect(new Tier2Runner({ evalsDir: dir, evalUser: 'u' }).runAll({ label: 'taken', model: 'm', note: '', tests: ['gpqa'], replicas: [{ name: 'n', baseUrl: 'u', conc: 1 }] })).rejects.toThrow(/merge.py: taken exists already/)
+  }, 30_000)
+
   it('without the eval account the parts fail with run.py\'s own reason', async () => {
     const dir = fakeEvals()
     const r = await new Tier2Runner({ evalsDir: dir, evalUser: '' }).runAll({ label: 'x', model: 'm', note: '', tests: ['gpqa'], replicas: [{ name: 'n', baseUrl: 'u', conc: 1 }] })
