@@ -25,6 +25,7 @@ match, and the commit is tagged `v<version>`.
 - Compare › Copy as site table: the comparison as an MDX table in the form the research site's papers use
   (`<Tbl>` with a caption that carries the suite, sampling, builds and speed settings; numbers right-aligned; only tests
   every build ran; `<Best>` only where a lead passes the same rules as the page).
+- On phones, a build page's speed settings read left-aligned under their label.
 - A °C/°F toggle for every temperature on screen: in Settings › Appearance beside the theme, in the Cooling page
   header, and in the command menu. It is a display preference kept in this browser (like the theme) and switches the
   page live; the server, API, database, alert rules and fan curves stay in °C. Node cards, node charts, the rack

@@ -196,7 +196,8 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
                         </HoverCard>
                       </TableCell>
                       <TableCell className="max-w-72 truncate font-mono text-[11px] text-muted-foreground" title={m.settings}>
-                        {m.settings ?? '—'}
+                        {/* phones: the settings sit under their label, left-aligned, instead of squeezed to the right */}
+                        <span className="w-full text-left md:w-auto">{m.settings ?? '—'}</span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{fmtDate(m.date)}</TableCell>
                     </TableRow>
