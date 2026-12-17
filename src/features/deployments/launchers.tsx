@@ -281,7 +281,7 @@ export function LaunchersCard() {
                                 <MoreHorizontal />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
+                            <DropdownMenuContent align="end" className="w-56">
                               <DropdownMenuItem onSelect={() => setLogOf(l)}>
                                 <ScrollText />
                                 Show log

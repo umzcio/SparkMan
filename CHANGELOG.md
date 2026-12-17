@@ -76,7 +76,8 @@ match, and the commit is tagged `v<version>`.
 - Launchers: the menu action that copies and checks a launcher's library model without starting it is now **Copy
   model to nodes** (was "Deploy model (copy and check)"). The launcher row shows that state as "copying", and the
   hash-check error, the cancel and restart notes, the toast and the activity lines name the copy the same way. The
-  API route (`POST /api/fleet/launchers/:id/deploy`) is unchanged.
+  API route (`POST /api/fleet/launchers/:id/deploy`) is unchanged. The launcher menu is wide enough to keep each
+  action on one line.
 - Deployments: with nothing deployed, the page points to **Add launcher**, now the one way to put a model on the
   fleet.
 
