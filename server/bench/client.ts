@@ -14,8 +14,13 @@ export interface StreamResult {
   startedAt: number
   /** first generated token (content, reasoning or tool call), null if none */
   firstTokenAt: number | null
+  /** the last chunk that carried generated text, null if none */
+  lastTokenAt: number | null
   endedAt: number
+  /** the reply's content (reasoning is kept apart) */
   text: string
+  /** reasoning text, for servers that stream it separately */
+  reasoning: string
   promptTokens: number
   cachedTokens: number
   completionTokens: number
@@ -25,7 +30,7 @@ export interface StreamResult {
 export async function streamChat(target: BenchTarget, body: Record<string, unknown>, signal: AbortSignal, now: () => number = Date.now): Promise<StreamResult> {
   const startedAt = now()
   const r: StreamResult = {
-    ok: false, status: 0, error: null, startedAt, firstTokenAt: null, endedAt: startedAt, text: '', promptTokens: 0, cachedTokens: 0, completionTokens: 0, finishReason: null,
+    ok: false, status: 0, error: null, startedAt, firstTokenAt: null, lastTokenAt: null, endedAt: startedAt, text: '', reasoning: '', promptTokens: 0, cachedTokens: 0, completionTokens: 0, finishReason: null,
   }
   let res: Response
   try {
@@ -72,8 +77,13 @@ export async function streamChat(target: BenchTarget, body: Record<string, unkno
           const d = c.delta ?? {}
           const content = typeof d.content === 'string' ? d.content : ''
           const reasoning = typeof d.reasoning_content === 'string' ? d.reasoning_content : typeof d.reasoning === 'string' ? d.reasoning : ''
-          if ((content || reasoning || Array.isArray(d.tool_calls)) && r.firstTokenAt === null) r.firstTokenAt = now()
+          if (content || reasoning || Array.isArray(d.tool_calls)) {
+            const t = now()
+            if (r.firstTokenAt === null) r.firstTokenAt = t
+            r.lastTokenAt = t
+          }
           r.text += content
+          r.reasoning += reasoning
           reasoningChars += reasoning.length
           if (c.finish_reason) r.finishReason = c.finish_reason
         }
