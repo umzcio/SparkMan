@@ -1,4 +1,4 @@
-import { Cable, Loader, Plus, Square } from 'lucide-react'
+import { Cable, Loader, Square } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useDeployments, useStopDeployment } from '@/api/hooks'
 import type { Deployment, DeploymentStatus } from '@/api/types'
@@ -12,7 +12,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatCompact } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { DeploySheet } from './deploy-sheet'
 import { LaunchersCard } from './launchers'
 import { stagger } from '@/lib/motion'
 import { StatusLine } from '@/components/status-line'
@@ -47,7 +46,6 @@ export function DeploymentsPage() {
   const status = useDeploymentsStatus()
   const deployments = useDeployments()
   const stop = useStopDeployment()
-  const [deployOpen, setDeployOpen] = useState(false)
   const [stopping, setStopping] = useState<Deployment | null>(null)
 
   return (
@@ -56,15 +54,7 @@ export function DeploymentsPage() {
         crumbs={[{ label: 'AI Gateway', to: '/gateway' }, { label: 'Deployments' }]}
         title="Deployments"
         description={<StatusLine items={status} />}
-        actions={
-          <>
-            <LiveBadge live />
-            <Button onClick={() => setDeployOpen(true)}>
-              <Plus />
-              Deploy model
-            </Button>
-          </>
-        }
+        actions={<LiveBadge live />}
       />
       <PageBody>
         <QueryState
@@ -72,14 +62,8 @@ export function DeploymentsPage() {
           isEmpty={(list) => list.length === 0}
           empty={
             <EmptyState
-              title="No deployments — deploy a model"
-              description="Serve a model with vLLM, Ollama, NIM or SGLang to route agent traffic to it."
-              action={
-                <Button onClick={() => setDeployOpen(true)}>
-                  <Plus />
-                  Deploy model
-                </Button>
-              }
+              title="No deployments"
+              description="Use Add launcher under Launchers to put a model on the fleet, then start it. Servers already running on a node show up here on their own."
             />
           }
         >
@@ -154,7 +138,6 @@ export function DeploymentsPage() {
         </QueryState>
         <LaunchersCard />
       </PageBody>
-      <DeploySheet open={deployOpen} onOpenChange={setDeployOpen} />
       <Dialog open={stopping !== null} onOpenChange={(o) => !o && setStopping(null)}>
         <DialogContent>
           <DialogHeader>

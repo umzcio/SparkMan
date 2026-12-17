@@ -13,7 +13,6 @@ describe('MockClient', () => {
     const { client } = make()
     expect(await client.listNodes()).toHaveLength(12)
     expect(await client.getNode('missing')).toBeNull()
-    expect((await client.listCatalog()).length).toBeGreaterThan(5)
     expect((await client.getFleetConfig()).hosts).toHaveLength(12)
   })
   it('round-trips mutations', async () => {

@@ -58,8 +58,8 @@ match, and the commit is tagged `v<version>`.
   node, 8 at a time, and only then runs the start script with `SPARKMAN_MODEL_DIR` set. A copy that would leave less
   free space than the floor (`minFreeGB`, default 200 GB; per node in `minFreeGBByNode`) or a file that fails the check
   stops the start and says which node and file. The launcher row shows the copy (bytes, rate, node) and the check;
-  **Deploy model** in its menu copies and checks without starting, and repairs files that fail. A deploying launcher
-  holds its nodes; Stop cancels the copy. `GET /api/fleet/library` lists the entries.
+  **Copy model to nodes** in its menu copies and checks without starting, and repairs files that fail. A launcher
+  copying its model holds its nodes; Stop cancels the copy. `GET /api/fleet/library` lists the entries.
 
 - Lenovo ThinkStation PGX nodes, recognised from the DMI vendor and product version (their DGX_PLATFORM is a bare
   machine type), with their own faceplate.
@@ -73,11 +73,25 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Launchers: the menu action that copies and checks a launcher's library model without starting it is now **Copy
+  model to nodes** (was "Deploy model (copy and check)"). The launcher row shows that state as "copying", and the
+  hash-check error, the cancel and restart notes, the toast and the activity lines name the copy the same way. The
+  API route (`POST /api/fleet/launchers/:id/deploy`) is unchanged.
+- Deployments: with nothing deployed, the page points to **Add launcher**, now the one way to put a model on the
+  fleet.
+
 - API keys: the rate limit is optional and new keys default to none. It's a number you type (1–100,000 requests
   per minute) instead of a choice of 60–600, and **Edit** changes it on an existing key; the change applies to the
   key's next request. The keys table gains a `models` column, added
   automatically on start. Restart `sparkman` and `sparkman-gateway` together: a gateway that hasn't restarted
   ignores a key's model limit.
+
+### Removed
+
+- Deployments: the **Deploy model** button and sheet, the built-in five-model catalog behind them, and the path where
+  SparkMan started one of those models itself with vLLM on one node (downloading it from Hugging Face). `GET
+  /api/fleet/catalog` and `POST /api/fleet/deployments` are gone. Servers found running on nodes and launchers are
+  unchanged. The old `managed_deployments` table is no longer read or created; an existing one is left as it is.
 
 ### Fixed
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CatalogModel, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, CreateDeploymentInput, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
+  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
@@ -29,8 +29,6 @@ export interface SparkManClient {
   getFleetSummary(): Promise<FleetSummary>
   getFleetConfig(): Promise<FleetConfig>
   listDeployments(): Promise<Deployment[]>
-  listCatalog(): Promise<CatalogModel[]>
-  createDeployment(input: CreateDeploymentInput): Promise<Deployment>
   stopDeployment(id: string): Promise<void>
   /** models started by the user's own scripts (Deployments → Launchers) */
   listLaunchers(): Promise<Launcher[]>

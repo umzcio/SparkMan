@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { ClientProvider, type SparkManClient } from './client'
-import { useCatalog, useClientEvents, useKeys, useNodes, useRoutes } from './hooks'
+import { useClientEvents, useDeployments, useKeys, useNodes, useRoutes } from './hooks'
 import { MockClient } from './mock/mock-client'
 import { Simulator } from './mock/simulator'
 
@@ -52,11 +52,11 @@ describe('hooks', () => {
     const client = new MockClient(sim, { latencyMs: 0 })
     const { result } = renderHook(() => {
       useClientEvents()
-      return useCatalog()
+      return useDeployments()
     }, { wrapper: wrapperFor(client) })
     await waitFor(() => expect(result.current.isError).toBe(true))
     act(() => sim.setFailures({ apiErrors: false }))
-    await waitFor(() => expect(result.current.data?.length).toBeGreaterThan(5))
+    await waitFor(() => expect(result.current.data?.length).toBeGreaterThan(0))
   })
   it('refreshes route health when a rollout reboots a node', async () => {
     let t = START

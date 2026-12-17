@@ -95,12 +95,6 @@ export interface Deployment {
   launcherId?: string
 }
 
-export interface CreateDeploymentInput {
-  catalogId: string
-  engine: Engine
-  nodeIds: string[]
-}
-
 /**
  * A model started by the user's own scripts on a head node (any engine, one node or many). SparkMan runs
  * start/stop and watches the port; the scripts own everything engine-specific, ranks included.

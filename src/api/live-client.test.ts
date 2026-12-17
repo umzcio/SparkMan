@@ -39,7 +39,7 @@ describe('LiveClient', () => {
   it('delegates areas that are not live to the fallback', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respond(500, { error: 'should not be called' })))
     const { live, mock } = client()
-    expect(await live.listCatalog()).toEqual(await mock.listCatalog())
+    expect(await live.listAlertRules()).toEqual(await mock.listAlertRules())
     const blank = new LiveClient(new NullClient(), new Set(['nodes']))
     expect(await blank.listIncidents()).toEqual([])
     await expect(blank.createKey({ name: 'x', rateLimitRpm: 60 })).rejects.toThrow("isn't connected yet")

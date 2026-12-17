@@ -2,7 +2,7 @@ import { validatePolicy, validateRackPolicy, type CoolingPolicy, type RackPolicy
 import { parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
-  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, CreateDeploymentInput, Deployment, DeploymentStatus, FailureInjection,
+  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LibraryEntry, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
@@ -620,41 +620,6 @@ export class Simulator {
     env.artifacts = [env.artifacts[0].replace(/\.json$/, '-L2.tar.zst')]
     this.log('diag', `L2 evidence bundle collected on ${id}`, id)
     return env
-  }
-
-  createDeployment(input: CreateDeploymentInput): Deployment {
-    const model = MODEL_CATALOG.find((m) => m.id === input.catalogId)
-    if (!model) throw new SimError('invalid', `Unknown model ${input.catalogId}`)
-    if (!model.engines.includes(input.engine)) throw new SimError('invalid', `${model.displayName} is not packaged for ${input.engine}`)
-    if (input.nodeIds.length === 0) throw new SimError('invalid', 'Select at least one node')
-    if (input.nodeIds.length > 1 && input.engine !== 'vLLM' && input.engine !== 'SGLang') throw new SimError('invalid', `${input.engine} cannot span multiple nodes`)
-    const perNode = model.sizeGB / input.nodeIds.length
-    if (perNode > 110) throw new SimError('invalid', `${model.displayName} needs at least ${Math.ceil(model.sizeGB / 110)} nodes`)
-    for (const id of input.nodeIds) {
-      const node = this.requireNode(id)
-      if (node.deploymentId) throw new SimError('conflict', `${id} is already serving ${node.deploymentId}`)
-      if (node.status === 'offline' || node.status === 'rebooting') throw new SimError('conflict', `${id} is ${node.status}`)
-    }
-    const now = this.now()
-    const n = ++this.counter
-    const dep: SimDeployment = {
-      id: `dep-${model.id}-${n}`,
-      model: model.id,
-      engine: input.engine,
-      replicas: [{ id: input.nodeIds.length > 1 ? `grp-${n}` : `rep-${n}`, nodeIds: [...input.nodeIds] }],
-      memoryGBPerNode: Math.min(110, Math.ceil(perNode * 1.15) + 8),
-      trafficWeight: 0.3,
-      peakTokensPerSec: 800,
-      peakRps: 1.2,
-      createdAgoMs: 0,
-      status: 'pending',
-      statusSince: now,
-      createdAt: now,
-    }
-    this.deployments.push(dep)
-    this.log('deploy', `Deploying ${model.id} on ${input.nodeIds.join(', ')} (${input.engine})`, input.nodeIds.length === 1 ? input.nodeIds[0] : null)
-    this.changed('deployments', 'nodes')
-    return this.toDeployment(dep)
   }
 
   stopDeployment(id: string): void {

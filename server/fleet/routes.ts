@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type { BenchKind, CreateDeploymentInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
+import type { BenchKind, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
 import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
@@ -189,16 +189,6 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       return RANGES.has(r) ? r : null
     }
     app.get(`${base}/deployments`, wrap(() => deps.list()))
-    app.get(`${base}/catalog`, wrap(() => deps.catalog()))
-    app.post(`${base}/deployments`, wrap(async (c) => {
-      const body = (await c.req.json().catch(() => ({}))) as Partial<CreateDeploymentInput>
-      if (typeof body.catalogId !== 'string' || typeof body.engine !== 'string' || !Array.isArray(body.nodeIds)) return c.json({ error: 'catalogId, engine and nodeIds are required' }, 400)
-      try {
-        return await deps.create({ catalogId: body.catalogId, engine: body.engine, nodeIds: body.nodeIds.map(String) })
-      } catch (e) {
-        throw new FleetError('conflict', e instanceof Error ? e.message : String(e))
-      }
-    }))
     app.post(`${base}/deployments/:id/stop`, wrap(async (c) => {
       try {
         await deps.stopDeployment(nid(c))

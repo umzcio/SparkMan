@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SimEvent } from '../types'
-import { DEPLOY_LOADING_MS, DEPLOY_PENDING_MS, REBOOT_MS, SimError, Simulator } from './simulator'
+import { DEPLOY_LOADING_MS, REBOOT_MS, SimError, Simulator } from './simulator'
 
 const START = new Date(2026, 9, 8, 15, 0, 0).getTime()
 
@@ -78,31 +78,11 @@ describe('Simulator', () => {
     expect(sim.getIncidents().filter((i) => i.title.includes('spark-03')).every((i) => i.status === 'resolved')).toBe(true)
   })
 
-  it('deployments: conflicts, validation and lifecycle', () => {
-    const { sim, advance } = setup()
-    expectSimError(() => sim.createDeployment({ catalogId: 'gpt-oss-20b', engine: 'vLLM', nodeIds: ['dell-02'] }), 'conflict')
+  it('deployments: stopping one frees its node', () => {
+    const { sim } = setup()
     sim.stopDeployment('dep-mistral24')
     expect(sim.getDeployments().some((d) => d.id === 'dep-mistral24')).toBe(false)
     expect(sim.getNode('dell-02')!.deploymentId).toBeNull()
-    expectSimError(() => sim.createDeployment({ catalogId: 'deepseek-v3.1', engine: 'SGLang', nodeIds: ['dell-02'] }), 'invalid')
-    expectSimError(() => sim.createDeployment({ catalogId: 'gpt-oss-20b', engine: 'NIM', nodeIds: ['dell-02'] }), 'invalid')
-    expectSimError(() => sim.createDeployment({ catalogId: 'gpt-oss-20b', engine: 'vLLM', nodeIds: [] }), 'invalid')
-    const dep = sim.createDeployment({ catalogId: 'gpt-oss-20b', engine: 'vLLM', nodeIds: ['dell-02'] })
-    expect(dep.status).toBe('pending')
-    expect(sim.getNode('dell-02')!.deploymentId).toBe(dep.id)
-    advance(DEPLOY_PENDING_MS)
-    expect(sim.getDeployments().find((d) => d.id === dep.id)!.status).toBe('loading')
-    advance(DEPLOY_LOADING_MS)
-    expect(sim.getDeployments().find((d) => d.id === dep.id)!.status).toBe('serving')
-    expect(sim.getGatewayInfo().models).toContain('gpt-oss-20b')
-  })
-
-  it('multi-node deployments require vLLM or SGLang', () => {
-    const { sim } = setup()
-    sim.stopDeployment('dep-qwen235')
-    expectSimError(() => sim.createDeployment({ catalogId: 'gpt-oss-120b', engine: 'Ollama', nodeIds: ['spark-01', 'spark-02'] }), 'invalid')
-    const dep = sim.createDeployment({ catalogId: 'qwen3-235b-a22b', engine: 'vLLM', nodeIds: ['spark-01', 'spark-02'] })
-    expect(sim.getNode('spark-01')!.groupId).toBe(dep.replicas[0].id)
   })
 
   it('keys: create reveals secret once, revoke is one-way', () => {

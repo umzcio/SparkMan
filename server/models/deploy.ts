@@ -238,7 +238,7 @@ export class ModelDeployer {
   /** run a local process; resolve with its exit code; kill it on abort */
   private proc(cmd: string, args: string[], input: string | null, signal: AbortSignal | undefined, onOut: (chunk: string) => void): Promise<{ code: number; err: string }> {
     return new Promise((resolve, reject) => {
-      if (signal?.aborted) return reject(new DeployError('Deploy cancelled'))
+      if (signal?.aborted) return reject(new DeployError('Copy cancelled'))
       const child = this.spawn(cmd, args)
       let err = ''
       const abort = () => child.kill('SIGTERM')
@@ -253,7 +253,7 @@ export class ModelDeployer {
       })
       child.on('close', (code) => {
         signal?.removeEventListener('abort', abort)
-        if (signal?.aborted) reject(new DeployError('Deploy cancelled'))
+        if (signal?.aborted) reject(new DeployError('Copy cancelled'))
         else resolve({ code: code ?? 1, err })
       })
       if (input !== null) child.stdin?.end(input)
@@ -321,7 +321,7 @@ export class ModelDeployer {
         if (res.failed.length) {
           const f = res.failed[0]
           const more = res.failed.length > 1 ? ` (and ${res.failed.length - 1} more)` : ''
-          fail(`Hash check failed on ${node.id}: ${f.path} ${f.why === 'differs' ? 'does not match the library' : `is ${f.why}`}${more}. Run Deploy model in the launcher's menu to repair it.`)
+          fail(`Hash check failed on ${node.id}: ${f.path} ${f.why === 'differs' ? 'does not match the library' : `is ${f.why}`}${more}. Run Copy model to nodes in the launcher's menu to repair it.`)
         }
         const fin = await this.deps.sh(node.id, 'bash -s', { input: FINALIZE_SCRIPT(dir, fromPart), timeoutMs: 60_000 })
         if (fin.code !== 0) fail(`Couldn't finish ${dir} on ${node.id}: ${fin.stdout.trim() || `exit ${fin.code}`}`)
@@ -341,7 +341,7 @@ export class ModelDeployer {
         p.error = e instanceof Error ? e.message : String(e)
         emit(true)
       }
-      throw e instanceof DeployError ? e : new DeployError(p.error ?? 'Deploy failed')
+      throw e instanceof DeployError ? e : new DeployError(p.error ?? 'Model copy failed')
     }
   }
 

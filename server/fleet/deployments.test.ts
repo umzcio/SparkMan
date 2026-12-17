@@ -65,28 +65,6 @@ describe('DeploymentManager', () => {
     expect(Object.keys(gw.routes().models).sort()).toEqual(['nomic-embed-text:latest', 'qwen3:8b'])
   })
 
-  it('validates new deployments before touching a node', async () => {
-    const { m, sh } = setup()
-    await m.refresh()
-    await expect(m.create({ catalogId: 'nope', engine: 'vLLM', nodeIds: ['spark-03'] })).rejects.toThrow('Unknown catalog')
-    await expect(m.create({ catalogId: 'qwen3-0.6b', engine: 'vLLM', nodeIds: ['spark-01'] })).rejects.toThrow('already serves')
-    await expect(m.create({ catalogId: 'qwen3-0.6b', engine: 'vLLM', nodeIds: ['spark-01', 'spark-02'] })).rejects.toThrow('one node')
-    await expect(m.create({ catalogId: 'qwen3-0.6b', engine: 'vLLM', nodeIds: ['spark-03'] })).rejects.toThrow('already serves')
-    expect(sh).not.toHaveBeenCalled()
-  })
-
-  it('starts a vLLM container detached and tracks it', async () => {
-    const { m, sh, host } = setup()
-    ;(host.nodes() as { id: string; memUsedGB: number }[]).push({ id: 'spark-04', ip: '10.0.0.14', status: 'online', drained: false, memoryGB: 128, memUsedGB: 3 } as never)
-    await m.refresh()
-    const d = await m.create({ catalogId: 'qwen3-0.6b', engine: 'vLLM', nodeIds: ['spark-04'] })
-    expect(d).toMatchObject({ model: 'qwen3-0.6b', engine: 'vLLM', status: 'pending', port: 8100 })
-    const script = (sh.mock.calls[0] as unknown as [string, string, { input: string }])[2].input
-    expect(script).toContain('docker pull vllm/vllm-openai@sha256:')
-    expect(script).toContain("'Qwen/Qwen3-0.6B'")
-    expect(script).toContain('setsid nohup')
-  })
-
   it('takes tok/s from the engine’s own counter, falls back to the gateway, and reports single-request speed', async () => {
     let t = 1_000_000
     let generated = 5000

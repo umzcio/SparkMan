@@ -202,7 +202,7 @@ export function LaunchersCard() {
       <QueryState
         query={launchers}
         isEmpty={(list) => list.length === 0}
-        empty={<EmptyState title="No launchers" description="Point SparkMan at a folder with your start.sh (and stop.sh) to start multi-node rings or anything the catalog can't." />}
+        empty={<EmptyState title="No launchers" description="Add a launcher to put a model on the fleet: a model from the library, or a folder on the head node with your start.sh (and stop.sh)." />}
       >
         {(list) => {
           const now = launchers.dataUpdatedAt
@@ -253,7 +253,7 @@ export function LaunchersCard() {
                         <div className="min-w-0">
                         <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium capitalize', STATE_CLASS[l.state])}>
                           {(l.state === 'deploying' || l.state === 'starting' || l.state === 'stopping') && <Loader className="size-3.5 motion-safe:animate-spin" />}
-                          {l.state}
+                          {l.state === 'deploying' ? 'copying' : l.state}
                         </span>
                         {l.detail && <div className={cn('max-w-sm text-xs whitespace-normal', l.state === 'failed' ? 'text-level-error' : 'text-muted-foreground')}>{l.detail}</div>}
                         {l.deploy && <DeployLine d={l.deploy} state={l.state} />}
@@ -293,7 +293,7 @@ export function LaunchersCard() {
                               {l.model && (
                                 <DropdownMenuItem disabled={!canEdit(l) || deployModel.isPending} onSelect={() => deployModel.mutate(l.id)}>
                                   <HardDriveDownload />
-                                  Deploy model (copy and check)
+                                  Copy model to nodes
                                 </DropdownMenuItem>
                               )}
                               {l.state === 'failed' && (

@@ -1,6 +1,6 @@
 import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateDeploymentInput, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
-import { FLEET_CONFIG, MODEL_CATALOG, NODE_SPECS } from './fixtures'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
+import { FLEET_CONFIG, NODE_SPECS } from './fixtures'
 import { MockJobs } from './jobs'
 import { mockNetwork } from './network'
 import { SimError, type Simulator } from './simulator'
@@ -41,8 +41,6 @@ export class MockClient implements SparkManClient {
     return this.run(() => ({ sshUser: FLEET_CONFIG.sshUser, sshKeyPath: FLEET_CONFIG.sshKeyPath, hosts: NODE_SPECS.map((n) => ({ id: n.id, ip: n.ip })) }))
   }
   listDeployments() { return this.run(() => this.sim.getDeployments()) }
-  listCatalog() { return this.run(() => structuredClone(MODEL_CATALOG)) }
-  createDeployment(input: CreateDeploymentInput) { return this.run(() => this.sim.createDeployment(input)) }
   stopDeployment(id: string) { return this.run(() => this.sim.stopDeployment(id)) }
   listLaunchers() { return this.run(() => this.sim.getLaunchers()) }
   createLauncher(input: LauncherInput) { return this.run(() => this.sim.createLauncher(input)) }

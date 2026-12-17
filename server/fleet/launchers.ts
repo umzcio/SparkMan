@@ -249,7 +249,7 @@ export class LauncherManager {
     if (!l.model) throw new Error(`${l.name} has no library model`)
     if (!this.deployer) throw new Error('This SparkMan has no models library configured')
     if (this.busy.has(id)) throw new Error(`${l.name} is already starting or stopping`)
-    if (l.state !== 'idle' && l.state !== 'failed') throw new Error(`Stop ${l.name} before deploying its model`)
+    if (l.state !== 'idle' && l.state !== 'failed') throw new Error(`Stop ${l.name} before copying its model to its nodes`)
     this.checkNodes(l, others)
     this.beginDeploy(l, false)
     return this.list().find((x) => x.id === id)!
@@ -278,7 +278,7 @@ export class LauncherManager {
     this.cancels.set(l.id, ctl)
     this.deploys.delete(l.id)
     this.set(l.id, { state: 'deploying', detail: null, ...(thenStart ? { lastStartedAt: this.now() } : {}), models: [], misses: 0 })
-    this.host.activity(`${thenStart ? 'Starting' : 'Deploying'} ${l.name}: copy and check ${modelLabel(model.key)} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
+    this.host.activity(`${thenStart ? `Starting ${l.name}` : `Copying the model of ${l.name} to its nodes`}: copy and check ${modelLabel(model.key)} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
     this.host.changed('nodes')
     const nodes = this.host.nodes()
     const targets = l.nodeIds.map((id) => ({ id, ip: nodes.find((n) => n.id === id)?.ip ?? '' }))
@@ -297,8 +297,8 @@ export class LauncherManager {
         const cancelled = ctl.signal.aborted
         this.busy.delete(l.id)
         this.cancels.delete(l.id)
-        this.set(l.id, { state: cancelled ? 'idle' : 'failed', detail: cancelled ? 'Model deploy cancelled' : msg, startedAt: null })
-        this.host.activity(`${l.name}: ${cancelled ? 'model deploy cancelled' : `not started: ${msg}`}`, l.nodeIds[0])
+        this.set(l.id, { state: cancelled ? 'idle' : 'failed', detail: cancelled ? 'Model copy cancelled' : msg, startedAt: null })
+        this.host.activity(`${l.name}: ${cancelled ? 'model copy cancelled' : `not started: ${msg}`}`, l.nodeIds[0])
         this.host.changed('nodes')
         return
       }
@@ -442,7 +442,7 @@ echo "$rc"`
       if (this.busy.has(l.id) || l.state === 'stopping') return
       if (l.state === 'deploying') {
         // a deploy only lives in this process: after a restart there is nothing left to follow
-        this.save({ ...l, state: 'idle', detail: 'Model deploy interrupted (SparkMan restarted); start again to finish it', startedAt: null })
+        this.save({ ...l, state: 'idle', detail: 'Model copy interrupted (SparkMan restarted); start again to finish it', startedAt: null })
         this.host.changed('nodes')
         return
       }

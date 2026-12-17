@@ -60,7 +60,7 @@ recipe expects it (Hugging Face entries default to the HF cache path, so `MODEL_
 resolve). Each start then copies what a node lacks from the library, checks every file's sha256 on every node,
 and only then runs the start script, with the folder in `SPARKMAN_MODEL_DIR`. A copy that would leave a node under
 its free-space floor (`minFreeGB`, default 200 GB) is refused before any byte moves, and a file that fails its
-check stops the start and names the file; **Deploy model** in the launcher's menu re-copies just the bad files.
+check stops the start and names the file; **Copy model to nodes** in the launcher's menu re-copies just the bad files.
 During the first start, watch the launcher row: it shows which node is copying, the rate, and the check.
 
 So for the first hand-run start (§5), create the launcher with its model first and start it once from SparkMan to

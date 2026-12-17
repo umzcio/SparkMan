@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateDeploymentInput, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -16,7 +16,6 @@ export const qk = {
   fleet: ['fleet'] as const,
   fleetConfig: ['fleet-config'] as const,
   deployments: ['deployments'] as const,
-  catalog: ['catalog'] as const,
   // under deployments so a deployments change refreshes them
   launchers: ['deployments', 'launchers'] as const,
   library: ['deployments', 'library'] as const,
@@ -130,10 +129,6 @@ export function useLibrary(enabled = true) {
 export function useLauncherLog(id: string | null) {
   const c = useClient()
   return useQuery({ queryKey: qk.launcherLog(id ?? ''), queryFn: () => c.getLauncherLog(id!), enabled: id !== null, refetchInterval: 2000 })
-}
-export function useCatalog() {
-  const c = useClient()
-  return useQuery({ queryKey: qk.catalog, queryFn: () => c.listCatalog(), staleTime: Infinity })
 }
 export function useGatewayInfo() {
   const c = useClient()
@@ -250,13 +245,12 @@ export const useSetDrained = () =>
   useAction((c, v: { id: string; drained: boolean }) => c.setNodeDrained(v.id, v.drained), (_r, v) => (v.drained ? `${v.id} drained` : `${v.id} back in service`))
 export const useRunDiagnostics = () => useAction((c, id: string) => c.runDiagnostics(id), (env) => `Diagnostics ${env.status.toUpperCase()} on ${env.host}`)
 export const useCollectBundle = () => useAction((c, id: string) => c.collectBundle(id), (env) => `L2 evidence bundle → ${env.artifacts[0]}`)
-export const useCreateDeployment = () => useAction((c, v: CreateDeploymentInput) => c.createDeployment(v), (d) => `Deploying ${d.model}`)
 export const useStopDeployment = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Deployment stopped')
 export const useSaveLauncher = () =>
   useAction((c, v: { id: string | null; input: LauncherInput }) => (v.id ? c.updateLauncher(v.id, v.input) : c.createLauncher(v.input)), (l, v) => (v.id ? `${l.name} saved` : `${l.name} added`))
 export const useDeleteLauncher = () => useAction((c, id: string) => c.deleteLauncher(id), () => 'Launcher removed')
 export const useArchiveLauncher = () => useAction((c, v: { id: string; archived: boolean }) => c.archiveLauncher(v.id, v.archived), (l) => `${l.archived ? 'Archived' : 'Unarchived'} ${l.name}`)
-export const useDeployLauncherModel = () => useAction((c, id: string) => c.deployLauncherModel(id), (l) => `Deploying the model of ${l.name}`)
+export const useDeployLauncherModel = () => useAction((c, id: string) => c.deployLauncherModel(id), (l) => `Copying the model of ${l.name} to its nodes`)
 export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id), (l) => `Starting ${l.name}`)
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')
 export const useCreateKey = () => useAction((c, v: CreateKeyInput) => c.createKey(v))

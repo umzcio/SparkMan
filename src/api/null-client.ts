@@ -1,7 +1,7 @@
 import { DEFAULT_POLICY, DEFAULT_RACK_POLICY } from '@/lib/cooling'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
-  ActivityEvent, AlertRule, ApiKey, BenchRun, CatalogModel, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
+  ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
 } from './types'
@@ -38,8 +38,6 @@ export class NullClient implements SparkManClient {
   }
   async getFleetConfig(): Promise<FleetConfig> { return { sshUser: '', sshKeyPath: '', hosts: [] } }
   async listDeployments(): Promise<Deployment[]> { return [] }
-  async listCatalog(): Promise<CatalogModel[]> { return [] }
-  createDeployment(): Promise<Deployment> { return notConnected('Deployments') }
   stopDeployment(): Promise<void> { return notConnected('Deployments') }
   async listLaunchers(): Promise<Launcher[]> { return [] }
   createLauncher(): Promise<Launcher> { return notConnected('Deployments') }

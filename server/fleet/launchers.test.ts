@@ -265,7 +265,7 @@ describe('launchers with a library model', () => {
     await m.launchers.stop(a.id)
     release()
     await settle()
-    expect(m.launchers.list().find((x) => x.id === a.id)).toMatchObject({ state: 'idle', detail: 'Model deploy cancelled' })
+    expect(m.launchers.list().find((x) => x.id === a.id)).toMatchObject({ state: 'idle', detail: 'Model copy cancelled' })
   })
 
   it('deploy without start repairs (repair: true) and leaves the launcher idle', async () => {
