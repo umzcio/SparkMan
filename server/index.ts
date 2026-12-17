@@ -89,6 +89,16 @@ const fleet = fleetCfg
       library: libraryConfig(),
       // the leaderboard's site data lives beside the databases: bench/seed.json, bench/site-hosts.json, logo-cache/
       ...(env.SPARKMAN_LEADERBOARD === '0' ? {} : { leaderboard: { dir: path.join(fleetDir, 'bench'), logoDir: path.join(fleetDir, 'logo-cache') } }),
+      // Run full suite: Tier 2 needs the evals folder and its account; the load step needs aiperf; each part is skipped
+      // with its reason when its tool is missing
+      suite: {
+        evalsDir: env.SPARKMAN_EVALS_DIR || undefined,
+        evalUser: env.SPARKMAN_EVAL_USER || undefined,
+        aiperfBin: env.SPARKMAN_AIPERF_BIN || undefined,
+        aiperfUser: env.SPARKMAN_AIPERF_USER || env.SPARKMAN_TOOL_EVAL_USER || undefined,
+        haystackFile: env.SPARKMAN_NEEDLE_HAYSTACK || path.join(fleetDir, 'bench', 'wikitext2-test.txt'),
+        workDir: path.join(fleetDir, 'suite'),
+      },
       ...(gatewayDb ? { gateway: gatewayDb } : {}),
       ...(env.SPARKMAN_TOOL_EVAL_BIN && existsSync(env.SPARKMAN_TOOL_EVAL_BIN)
         ? { toolEval: { bin: env.SPARKMAN_TOOL_EVAL_BIN, user: env.SPARKMAN_TOOL_EVAL_USER || undefined, workDir: path.join(fleetDir, 'tool-eval') } }

@@ -1128,3 +1128,88 @@ export interface BenchResultRecord {
   /** kind-specific: SpeedSuiteResult, GateResult, ... */
   result: Record<string, unknown>
 }
+
+// ---------- full suite (Run full suite on a launcher with a library model) ----------
+
+export type SuiteStageId = 'prepare' | 'speed' | 'gates' | 'quality' | 'tool-eval' | 'load' | 'tier2' | 'cleanup'
+export type SuiteStageStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped'
+export type SuiteStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
+
+export interface SuiteStage {
+  id: SuiteStageId
+  label: string
+  status: SuiteStageStatus
+  /** what it is doing now, or how it ended */
+  detail: string | null
+  /** 0..1 */
+  progress: number
+  /** nodes it runs on */
+  hosts: string[]
+  startedAt: number | null
+  finishedAt: number | null
+  /** expected length from past runs of this stage on builds of the same size (or a measured default) */
+  estimateMs: number | null
+  /** stored results it produced */
+  resultIds: string[]
+}
+
+export interface SuiteRunOptions {
+  /** stages to run; prepare and cleanup always run */
+  stages: SuiteStageId[]
+  /** Tier 2 tests to run (all 8 by default) */
+  tests: LbTestId[]
+  /** Tier 2 --quick: 5 items per test, a wiring check (results go to quick- labels, not the leaderboard) */
+  tier2Quick: boolean
+  /** the per-request field that switches drafting off, for the exact gate (e.g. "draft"); null = not checked */
+  noDraftField: string | null
+  /** build on the leaderboard the Tier 2 is paired with */
+  referenceId: string | null
+}
+
+export interface SuiteReplica {
+  launcherId: string
+  name: string
+  nodeIds: string[]
+  /** greedy reply hash (sparkq's check); replicas that differ from the first take no Tier 2 work */
+  hash: string | null
+  state: 'waiting' | 'starting' | 'ready' | 'dropped' | 'stopped'
+  detail: string | null
+  /** started by this run (and so stopped by it) */
+  startedByRun: boolean
+}
+
+export interface SuiteRun {
+  id: string
+  build: BenchResultBuild
+  /** the launcher the run was started on; its model is the build's */
+  launcherId: string
+  modelKey: string
+  replicas: SuiteReplica[]
+  options: SuiteRunOptions
+  stages: SuiteStage[]
+  status: SuiteStatus
+  startedAt: number
+  finishedAt: number | null
+  error: string | null
+  /** the Jobs page entry that mirrors this run, when the host keeps jobs */
+  jobId: string | null
+}
+
+/** A launcher a full suite can run on, with the replicas of its build and why it can't run now. */
+export interface SuiteTarget {
+  launcherId: string
+  name: string
+  nodeIds: string[]
+  modelKey: string | null
+  state: LauncherState
+  /** launchers serving the same library model with the same scripts, the target first */
+  replicas: { launcherId: string; name: string; nodeIds: string[]; state: LauncherState; idle: boolean }[]
+  /** why a suite can't start on it now, null when it can */
+  problem: string | null
+}
+
+export interface StartSuiteInput {
+  launcherId: string
+  build: BenchResultBuild
+  options?: Partial<SuiteRunOptions>
+}

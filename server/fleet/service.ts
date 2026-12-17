@@ -1,3 +1,5 @@
+import { appendFileSync, existsSync } from 'node:fs'
+import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type {
@@ -20,6 +22,13 @@ import { runToolEval, type ToolEvalOptions } from '../bench/tooleval.ts'
 import { LeaderboardService } from '../bench/leaderboard.ts'
 import { LogoCache } from '../bench/logos.ts'
 import { ResultsStore } from '../bench/results.ts'
+import { ensureHaystack } from '../bench/gates.ts'
+import { runQualitySuite } from '../bench/manager.ts'
+import { SuiteManager, redactSecrets, type SuiteHost } from '../bench/suite.ts'
+import { Tier2Runner, readItems } from '../bench/tier2.ts'
+import { shellDir } from '../models/deploy.ts'
+import { pathOf } from '../models/library.ts'
+import { jobFiles, newJobId, readJobRecord, writeJobRecord } from './jobs.ts'
 import { SAMPLER_INTERVAL_S, SAMPLER_SCRIPT } from './sampler-script.ts'
 import { derivePoint, isFacts, isRawSample, liveStats, type NodeFacts, type RawSample } from './sample.ts'
 import { shq, type SshRunner } from './ssh.ts'
@@ -78,6 +87,18 @@ export interface FleetServiceOptions {
   library?: LibraryConfig | null
   /** the leaderboard's site data (seed.json, site-hosts.json) and the logo cache; the leaderboard is off without it */
   leaderboard?: { dir: string; logoDir: string; fetch?: typeof fetch }
+  /** the full suite's tools on this host (each part is skipped, with the reason, when its tool is missing) */
+  suite?: {
+    /** the evals repository (run.py, retry.py, merge.py) and the account Inspect runs as */
+    evalsDir?: string
+    evalUser?: string
+    /** the aiperf executable, and the account it runs as */
+    aiperfBin?: string
+    aiperfUser?: string
+    /** where the needle's haystack is kept (fetched once) and where runs write their files */
+    haystackFile: string
+    workDir: string
+  }
 }
 
 /** The live fleet behind SparkMan's node pages: samplers, history and NVIDIA's tools over SSH. */
@@ -218,6 +239,7 @@ export class FleetService {
     this.leaderboard = lb
       ? new LeaderboardService({ dir: lb.dir, results: this.results, logos: this.logos, groups: () => this.cfg.groups })
       : null
+    this.suites = this.deployments && opts.suite ? this.makeSuites(opts.suite) : null
     for (const host of cfg.hosts) {
       this.nodes.set(host.id, {
         host, facts: null, prev: null, last: null, point: null, lastSeen: 0, child: null, retryMs: 2000, restartTimer: null,
@@ -239,6 +261,87 @@ export class FleetService {
   readonly results: ResultsStore
   readonly logos: LogoCache | null
   readonly leaderboard: LeaderboardService | null
+  /** Run full suite (needs launchers and the suite's settings) */
+  readonly suites: SuiteManager | null
+
+  private makeSuites(o: NonNullable<FleetServiceOptions['suite']>): SuiteManager {
+    const dm = this.deployments!
+    const ip = (id: string) => this.cfg.hosts.find((h) => h.id === id)?.ip ?? id
+    const tier2 = o.evalsDir && o.evalUser && existsSync(path.join(o.evalsDir, 'run.py')) ? new Tier2Runner({ evalsDir: o.evalsDir, evalUser: o.evalUser }) : null
+    const library = this.opts.library ?? null
+    const jobsDir = this.cfg.jobsDir
+    return new SuiteManager({
+      launchers: () => dm.launchers.list(),
+      baseUrl: (l) => `http://${ip(l.nodeIds[0])}:${l.port}/v1`,
+      nodeBusy: (id, except) => {
+        const rt = this.nodes.get(id)
+        if (!rt) return `${id} is not in the fleet`
+        const status = this.statusOf(rt)
+        if (status !== 'online' && status !== 'degraded') return `${id} is ${status}`
+        if (this.db.get(`drained:${id}`) === '1') return `${id} is drained`
+        const held = dm.launchers.holding(id)
+        if (held && held.id !== except) return `${id} is held by ${held.name}`
+        const dep = dm.list().find((d) => d.launcherId !== except && d.engine !== 'Ollama' && d.status !== 'stopped' && d.replicas.some((r) => r.nodeIds.includes(id)))
+        if (dep) return `${id} is serving ${dep.model}`
+        if (this.benches?.list().some((b) => b.status === 'running' && b.nodeIds.includes(id))) return `a bench is running on ${id}`
+        const util = this.db.db.prepare('SELECT AVG(gpuUtil) AS u FROM samples WHERE node = ? AND t > ?').get(id, this.now() - 15 * 60_000) as { u: number | null }
+        if (util.u !== null && util.u > 20) return `${id}'s GPU was ${Math.round(util.u)}% busy over the last 15 minutes`
+        return null
+      },
+      start: async (id) => void (await dm.startLauncher(id)),
+      stop: (id) => dm.stopDeployment(id),
+      flags: async (l) => {
+        const r = await this.ssh.run(this.require(l.nodeIds[0]).host, `cd ${shellDir(l.dir)} && cat ${shq(l.startScript)} 2>/dev/null; for f in *.env; do [ -f "$f" ] && echo "# $f" && cat "$f"; done 2>/dev/null`, { timeoutMs: 15_000 })
+        return r.code === 0 ? redactSecrets(r.stdout.slice(0, 20_000)) : null
+      },
+      power: (nodeIds, from, to) => {
+        let sum = 0
+        for (const n of nodeIds) {
+          const row = this.db.db.prepare('SELECT AVG(gpuPowerW) AS w FROM samples WHERE node = ? AND t BETWEEN ? AND ?').get(n, from, to) as { w: number | null }
+          if (row.w === null) return null
+          sum += row.w
+        }
+        return sum
+      },
+      haystack: () => ensureHaystack(o.haystackFile),
+      referenceItems: (buildId, test) => {
+        const fromResults = this.results.list(buildId).filter((r) => r.kind === 'tier2' && r.result.test === test).pop()
+        if (fromResults) return (fromResults.result.items as Record<string, number> | undefined) ?? null
+        const b = this.leaderboard?.get().builds.find((x) => x.id === buildId)
+        const file = b?.tier2.tests[test]?.source.file
+        return file && file.endsWith('.jsonl') ? (readItems(file)?.items ?? null) : null
+      },
+      quality: (t, signal, onUpdate) =>
+        runQualitySuite(t, ['qa', 'reasoning', 'arithmetic', 'state', 'gsm8k', 'mmlu', 'instruction', 'long-recall'], signal, this.now, (r, p) => onUpdate(r, p)),
+      ...(this.opts.toolEval
+        ? { toolEval: (t: Parameters<NonNullable<SuiteHost['toolEval']>>[0], runId: string, signal: AbortSignal, onProgress: (p: number) => void) =>
+            runToolEval(this.opts.toolEval!, { ...t, deploymentId: '', engine: 'Script', quant: '', nodeId: t.nodeIds[0] }, 'full', runId, signal, (p) => onProgress(p)) }
+        : {}),
+      tier2,
+      aiperf: {
+        bin: o.aiperfBin ?? null, user: o.aiperfUser, outDir: path.join(o.workDir, 'aiperf'),
+        tokenizer: (l) => (library && l.model ? path.join(library.mount, pathOf(l.model.key)) : l.models[0] ?? ''),
+      },
+      activity: (text, nodeId) => this.db.addActivity('bench', text, nodeId),
+      changed: () => this.changed('benchmarks'),
+      ...(jobsDir
+        ? {
+            job: {
+              begin: (name: string) => {
+                const id = newJobId(this.now())
+                writeJobRecord(jobsDir, { id, name, command: ['sparkman', 'full-suite'], cwd: o.workDir, pid: process.pid, runnerPid: process.pid, startedAt: this.now(), state: 'running' })
+                return id
+              },
+              line: (id: string, text: string) => appendFileSync(jobFiles(jobsDir, id).output, `${text}\n`),
+              end: (id: string, ok: boolean) => {
+                const rec = readJobRecord(jobsDir, id)
+                if (rec) writeJobRecord(jobsDir, { ...rec, state: ok ? 'done' : 'failed', endedAt: this.now(), exitCode: ok ? 0 : 1 })
+              },
+            },
+          }
+        : {}),
+    }, this.db, this.results)
+  }
   private logCollector: LogCollector | null = null
   private archiveTimer: NodeJS.Timeout | null = null
   private archiving = false

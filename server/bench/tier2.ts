@@ -25,6 +25,8 @@ export interface Tier2Replica {
   baseUrl: string
   /** concurrent requests (the streams the server admits) */
   conc: number
+  /** the replica takes work once this settles (a replica still busy with other stages) */
+  ready?: Promise<void>
 }
 
 /** Hours each test took on a typical 1-Spark build (measured), to order the queue longest first. */
@@ -158,6 +160,7 @@ export class Tier2Runner {
     const failed: { test: LbTestId; reason: string }[] = []
     const partOf = (t: LbTestId) => `${p.label}-${t.replace(/_/g, '')}`
     const worker = async (r: Tier2Replica) => {
+      await r.ready
       while (queue.length && !p.signal?.aborted) {
         const test = queue.shift()!
         const part = partOf(test)

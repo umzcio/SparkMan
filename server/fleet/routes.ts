@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type { BenchKind, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
+import type { BenchKind, StartSuiteInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
 import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
@@ -344,6 +344,22 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       fleet.recordActivity('bench', `Leaderboard logos refreshed (${orgs.length} organizations)`)
       return { ok: true, orgs: orgs.length }
     }))
+  }
+  if (fleet.suites) {
+    const su = fleet.suites
+    app.get(`${base}/suites`, wrap(() => su.list()))
+    app.get(`${base}/suites/targets`, wrap(() => su.targets()))
+    app.get(`${base}/suites/:id`, wrap((c) => su.get(nid(c)) ?? c.json({ error: 'Suite run not found' }, 404)))
+    app.post(`${base}/suites`, wrap(async (c) => {
+      const body = (await c.req.json().catch(() => null)) as StartSuiteInput | null
+      if (!body || typeof body.launcherId !== 'string' || typeof body.build !== 'object' || body.build === null) return c.json({ error: 'launcherId and build are required' }, 400)
+      return asConflict(() => su.start(body))
+    }))
+    app.post(`${base}/suites/:id/cancel`, wrap((c) => {
+      asConflict(() => su.cancel(nid(c)))
+      return { ok: true }
+    }))
+    app.post(`${base}/suites/:id/resume`, wrap((c) => asConflict(() => su.resume(nid(c)))))
   }
   if (fleet.jobs) {
     const jobs = fleet.jobs

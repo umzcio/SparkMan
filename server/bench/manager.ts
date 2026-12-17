@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
   BenchConfig, BenchResult, BenchRun, BenchRunFilter, DecodeLevelResult, DecodePromptType, Engine, PrefillSizeResult, QualityCategory,
-  QualityCategoryResult, StartBenchInput, ToolEvalScenarioResult,
+  QualityBenchResult, QualityCategoryResult, StartBenchInput, ToolEvalScenarioResult,
 } from '../../src/api/types.ts'
 import type { FleetDb } from '../fleet/db.ts'
 import { median, streamChat, thinkingFlags, type BenchTarget, type StreamResult } from './client.ts'
@@ -207,53 +207,7 @@ export class BenchManager {
   }
 
   private async quality(id: string, t: ResolvedTarget, cats: QualityCategory[], signal: AbortSignal): Promise<void> {
-    const suiteCats = cats.map((c) => SUITE_CATEGORY[c])
-    const longSizes = suiteCats.includes('long') ? longSizesForContext([32768], t.contextLength || 32768).run : []
-    const items: SuiteItem[] = generateSuite({ categories: suiteCats, longSizes, longItems: 2 })
-    const byCat = new Map<QualityCategory, { items: SuiteItem[]; passed: boolean[]; scored: boolean[]; errors: number; tokens: number; hitMax: number }>()
-    for (const c of cats) byCat.set(c, { items: items.filter((it) => it.category === SUITE_CATEGORY[c]), passed: [], scored: [], errors: 0, tokens: 0, hitMax: 0 })
-    let lastError = ''
-    const total = items.length
-    let doneCount = 0
-    const results = (): QualityCategoryResult[] =>
-      cats.flatMap((c) => {
-        const s = byCat.get(c)!
-        // unscored (as in sparkDash): a request error says nothing about the model, a disputed reference can't grade it, and a
-        // reply cut off at max_tokens before it committed to an answer is a budget outcome. None is a pass or in the denominator;
-        // the count is reported beside the percentage so it can't hide a model that times out or runs out of tokens
-        const scored = s.scored.filter(Boolean).length
-        if (!scored) return []
-        const correct = s.passed.filter((p, i) => p && s.scored[i]).length
-        return [{ category: c, items: s.items.length, correct, percent: Math.round((correct / scored) * 1000) / 10, meanCompletionTokens: Math.round(s.tokens / scored), hitMaxTokens: s.hitMax, unscored: s.items.length - scored, passed: [...s.passed] }]
-      })
-    for (const c of cats) {
-      const s = byCat.get(c)!
-      let next = 0
-      const worker = async () => {
-        while (next < s.items.length && !signal.aborted) {
-          const idx = next++
-          const item = s.items[idx]
-          const prompt = item.category === 'long' ? buildLongPrompt(item) : (item.prompt ?? '')
-          const r = await streamChat(t, { messages: [{ role: 'user', content: prompt }], max_tokens: item.maxTokens, temperature: 0, top_p: 1, seed: REQUEST_SEED, ...thinkingFlags(item.thinking) }, signal, this.now)
-          const pass = r.ok && !item.disputed && scoreItem(item, r.text).ok
-          s.scored[idx] = r.ok && !item.disputed && (pass || r.finishReason !== 'length')
-          s.passed[idx] = pass
-          if (!r.ok) {
-            s.errors++
-            lastError = r.error ?? 'request failed'
-          }
-          s.tokens += r.completionTokens
-          if (r.finishReason === 'length') s.hitMax++
-          doneCount++
-        }
-      }
-      this.update(id, { stage: `${c} · ${s.items.length} items` })
-      await Promise.all(Array.from({ length: QUALITY_CONCURRENCY }, worker))
-      if (signal.aborted) return
-      if (s.errors === s.items.length) throw new Error(`Every ${c} request failed: ${lastError}`)
-      const cr = results()
-      this.update(id, { result: { kind: 'quality', categories: cr, overall: cr.length ? Math.round((cr.reduce((a, x) => a + x.percent, 0) / cr.length) * 10) / 10 : null, suiteVersion: SUITE_VERSION }, progress: doneCount / total })
-    }
+    await runQualitySuite(t, cats, signal, this.now, (result, progress, stage) => this.update(id, { result, progress, ...(stage ? { stage } : {}) }))
   }
 
   private async toolEval(id: string, t: ResolvedTarget, suite: 'quick' | 'full', signal: AbortSignal): Promise<void> {
@@ -275,4 +229,64 @@ export function toolEvalResult(rows: ToolEvalScenarioResult[]): BenchResult {
   })
   const score = rows.length ? Math.round((rows.reduce((a, x) => a + x.points, 0) / (rows.length * 2)) * 1000) / 10 : null
   return { kind: 'tool-eval', categories, scenarios: rows, score }
+}
+
+/**
+ * The sparkDash quality suite against one OpenAI endpoint: the categories in turn, 4 requests at a time; `onUpdate`
+ * gets the result so far after each category. Returns the final result, or null when cancelled.
+ */
+export async function runQualitySuite(
+  t: BenchTarget & { contextLength: number }, cats: QualityCategory[], signal: AbortSignal, now: () => number,
+  onUpdate: (result: QualityBenchResult, progress: number, stage: string | null) => void,
+): Promise<QualityBenchResult | null> {
+  const suiteCats = cats.map((c) => SUITE_CATEGORY[c])
+  const longSizes = suiteCats.includes('long') ? longSizesForContext([32768], t.contextLength || 32768).run : []
+  const items: SuiteItem[] = generateSuite({ categories: suiteCats, longSizes, longItems: 2 })
+  const byCat = new Map<QualityCategory, { items: SuiteItem[]; passed: boolean[]; scored: boolean[]; errors: number; tokens: number; hitMax: number }>()
+  for (const c of cats) byCat.set(c, { items: items.filter((it) => it.category === SUITE_CATEGORY[c]), passed: [], scored: [], errors: 0, tokens: 0, hitMax: 0 })
+  let lastError = ''
+  let final: QualityBenchResult = { kind: 'quality', categories: [], overall: null, suiteVersion: SUITE_VERSION }
+  const total = items.length
+  let doneCount = 0
+  const results = (): QualityCategoryResult[] =>
+    cats.flatMap((c) => {
+      const s = byCat.get(c)!
+      // unscored (as in sparkDash): a request error says nothing about the model, a disputed reference can't grade it, and a
+      // reply cut off at max_tokens before it committed to an answer is a budget outcome. None is a pass or in the denominator;
+      // the count is reported beside the percentage so it can't hide a model that times out or runs out of tokens
+      const scored = s.scored.filter(Boolean).length
+      if (!scored) return []
+      const correct = s.passed.filter((p, i) => p && s.scored[i]).length
+      return [{ category: c, items: s.items.length, correct, percent: Math.round((correct / scored) * 1000) / 10, meanCompletionTokens: Math.round(s.tokens / scored), hitMaxTokens: s.hitMax, unscored: s.items.length - scored, passed: [...s.passed] }]
+    })
+  for (const c of cats) {
+    const s = byCat.get(c)!
+    let next = 0
+    const worker = async () => {
+      while (next < s.items.length && !signal.aborted) {
+        const idx = next++
+        const item = s.items[idx]
+        const prompt = item.category === 'long' ? buildLongPrompt(item) : (item.prompt ?? '')
+        const r = await streamChat(t, { messages: [{ role: 'user', content: prompt }], max_tokens: item.maxTokens, temperature: 0, top_p: 1, seed: REQUEST_SEED, ...thinkingFlags(item.thinking) }, signal, now)
+        const pass = r.ok && !item.disputed && scoreItem(item, r.text).ok
+        s.scored[idx] = r.ok && !item.disputed && (pass || r.finishReason !== 'length')
+        s.passed[idx] = pass
+        if (!r.ok) {
+          s.errors++
+          lastError = r.error ?? 'request failed'
+        }
+        s.tokens += r.completionTokens
+        if (r.finishReason === 'length') s.hitMax++
+        doneCount++
+      }
+    }
+    onUpdate(final, doneCount / total, `${c} · ${s.items.length} items`)
+    await Promise.all(Array.from({ length: QUALITY_CONCURRENCY }, worker))
+    if (signal.aborted) return null
+    if (s.errors === s.items.length) throw new Error(`Every ${c} request failed: ${lastError}`)
+    const cr = results()
+    final = { kind: 'quality', categories: cr, overall: cr.length ? Math.round((cr.reduce((a, x) => a + x.percent, 0) / cr.length) * 10) / 10 : null, suiteVersion: SUITE_VERSION }
+    onUpdate(final, doneCount / total, null)
+  }
+  return final
 }

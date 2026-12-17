@@ -72,6 +72,14 @@ export class LeaderboardService {
       const hosts = b.hosts ? { ...b.hosts, groups: groupsOf(b.hosts.hosts) } : null
       return { ...b, hosts, org: this.logo(b.org), builderOrg: this.logo(b.builderOrg) }
     })
+    // paired sign tests the full suite stored against each run's reference build
+    const pairs: Leaderboard['pairs'] = { ...(seed.pairs ?? {}) }
+    for (const r of results) {
+      const x = r.result as { test?: string; reference?: string | null; pair?: Leaderboard['pairs'][string][string] | null }
+      if (r.kind !== 'tier2' || !x.reference || !x.pair || !x.test) continue
+      const key = `${r.build.id}|${x.reference}`
+      pairs[key] = { ...(pairs[key] ?? {}), [x.test]: x.pair }
+    }
     const dates = builds.map((b) => b.measured).filter((d): d is string => !!d).sort()
     return {
       generated: seed.generated ?? null,
@@ -80,7 +88,7 @@ export class LeaderboardService {
       method: seed.method ?? {},
       tests: Array.isArray(seed.tests) && seed.tests.length ? seed.tests : TIER2_TESTS,
       builds,
-      pairs: seed.pairs ?? {},
+      pairs,
       groups,
       groupLabels,
       resultCount: results.length,
