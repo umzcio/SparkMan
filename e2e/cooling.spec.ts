@@ -80,8 +80,8 @@ test('move a box to another fan', async ({ page }) => {
 
 test('history chart renders', async ({ page }) => {
   await page.goto('/cooling')
-  // three fan lines and the hottest-box temperature
-  await expect(page.getByTestId('cooling-history').locator('.recharts-line')).toHaveCount(4)
+  // three fan lines and the hottest-box temperature, then the rack fan's speed and rack air (the demo has a probe)
+  await expect(page.getByTestId('cooling-history').locator('.recharts-line')).toHaveCount(6)
 })
 
 test('the shelf keeps the fans in place after a zone edit', async ({ page }) => {
@@ -141,9 +141,12 @@ test('history tooltip shows whole numbers with units', async ({ page }) => {
   await chart.scrollIntoViewIfNeeded()
   const box = (await chart.boundingBox())!
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5)
-  const tip = page.locator('.recharts-tooltip-wrapper')
+  // this chart's own tooltip: the Rack fan card's rack-air chart has one too
+  const tip = page.getByTestId('cooling-history').locator('.recharts-tooltip-wrapper')
   await expect(tip).toContainText('%')
   await expect(tip).toContainText('°C')
+  await expect(tip).toContainText('Rack fan')
+  // speeds and box temperatures whole, rack air to a tenth: never more digits than that
   expect(await tip.innerText()).not.toMatch(/\d\.\d{2,}/)
 })
 
