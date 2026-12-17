@@ -157,6 +157,23 @@ describe('leaderboard service', () => {
     expect(svc.get().builds[0].speed.decode1?.value).toBe(50.12)
   })
 
+  it('pairs a stored Tier 2 run with its reference per test and per category, the reference read from its result files', () => {
+    const { svc, results, dir } = setup({ builds: [{ ...seedBuild('ref'), tier2: { tests: {}, categories: {} } }] })
+    const ref = seedBuild('ref')
+    for (const t of ['gpqa', 'mmlu_pro', 'aime2025'] as const) {
+      const f = path.join(dir, `${t}.jsonl`)
+      writeFileSync(f, ['a', 'b', 'c'].map((id) => JSON.stringify({ id, score: 0 }) + '\n').join(''))
+      ref.tier2.tests[t] = { ...score(0.5), source: { file: f } }
+      results.add(record({ kind: 'tier2', result: { test: t, score: score(0.9), items: { a: 1, b: 1, c: 0 }, reference: 'ref', pair: { p: 0.5, a_wins: 2, b_wins: 0, matched: 3 } } }))
+    }
+    writeFileSync(path.join(dir, 'seed.json'), JSON.stringify({ builds: [ref] }))
+    const lb = svc.get()
+    expect(lb.pairs['model-a-1x|ref'].gpqa).toEqual({ p: 0.5, a_wins: 2, b_wins: 0, matched: 3 })
+    // 3 tests x (2 wins, 1 tie): 6 wins, 0 losses over 9 matched items
+    expect(lb.pairs['model-a-1x|ref']['cat:reasoning']).toEqual({ p: 0.03125, a_wins: 6, b_wins: 0, matched: 9 })
+    expect(lb.pairs['model-a-1x|ref']['cat:overall']).toBeUndefined()
+  })
+
   it('points org logos at the cache, never at Hugging Face; no cached logo = no URL', () => {
     const { svc, dir } = setup({ builds: [seedBuild('model-a-1x')] })
     expect(svc.get().builds[0].org).toEqual({ id: 'org-a', name: 'Org A', logo: null })
