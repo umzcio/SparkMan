@@ -1001,7 +1001,7 @@ export interface LbLoad {
   rule: string
   /** total output tok/s at the held level */
   tokS: number | null
-  /** mean GPU power per node over the held level, W */
+  /** GPU power summed over the build's nodes during the held level, W (SparkMan's samples) */
   powerW: number | null
   tokPerJ: number | null
   date: string
