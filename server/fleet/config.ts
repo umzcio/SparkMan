@@ -18,8 +18,8 @@ export interface FleetFileConfig {
   stateDir?: string
   /** where NVIDIA's lifecycle tools are installed on every box */
   toolsDir?: string
-  /** ConnectX-7 groups (pairs, rings), head node first: a model served by the head spans the group */
-  groups?: { id: string; nodeIds: string[] }[]
+  /** ConnectX-7 groups (pairs, rings), head node first: a model served by the head spans the group; `label` is how pages name it */
+  groups?: { id: string; nodeIds: string[]; label?: string }[]
   /** the shelf the front fans cool (default 1, the top shelf) */
   fanShelf?: number
   /** update rings default to ring1 */
@@ -44,7 +44,7 @@ export interface FleetHost {
 }
 
 export interface FleetConfigResolved {
-  groups: { id: string; nodeIds: string[] }[]
+  groups: { id: string; nodeIds: string[]; label?: string }[]
   sshUser: string
   sshKeyPath: string
   toolsDir: string

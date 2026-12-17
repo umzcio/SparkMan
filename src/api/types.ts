@@ -494,7 +494,7 @@ export interface FailureInjection {
 }
 
 export type Topic =
-  | 'nodes' | 'deployments' | 'keys' | 'rules' | 'incidents' | 'updates' | 'rollouts' | 'activity' | 'failures' | 'benchmarks' | 'cooling' | 'network'
+  | 'nodes' | 'deployments' | 'keys' | 'rules' | 'incidents' | 'updates' | 'rollouts' | 'activity' | 'failures' | 'benchmarks' | 'cooling' | 'network' | 'leaderboard'
 
 export type SimEvent = { type: 'tick'; now: number } | { type: 'changed'; topic: Topic }
 
@@ -904,4 +904,227 @@ export interface JobStreamHandlers {
   onState: (job: Job) => void
   /** the connection dropped; the client reconnects by itself from the last offset */
   onDisconnect?: () => void
+}
+
+// ---------- leaderboard (every build we have measured, and the full suite's stored results) ----------
+// Served by GET /api/fleet/leaderboard: a seed of historic builds kept in the site's state folder (never in this
+// repository) merged with the results SparkMan stores itself. Host names travel only in this response.
+
+export type LbTestId = 'gpqa' | 'mmlu_pro' | 'aime2025' | 'ifeval' | 'livebench_coding' | 'bfcl_live' | 'bfcl_multi_turn' | 'ruler'
+export type LbCatId = 'overall' | 'reasoning' | 'coding' | 'tools'
+export type LbSpeedId = 'decode1' | 'decode2' | 'decode4' | 'prefill8k' | 'ttft'
+export type LbQuickId = 'quality' | 'toolEval' | 'tbench'
+
+/** Where a number comes from: a file (and line) for imported numbers, a stored result for SparkMan's own. */
+export interface LbSource {
+  file: string
+  where?: string
+}
+
+export interface LbMeasure {
+  value: number
+  unit: string
+  /** how it was measured, in words (streams, workload, temperature, harness) */
+  settings?: string
+  date?: string | null
+  source: LbSource
+  note?: string
+  n?: number
+}
+
+export interface LbTestScore {
+  mean: number
+  lo: number
+  hi: number
+  n: number
+  errored: number
+  date: string | null
+  label: string
+  suite: string
+  source: LbSource
+  flags?: string[]
+  started?: string | null
+  completed?: string | null
+  parts?: string[]
+  scorer?: string | null
+  judge?: string | null
+  commit?: string | null
+  patches?: string | null
+  image?: string | null
+}
+
+export interface LbInterval {
+  mean: number
+  lo: number
+  hi: number
+  n: number
+}
+
+export interface LbHistoryEntry {
+  date: string
+  what: string
+  result?: string
+  source: LbSource
+}
+
+export interface LbOrg {
+  /** Hugging Face organization id; null when the maker has no public org */
+  id: string | null
+  name: string
+  /** URL of the cached avatar served by SparkMan, or null (the page shows initials) */
+  logo: string | null
+}
+
+/** Which nodes ran a build: every host, the fleet.json groups they belong to, and per test / speed figure. */
+export interface LbHosts {
+  hosts: string[]
+  groups: string[]
+  tier2?: Partial<Record<LbTestId, { hosts: string[]; sources: string[]; complete: boolean }>>
+  speed?: Partial<Record<LbSpeedId, { hosts: string[]; source: string }>>
+}
+
+export type GateId = 'exact' | 'reuse' | 'needle'
+/** pass, fail, could not run, ran but unverifiable (never shown as a pass) */
+export type GateStatus = 'pass' | 'fail' | 'error' | 'unverifiable'
+
+export interface LbGate {
+  status: GateStatus
+  /** one line: what was checked and what came back */
+  detail: string
+  date: string
+  source: LbSource
+}
+
+export interface LbLoad {
+  /** highest concurrency that met the rule, null when none did */
+  held: number | null
+  rule: string
+  /** total output tok/s at the held level */
+  tokS: number | null
+  /** mean GPU power per node over the held level, W */
+  powerW: number | null
+  tokPerJ: number | null
+  date: string
+  source: LbSource
+}
+
+export interface LbBuild {
+  id: string
+  name: string
+  baseModel: string
+  family: string
+  origin: 'ours' | 'community'
+  recipeBy?: string | null
+  quant: string
+  quantDetail: string
+  engine: string
+  engineCommit?: string | null
+  engineDetail?: string | null
+  sparks: number
+  streams?: number | null
+  sizeGiB?: number | null
+  measured: string | null
+  firstMeasured: string | null
+  tier2: { tests: Partial<Record<LbTestId, LbTestScore>>; categories: Partial<Record<LbCatId, LbInterval>> }
+  speed: Partial<Record<LbSpeedId, LbMeasure>>
+  quick: Partial<Record<LbQuickId, LbMeasure>>
+  gates?: Partial<Record<GateId, LbGate>>
+  load?: LbLoad | null
+  extra: (LbMeasure & { label: string })[]
+  history: LbHistoryEntry[]
+  links: { label: string; href?: string; path?: string }[]
+  notes: string[]
+  org?: LbOrg | null
+  builderOrg?: LbOrg | null
+  tp?: { tp: number; ep?: number | null; source: LbSource } | null
+  ran: { t2First: string | null; t2Last: string | null; speedFirst: string | null; speedLast: string | null }
+  hosts?: LbHosts | null
+  /** SparkMan results merged into this row, newest first */
+  results?: string[]
+}
+
+export interface LbPairTest {
+  p: number
+  a_wins: number
+  b_wins: number
+  matched: number
+}
+
+export interface LbTestInfo {
+  id: LbTestId
+  label: string
+  short: string
+  items: string
+  category: LbCatId | 'instruction' | 'long'
+}
+
+export interface Leaderboard {
+  /** when the seed was made; null without a seed */
+  generated: string | null
+  /** the newest measurement in the data */
+  lastMeasured: string | null
+  suite: string
+  method: Record<string, unknown>
+  tests: LbTestInfo[]
+  builds: LbBuild[]
+  /** `${a}|${b}` → per test (and `cat:<id>`) paired sign tests */
+  pairs: Record<string, Partial<Record<string, LbPairTest>>>
+  /** fleet.json groups at request time (id → node ids) and their display labels */
+  groups: Record<string, string[]>
+  groupLabels: Record<string, string>
+  /** SparkMan results on file */
+  resultCount: number
+  /** why the seed is missing or unreadable, null when it loaded */
+  seedProblem: string | null
+}
+
+export type BenchResultKind = 'speed' | 'gate' | 'quality' | 'tool-eval' | 'tier2' | 'load'
+
+/** Everything a stored number was measured with. */
+export interface BenchResultSettings {
+  launcherId: string | null
+  launcherName: string | null
+  /** library entry the launcher serves */
+  modelKey: string | null
+  /** served model name */
+  model: string
+  engine: string
+  engineCommit: string | null
+  image: string | null
+  /** the launcher's start script and flags as text (env file contents), when readable */
+  flags: string | null
+  /** every node the run occupied, head first */
+  hosts: string[]
+  tp: number | null
+  /** concurrent streams the server admits */
+  streams: number | null
+  /** what was sent: prompts, sizes, sampling, reps */
+  workload: string
+  /** the harness and its version */
+  client: string
+}
+
+/** The build a result belongs to, as the run named it (a seed build id, or a new one). */
+export interface BenchResultBuild {
+  id: string
+  name: string
+  baseModel: string
+  origin: 'ours' | 'community'
+  quant: string
+  engine: string
+  sparks: number
+  org?: LbOrg | null
+}
+
+export interface BenchResultRecord {
+  id: string
+  build: BenchResultBuild
+  /** the full-suite run it came from, null for a single run */
+  suiteRunId: string | null
+  kind: BenchResultKind
+  startedAt: number
+  finishedAt: number
+  settings: BenchResultSettings
+  /** kind-specific: SpeedSuiteResult, GateResult, ... */
+  result: Record<string, unknown>
 }

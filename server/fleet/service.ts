@@ -17,6 +17,9 @@ import type { GatewayDb } from '../gateway/store.ts'
 import { deploymentRates, recentTokensPerSec } from '../gateway/stats.ts'
 import { BenchManager, type ResolvedTarget } from '../bench/manager.ts'
 import { runToolEval, type ToolEvalOptions } from '../bench/tooleval.ts'
+import { LeaderboardService } from '../bench/leaderboard.ts'
+import { LogoCache } from '../bench/logos.ts'
+import { ResultsStore } from '../bench/results.ts'
 import { SAMPLER_INTERVAL_S, SAMPLER_SCRIPT } from './sampler-script.ts'
 import { derivePoint, isFacts, isRawSample, liveStats, type NodeFacts, type RawSample } from './sample.ts'
 import { shq, type SshRunner } from './ssh.ts'
@@ -73,6 +76,8 @@ export interface FleetServiceOptions {
   cooling?: boolean
   /** the shared models library launchers deploy from (the site config's `library`) */
   library?: LibraryConfig | null
+  /** the leaderboard's site data (seed.json, site-hosts.json) and the logo cache; the leaderboard is off without it */
+  leaderboard?: { dir: string; logoDir: string; fetch?: typeof fetch }
 }
 
 /** The live fleet behind SparkMan's node pages: samplers, history and NVIDIA's tools over SSH. */
@@ -207,6 +212,12 @@ export class FleetService {
         }, db, this.now)
       : null
     this.jobs = cfg.jobsDir ? new JobStore(cfg.jobsDir) : null
+    this.results = new ResultsStore(db, () => this.changed('leaderboard'))
+    const lb = opts.leaderboard
+    this.logos = lb ? new LogoCache(lb.logoDir, { fetch: lb.fetch }) : null
+    this.leaderboard = lb
+      ? new LeaderboardService({ dir: lb.dir, results: this.results, logos: this.logos, groups: () => this.cfg.groups })
+      : null
     for (const host of cfg.hosts) {
       this.nodes.set(host.id, {
         host, facts: null, prev: null, last: null, point: null, lastSeen: 0, child: null, retryMs: 2000, restartTimer: null,
@@ -224,6 +235,10 @@ export class FleetService {
   readonly benches: BenchManager | null
   /** jobs started on this host with `pnpm job run` (read-only here) */
   readonly jobs: JobStore | null
+  /** the full suite's stored results */
+  readonly results: ResultsStore
+  readonly logos: LogoCache | null
+  readonly leaderboard: LeaderboardService | null
   private logCollector: LogCollector | null = null
   private archiveTimer: NodeJS.Timeout | null = null
   private archiving = false
@@ -614,7 +629,7 @@ export class FleetService {
 
   /** Areas this backend serves (the UI turns their pages live). */
   liveAreas(): string[] {
-    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.jobs ? ['jobs'] : []), ...this.extraAreas]
+    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.jobs ? ['jobs'] : []), ...(this.leaderboard ? ['leaderboard'] : []), ...this.extraAreas]
   }
 
   /** areas added by the other backends as they attach (alerts, updates, gateway, …) */

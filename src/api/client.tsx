@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
+  BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
@@ -91,6 +91,12 @@ export interface SparkManClient {
   setRackFan(patch: Partial<RackPolicy>): Promise<void>
   /** The fleet's switches (read-only): their health, every port and what is on it, and each node's own links. */
   getNetwork(): Promise<NetworkState>
+  /** Every build measured: the site's seed of historic results merged with the results SparkMan stores. */
+  getLeaderboard(): Promise<Leaderboard>
+  /** Stored full-suite results, oldest first (optionally one build's). */
+  listBenchResults(buildId?: string): Promise<BenchResultRecord[]>
+  /** Fetch every organization logo again into the server's cache. */
+  refreshLogos(): Promise<void>
   /** Background jobs started on the host with `pnpm job run`, newest first. */
   listJobs(): Promise<Job[]>
   /** A job and the last `tailBytes` (default 64 KB, at most 2 MB) of its output; null when there is no such job. */

@@ -2,6 +2,7 @@ import { validatePolicy, validateRackPolicy, type CoolingPolicy, type RackPolicy
 import { parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
+  BenchResultRecord,
   ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LibraryEntry, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
@@ -118,6 +119,7 @@ export class Simulator {
   private closers = new Map<string, () => void>()
   private cooling: CoolingSim
   private benches: SimBench[] = []
+  private benchResults: BenchResultRecord[] = []
   /** runs ever started per node + model + kind; seeds each run's jitter */
   private benchOrdinals = new Map<string, number>()
   /** id of the ongoing incident opened by each failure injection */
@@ -561,6 +563,11 @@ export class Simulator {
 
   getFailures(): FailureInjection {
     return { ...this.failures }
+  }
+
+  /** Results the simulated full suite stored (the leaderboard folds them in). */
+  getBenchResults(): BenchResultRecord[] {
+    return [...this.benchResults]
   }
 
   getBenchRuns(filter: BenchRunFilter = {}): BenchRun[] {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { BenchKind, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
@@ -323,6 +324,25 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     app.post(`${base}/benchmarks/:id/delete`, wrap((c) => {
       asConflict(() => b.delete(nid(c)))
       return { ok: true }
+    }))
+  }
+  if (fleet.leaderboard) {
+    const lb = fleet.leaderboard
+    const logos = fleet.logos
+    app.get(`${base}/leaderboard`, wrap(() => lb.get()))
+    app.get(`${base}/leaderboard/results`, wrap((c) => fleet.results.list(c.req.query('build') || undefined)))
+    app.get(`${base}/leaderboard/logos/:id`, (c) => {
+      const f = logos?.file(nid(c))
+      if (!f) return c.json({ error: 'No cached logo for that organization' }, 404)
+      return new Response(new Uint8Array(readFileSync(f.path)), {
+        headers: { 'content-type': f.contentType, 'cache-control': 'private, max-age=604800', 'x-content-type-options': 'nosniff' },
+      })
+    })
+    app.post(`${base}/leaderboard/logos/refresh`, wrap(async () => {
+      const orgs = [...new Set(lb.get().builds.flatMap((b) => [b.org?.id, b.builderOrg?.id]).filter((o): o is string => !!o))]
+      await logos?.refresh(orgs)
+      fleet.recordActivity('bench', `Leaderboard logos refreshed (${orgs.length} organizations)`)
+      return { ok: true, orgs: orgs.length }
     }))
   }
   if (fleet.jobs) {

@@ -38,6 +38,8 @@ export const qk = {
   coolingSeries: (range: TimeRange) => ['cooling', 'series', range] as const,
   network: ['network'] as const,
   jobs: ['jobs'] as const,
+  leaderboard: ['leaderboard'] as const,
+  benchResults: (build?: string) => ['leaderboard', 'results', build ?? null] as const,
 }
 
 const TOPIC_KEYS: Record<Topic, readonly (readonly unknown[])[]> = {
@@ -53,6 +55,7 @@ const TOPIC_KEYS: Record<Topic, readonly (readonly unknown[])[]> = {
   benchmarks: [['benchmarks']],
   cooling: [['cooling'], ['activity']],
   network: [['network']],
+  leaderboard: [['leaderboard']],
 }
 
 /** Mount once at the app root: ticks refresh live queries, change events refresh affected topics. */
@@ -216,6 +219,16 @@ export function useBenchRun(id: string | null) {
 }
 
 /** Jobs started with `pnpm job run`: polled, since nothing on the server announces a new one. */
+export function useLeaderboard() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.leaderboard, queryFn: () => c.getLeaderboard(), placeholderData: keepPreviousData, staleTime: 60_000 })
+}
+
+export function useBenchResults(buildId?: string) {
+  const c = useClient()
+  return useQuery({ queryKey: qk.benchResults(buildId), queryFn: () => c.listBenchResults(buildId), placeholderData: keepPreviousData })
+}
+
 export function useJobs() {
   const c = useClient()
   return useQuery({ queryKey: qk.jobs, queryFn: () => c.listJobs(), refetchInterval: 3000, placeholderData: keepPreviousData })

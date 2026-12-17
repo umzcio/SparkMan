@@ -1,6 +1,6 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
-  ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
+  BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
 } from './types'
@@ -29,6 +29,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling', setRackFan: 'cooling',
   getNetwork: 'network',
   listJobs: 'jobs', getJob: 'jobs', streamJob: 'jobs',
+  getLeaderboard: 'leaderboard', listBenchResults: 'leaderboard', refreshLogos: 'leaderboard',
   // the simulator's failure switches never exist on a real fleet
   getFailures: null, setFailures: null,
   subscribe: null,
@@ -336,6 +337,20 @@ export class LiveClient implements SparkManClient {
 
   async deleteBenchRun(id: string): Promise<void> {
     await call('POST', `/api/fleet/benchmarks/${enc(id)}/delete`)
+  }
+
+  // ---------- leaderboard ----------
+
+  getLeaderboard(): Promise<Leaderboard> {
+    return call('GET', '/api/fleet/leaderboard')
+  }
+
+  listBenchResults(buildId?: string): Promise<BenchResultRecord[]> {
+    return call('GET', `/api/fleet/leaderboard/results${buildId ? `?build=${enc(buildId)}` : ''}`)
+  }
+
+  async refreshLogos(): Promise<void> {
+    await call('POST', '/api/fleet/leaderboard/logos/refresh')
   }
 
   // ---------- jobs ----------

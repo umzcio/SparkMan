@@ -1,7 +1,7 @@
 import { DEFAULT_POLICY, DEFAULT_RACK_POLICY } from '@/lib/cooling'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
-  ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
+  BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
 } from './types'
@@ -106,6 +106,11 @@ export class NullClient implements SparkManClient {
   setFanZones(): Promise<void> { return notConnected('Cooling') }
   setRackFan(): Promise<void> { return notConnected('Cooling') }
   async getNetwork(): Promise<NetworkState> { return { switches: [], nodes: [] } }
+  async getLeaderboard(): Promise<Leaderboard> {
+    return { generated: null, lastMeasured: null, suite: '', method: {}, tests: [], builds: [], pairs: {}, groups: {}, groupLabels: {}, resultCount: 0, seedProblem: 'not connected' }
+  }
+  async listBenchResults(): Promise<BenchResultRecord[]> { return [] }
+  refreshLogos(): Promise<void> { return notConnected('The leaderboard') }
   async listJobs(): Promise<Job[]> { return [] }
   async getJob(): Promise<JobDetail | null> { return null }
   streamJob(): () => void { return () => {} }

@@ -2,6 +2,7 @@ import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
 import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange } from '../types'
 import { FLEET_CONFIG, NODE_SPECS } from './fixtures'
 import { MockJobs } from './jobs'
+import { mockLeaderboard } from './leaderboard'
 import { mockNetwork } from './network'
 import { SimError, type Simulator } from './simulator'
 
@@ -86,6 +87,9 @@ export class MockClient implements SparkManClient {
   setRackFan(patch: Partial<RackPolicy>) { return this.run(() => this.sim.setRackFan(patch)) }
   getNetwork() { return this.run(() => mockNetwork(this.sim.getNodes(), Date.now())) }
   listJobs() { return this.run(() => this.jobs.list()) }
+  getLeaderboard() { return this.run(() => mockLeaderboard(this.sim.getBenchResults())) }
+  listBenchResults(buildId?: string) { return this.run(() => this.sim.getBenchResults().filter((r) => !buildId || r.build.id === buildId)) }
+  refreshLogos() { return this.run(() => undefined) }
   getJob(id: string, tailBytes?: number) { return this.run(() => this.jobs.detail(id, tailBytes)) }
   streamJob(id: string, from: number, handlers: JobStreamHandlers) { return this.jobs.stream(id, from, handlers) }
   subscribe(listener: (e: ClientEvent) => void) { return this.sim.subscribe(listener) }

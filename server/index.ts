@@ -87,6 +87,8 @@ const fleet = fleetCfg
       rolloutApply: env.SPARKMAN_ROLLOUT_APPLY === '1',
       cooling: env.SPARKMAN_FAN !== '0',
       library: libraryConfig(),
+      // the leaderboard's site data lives beside the databases: bench/seed.json, bench/site-hosts.json, logo-cache/
+      ...(env.SPARKMAN_LEADERBOARD === '0' ? {} : { leaderboard: { dir: path.join(fleetDir, 'bench'), logoDir: path.join(fleetDir, 'logo-cache') } }),
       ...(gatewayDb ? { gateway: gatewayDb } : {}),
       ...(env.SPARKMAN_TOOL_EVAL_BIN && existsSync(env.SPARKMAN_TOOL_EVAL_BIN)
         ? { toolEval: { bin: env.SPARKMAN_TOOL_EVAL_BIN, user: env.SPARKMAN_TOOL_EVAL_USER || undefined, workDir: path.join(fleetDir, 'tool-eval') } }
