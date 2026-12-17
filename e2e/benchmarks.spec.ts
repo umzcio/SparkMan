@@ -78,7 +78,7 @@ test('cancel a running bench, keep its partial results, then delete it', async (
 })
 
 test('switching node and bench type updates the URL', async ({ page }) => {
-  await page.goto('/benchmarks')
+  await page.goto('/benchmarks?view=benches')
   await page.getByTestId('bench-node').click()
   await page.getByRole('option', { name: /dell-02/ }).click()
   await expect(page).toHaveURL(/node=dell-02/)
@@ -101,7 +101,7 @@ test('a worker resolves to its group and benches through the head', async ({ pag
 })
 
 test('the gateway benches every copy of a model and breaks the result down per copy', async ({ page }) => {
-  await page.goto('/benchmarks')
+  await page.goto('/benchmarks?view=benches')
   await page.getByTestId('bench-node').click()
   await page.getByRole('option', { name: /gpt-oss-120b.*2 copies/ }).click()
   await expect(page).toHaveURL(/node=gateway%3Adep-gptoss120|node=gateway:dep-gptoss120/)
@@ -117,4 +117,30 @@ test('the gateway benches every copy of a model and breaks the result down per c
   await expect(breakdown).toContainText('Per copy at 4 streams')
   await expect(breakdown).toContainText('spark-03')
   await expect(breakdown).toContainText('spark-06')
+})
+
+test('leaderboard: ranked builds, detail, compare and the site-table export', async ({ page }) => {
+  await page.goto('/benchmarks')
+  const board = page.getByTestId('leaderboard')
+  await expect(board.locator('tr[data-testid=lb-row]').first()).toBeVisible()
+  await expect(board.locator('tr[data-testid=lb-row]')).toHaveCount(8)
+  await expect(page.getByTestId('lb-picks')).toContainText('Top Tier 2 overall')
+  // a tab ranks by its own measure; builds without it sit unranked at the bottom
+  await page.getByTestId('lb-tab-speed').click()
+  await expect(page).toHaveURL(/cat=speed/)
+  await page.getByTestId('lb-tab-overall').click()
+  // detail
+  await board.locator('tr[data-testid=lb-row]').first().getByRole('button').first().click()
+  await expect(page.getByTestId('build-detail')).toBeVisible()
+  await expect(page.getByTestId('scorecard')).toBeVisible()
+  // compare + export
+  await page.getByTestId('view-compare').click()
+  await expect(page.getByTestId('compare')).toBeVisible()
+  await page.getByTestId('export-table').click()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied).toMatch(/^<Tbl n="1" wide caption="/)
+  expect(copied).toContain('</Tbl>')
+  // quick benches still reachable, and node links open them
+  await page.getByTestId('view-benches').click()
+  await expect(page.getByTestId('bench-target')).toBeVisible()
 })

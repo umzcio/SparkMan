@@ -13,6 +13,18 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Benchmarks is now a historic leaderboard of every build measured: ranks shared when 95% intervals overlap (as
+  arena.ai ranks), tabs for Overall, Coding, Reasoning, Tool use and Speed, filters (base model, engine, Spark count,
+  Spark group, ours or community), Ran and Sparks columns, organization logos, a score-vs-speed chart with its
+  frontier, a page per build (scorecard with intervals, when and where each test ran, speed with settings, history)
+  and a Compare view (deltas, exact sign tests, no winner named without shared tests). A Tier 2 lead is marked only at
+  p < 0.006 against the next build, a speed lead only at 3% or more. Every number names its source file or stored
+  result on hover. Historic builds come from a seed file in the fleet database folder (`bench/seed.json`, with
+  `bench/site-hosts.json` for which nodes ran what); logos are cached in `logo-cache/` and the page never calls
+  Hugging Face. The existing benches are under Quick benches, and links that name a node or bench kind still open them.
+- Compare › Copy as site table: the comparison as an MDX table in the form the research site's papers use
+  (`<Tbl>` with a caption that carries the suite, sampling, builds and speed settings; numbers right-aligned; only tests
+  every build ran; `<Best>` only where a lead passes the same rules as the page).
 - A °C/°F toggle for every temperature on screen: in Settings › Appearance beside the theme, in the Cooling page
   header, and in the command menu. It is a display preference kept in this browser (like the theme) and switches the
   page live; the server, API, database, alert rules and fan curves stay in °C. Node cards, node charts, the rack

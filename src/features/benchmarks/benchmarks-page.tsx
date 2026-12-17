@@ -1,5 +1,5 @@
 import { Cable, Network, Play, Timer } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useBenchRuns, useDeployments, useNodes, useStartBench } from '@/api/hooks'
 import type { BenchKind, StartBenchInput } from '@/api/types'
 import { NodeStatusDot } from '@/components/node-status-dot'
@@ -66,7 +66,7 @@ function TargetSummary({ target }: { target: BenchTarget }) {
   )
 }
 
-export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind }: { nodeId?: string; kind: BenchKind; onNode: (id: string) => void; onKind: (k: BenchKind) => void }) {
+export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind, nav }: { nodeId?: string; kind: BenchKind; onNode: (id: string) => void; onKind: (k: BenchKind) => void; nav?: ReactNode }) {
   const status = useBenchmarksStatus()
   const nodes = useNodes()
   const deployments = useDeployments()
@@ -142,6 +142,7 @@ export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind }: 
         }
       />
       <PageBody>
+        {nav}
         {!targets ? (
           <Skeleton className="h-96 w-full" />
         ) : !target ? (
