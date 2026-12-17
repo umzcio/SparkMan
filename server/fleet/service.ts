@@ -732,7 +732,7 @@ export class FleetService {
 
   /** Areas this backend serves (the UI turns their pages live). */
   liveAreas(): string[] {
-    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.jobs ? ['jobs'] : []), ...(this.leaderboard ? ['leaderboard'] : []), ...this.extraAreas]
+    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.jobs ? ['jobs'] : []), ...(this.leaderboard ? ['leaderboard'] : []), ...(this.suites ? ['suites'] : []), ...this.extraAreas]
   }
 
   /** areas added by the other backends as they attach (alerts, updates, gateway, …) */

@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
@@ -97,6 +97,14 @@ export interface SparkManClient {
   listBenchResults(buildId?: string): Promise<BenchResultRecord[]>
   /** Fetch every organization logo again into the server's cache. */
   refreshLogos(): Promise<void>
+  /** Full-suite runs, newest first. */
+  listSuites(): Promise<SuiteRun[]>
+  /** Launchers a full suite can run on, their replicas and why each can't run now. */
+  listSuiteTargets(): Promise<SuiteTarget[]>
+  startSuite(input: StartSuiteInput): Promise<SuiteRun>
+  cancelSuite(id: string): Promise<void>
+  /** Carry on an interrupted, failed or cancelled run (finished stages are kept). */
+  resumeSuite(id: string): Promise<SuiteRun>
   /** Background jobs started on the host with `pnpm job run`, newest first. */
   listJobs(): Promise<Job[]>
   /** A job and the last `tailBytes` (default 64 KB, at most 2 MB) of its output; null when there is no such job. */

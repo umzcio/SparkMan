@@ -26,6 +26,15 @@ match, and the commit is tagged `v<version>`.
   (`<Tbl>` with a caption that carries the suite, sampling, builds and speed settings; numbers right-aligned; only tests
   every build ran; `<Best>` only where a lead passes the same rules as the page).
 - On phones, a build page's speed settings read left-aligned under their label.
+- Benchmarks › Run suite: "Run full suite" on a launcher with a library model. SparkMan copies and checks the model,
+  starts every idle replica (launchers with the same library model, script and folder), checks they give the same
+  greedy reply, runs the speed suite (the engine playbook's: decode at 1/2/4 streams × temperature 0 and 0.7 × prose,
+  code and count, cold prefill 2K/8K/32K), the exact, reuse and needle gates, quick quality, tool eval, a load sweep
+  with AIPerf, and Tier 2 spread over the replicas and paired with a chosen build, then stops what it started. A
+  failed gate keeps Tier 2 from starting. The live view shows each stage's progress, hosts and an ETA from past runs;
+  the run is also on the Jobs page, results land on the leaderboard with their settings, and a run cut off by a
+  restart can be resumed. Tier 2 needs `SPARKMAN_EVALS_DIR` and `SPARKMAN_EVAL_USER`, the load step
+  `SPARKMAN_AIPERF_BIN`; without them those stages say why and are skipped. The demo mode simulates a run.
 - A °C/°F toggle for every temperature on screen: in Settings › Appearance beside the theme, in the Cooling page
   header, and in the command menu. It is a display preference kept in this browser (like the theme) and switches the
   page live; the server, API, database, alert rules and fan curves stay in °C. Node cards, node charts, the rack

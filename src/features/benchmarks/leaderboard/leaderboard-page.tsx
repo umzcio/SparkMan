@@ -9,8 +9,9 @@ import { CompareView } from './compare-view'
 import { BoardProvider, type Board, type Tab, defaultCompare, fmtDate, makeBoard } from './data'
 import { NO_FILTERS, type Filters } from './filters'
 import { LeaderboardView } from './leaderboard-view'
+import { RunSuiteView } from './run-view'
 
-export type View = 'board' | 'compare' | 'benches'
+export type View = 'board' | 'compare' | 'run' | 'benches'
 
 /** The view switch shared by every Benchmarks view, the existing quick benches included. */
 export function BenchViewTabs({ view, onView }: { view: View; onView: (v: View) => void }) {
@@ -22,6 +23,9 @@ export function BenchViewTabs({ view, onView }: { view: View; onView: (v: View) 
         </TabsTrigger>
         <TabsTrigger value="compare" className="px-3" data-testid="view-compare">
           Compare
+        </TabsTrigger>
+        <TabsTrigger value="run" className="px-3" data-testid="view-run">
+          Run suite
         </TabsTrigger>
         <TabsTrigger value="benches" className="px-3" data-testid="view-benches">
           Quick benches
@@ -37,6 +41,8 @@ export interface LeaderboardSearch {
   build?: string
   /** builds to compare as asked for in the URL (unknown ids are dropped) */
   ids?: string[]
+  /** the full-suite run shown in Run suite */
+  run?: string
 }
 
 export function LeaderboardPage({ search, onSearch }: { search: LeaderboardSearch; onSearch: (p: Partial<LeaderboardSearch>) => void }) {
@@ -53,7 +59,7 @@ export function LeaderboardPage({ search, onSearch }: { search: LeaderboardSearc
           board ? (
             <span data-testid="last-updated">
               Newest measurement {fmtDate(board.data.lastMeasured)} · {board.builds.length} builds · Tier 2 suite {board.data.suite}
-              {board.data.resultCount > 0 && ` · ${board.data.resultCount} SparkMan results`}
+              {board.data.resultCount > 0 && ` · ${board.data.resultCount} SparkMan result${board.data.resultCount === 1 ? '' : 's'}`}
             </span>
           ) : (
             'Every build we have measured'
@@ -104,9 +110,11 @@ function BoardViews({ board, search, onSearch }: { board: Board; search: Leaderb
   return (
     <BoardProvider value={board}>
       {search.view === 'board' && build ? (
-        <BuildDetail build={build} onBack={() => onSearch({ build: undefined })} onCompare={(next) => onSearch({ view: 'compare', build: undefined, ids: next })} />
+        <BuildDetail build={build} onBack={() => onSearch({ build: undefined })} onCompare={(next) => onSearch({ view: 'compare', build: undefined, ids: next })} onRun={(id) => onSearch({ view: 'run', build: id, run: undefined })} />
       ) : search.view === 'compare' && ids.length >= 2 ? (
         <CompareView ids={ids} onIds={(next) => onSearch({ ids: next })} onOpen={open} />
+      ) : search.view === 'run' ? (
+        <RunSuiteView buildId={search.build} runId={search.run} onRun={(id) => onSearch({ run: id })} onOpenBuild={(id) => onSearch({ view: 'board', build: id, run: undefined })} />
       ) : search.view === 'compare' ? (
         <EmptyState title="Fewer than two builds" description="Compare needs at least two builds on the leaderboard." />
       ) : (

@@ -1,7 +1,7 @@
 import { DEFAULT_POLICY, DEFAULT_RACK_POLICY } from '@/lib/cooling'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
-  BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
+  SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
 } from './types'
@@ -111,6 +111,11 @@ export class NullClient implements SparkManClient {
   }
   async listBenchResults(): Promise<BenchResultRecord[]> { return [] }
   refreshLogos(): Promise<void> { return notConnected('The leaderboard') }
+  async listSuites(): Promise<SuiteRun[]> { return [] }
+  async listSuiteTargets(): Promise<SuiteTarget[]> { return [] }
+  startSuite(): Promise<SuiteRun> { return notConnected('Run full suite') }
+  cancelSuite(): Promise<void> { return notConnected('Run full suite') }
+  resumeSuite(): Promise<SuiteRun> { return notConnected('Run full suite') }
   async listJobs(): Promise<Job[]> { return [] }
   async getJob(): Promise<JobDetail | null> { return null }
   streamJob(): () => void { return () => {} }

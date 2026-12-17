@@ -1,6 +1,6 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
-  BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
 } from './types'
@@ -30,6 +30,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   getNetwork: 'network',
   listJobs: 'jobs', getJob: 'jobs', streamJob: 'jobs',
   getLeaderboard: 'leaderboard', listBenchResults: 'leaderboard', refreshLogos: 'leaderboard',
+  listSuites: 'suites', listSuiteTargets: 'suites', startSuite: 'suites', cancelSuite: 'suites', resumeSuite: 'suites',
   // the simulator's failure switches never exist on a real fleet
   getFailures: null, setFailures: null,
   subscribe: null,
@@ -351,6 +352,26 @@ export class LiveClient implements SparkManClient {
 
   async refreshLogos(): Promise<void> {
     await call('POST', '/api/fleet/leaderboard/logos/refresh')
+  }
+
+  listSuites(): Promise<SuiteRun[]> {
+    return call('GET', '/api/fleet/suites')
+  }
+
+  listSuiteTargets(): Promise<SuiteTarget[]> {
+    return call('GET', '/api/fleet/suites/targets')
+  }
+
+  startSuite(input: StartSuiteInput): Promise<SuiteRun> {
+    return call('POST', '/api/fleet/suites', input)
+  }
+
+  async cancelSuite(id: string): Promise<void> {
+    await call('POST', `/api/fleet/suites/${enc(id)}/cancel`)
+  }
+
+  resumeSuite(id: string): Promise<SuiteRun> {
+    return call('POST', `/api/fleet/suites/${enc(id)}/resume`)
   }
 
   // ---------- jobs ----------

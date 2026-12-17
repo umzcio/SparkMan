@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -40,6 +40,8 @@ export const qk = {
   jobs: ['jobs'] as const,
   leaderboard: ['leaderboard'] as const,
   benchResults: (build?: string) => ['leaderboard', 'results', build ?? null] as const,
+  suites: ['benchmarks', 'suites'] as const,
+  suiteTargets: ['benchmarks', 'suites', 'targets'] as const,
 }
 
 const TOPIC_KEYS: Record<Topic, readonly (readonly unknown[])[]> = {
@@ -229,6 +231,16 @@ export function useBenchResults(buildId?: string) {
   return useQuery({ queryKey: qk.benchResults(buildId), queryFn: () => c.listBenchResults(buildId), placeholderData: keepPreviousData })
 }
 
+export function useSuites() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.suites, queryFn: () => c.listSuites(), placeholderData: keepPreviousData, refetchInterval: (q) => (q.state.data?.some((r) => r.status === 'running') ? 2000 : 15_000) })
+}
+
+export function useSuiteTargets() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.suiteTargets, queryFn: () => c.listSuiteTargets(), placeholderData: keepPreviousData, refetchInterval: 10_000 })
+}
+
 export function useJobs() {
   const c = useClient()
   return useQuery({ queryKey: qk.jobs, queryFn: () => c.listJobs(), refetchInterval: 3000, placeholderData: keepPreviousData })
@@ -236,13 +248,15 @@ export function useJobs() {
 
 // ---------- mutations ----------
 
-function useAction<V, R>(fn: (c: SparkManClient, v: V) => Promise<R>, success?: (r: R, v: V) => string | null) {
+function useAction<V, R>(fn: (c: SparkManClient, v: V) => Promise<R>, success?: (r: R, v: V) => string | null, invalidate: readonly (readonly unknown[])[] = []) {
   const c = useClient()
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: (v: V) => fn(c, v),
     onSuccess: (r, v) => {
       const msg = success?.(r, v)
       if (msg) toast.success(msg)
+      for (const key of invalidate) void qc.invalidateQueries({ queryKey: key })
     },
     onError: (e) => {
       toast.error(e instanceof Error ? e.message : String(e))
@@ -272,6 +286,9 @@ export const useRevokeKey = () => useAction((c, id: string) => c.revokeKey(id), 
 export const useResolveIncident = () => useAction((c, id: string) => c.resolveIncident(id), () => 'Incident resolved')
 export const useSetRuleEnabled = () =>
   useAction((c, v: { id: string; enabled: boolean }) => c.setAlertRuleEnabled(v.id, v.enabled), (_r, v) => (v.enabled ? 'Rule enabled' : 'Rule disabled'))
+export const useStartSuite = () => useAction((c, v: StartSuiteInput) => c.startSuite(v), (r) => `Full suite started on ${r.build.name}`, [qk.suites])
+export const useCancelSuite = () => useAction((c, id: string) => c.cancelSuite(id), () => 'Stopping the run; it will stop what it started', [qk.suites])
+export const useResumeSuite = () => useAction((c, id: string) => c.resumeSuite(id), (r) => `Resuming the full suite on ${r.build.name}`, [qk.suites])
 export const useStartRollout = () => useAction((c, v: StartRolloutInput) => c.startRollout(v), (r) => `${r.name} planned`)
 export const useApproveRollout = () => useAction((c, id: string) => c.approveRollout(id), () => 'Rollout approved')
 export const useCancelRollout = () => useAction((c, id: string) => c.cancelRollout(id), () => 'Rollout rejected')

@@ -5,7 +5,7 @@ import { TABS, type Tab } from '@/features/benchmarks/leaderboard/data'
 import { BenchViewTabs, LeaderboardPage, type View } from '@/features/benchmarks/leaderboard/leaderboard-page'
 import { BENCH_KINDS } from '@/lib/bench'
 
-const VIEWS: View[] = ['board', 'compare', 'benches']
+const VIEWS: View[] = ['board', 'compare', 'run', 'benches']
 
 interface Search {
   node?: string
@@ -14,6 +14,7 @@ interface Search {
   cat?: Tab
   build?: string
   ids?: string
+  run?: string
 }
 
 export const Route = createFileRoute('/benchmarks')({
@@ -24,12 +25,13 @@ export const Route = createFileRoute('/benchmarks')({
     cat: TABS.some((t) => t.id === s.cat) && s.cat !== 'overall' ? (s.cat as Tab) : undefined,
     build: typeof s.build === 'string' && s.build ? s.build : undefined,
     ids: typeof s.ids === 'string' && s.ids ? s.ids : undefined,
+    run: typeof s.run === 'string' && s.run ? s.run : undefined,
   }),
   component: BenchmarksRoute,
 })
 
 function BenchmarksRoute() {
-  const { node, kind: askedKind, view: askedView, cat = 'overall', build, ids } = Route.useSearch()
+  const { node, kind: askedKind, view: askedView, cat = 'overall', build, ids, run } = Route.useSearch()
   const kind = askedKind ?? 'decode'
   // links that name a node or a bench kind (bookmarks, older links) open the quick benches
   const view: View = askedView ?? (node || askedKind ? 'benches' : 'board')
@@ -48,13 +50,14 @@ function BenchmarksRoute() {
   }
   return (
     <LeaderboardPage
-      search={{ view, cat, build, ids: ids?.split(',') }}
+      search={{ view, cat, build, ids: ids?.split(','), run }}
       onSearch={(p) =>
         go({
           ...('view' in p ? { view: p.view === 'board' ? undefined : p.view } : {}),
           ...('cat' in p ? { cat: p.cat === 'overall' ? undefined : p.cat } : {}),
           ...('build' in p ? { build: p.build } : {}),
           ...('ids' in p ? { ids: p.ids?.join(',') } : {}),
+          ...('run' in p ? { run: p.run } : {}),
         })
       }
     />

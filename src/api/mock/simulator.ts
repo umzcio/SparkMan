@@ -570,6 +570,11 @@ export class Simulator {
     return [...this.benchResults]
   }
 
+  addBenchResult(r: BenchResultRecord): void {
+    this.benchResults.push(r)
+    this.changed('leaderboard')
+  }
+
   getBenchRuns(filter: BenchRunFilter = {}): BenchRun[] {
     const now = this.now()
     this.settleBenches(now)
