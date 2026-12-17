@@ -35,6 +35,7 @@ match, and the commit is tagged `v<version>`.
   the run is also on the Jobs page, results land on the leaderboard with their settings, and a run cut off by a
   restart can be resumed. Tier 2 needs `SPARKMAN_EVALS_DIR` and `SPARKMAN_EVAL_USER`, the load step
   `SPARKMAN_AIPERF_BIN`; without them those stages say why and are skipped. The demo mode simulates a run.
+- The install and eval playbooks point at Benchmarks › Run suite and say how to use it.
 - A °C/°F toggle for every temperature on screen: in Settings › Appearance beside the theme, in the Cooling page
   header, and in the command menu. It is a display preference kept in this browser (like the theme) and switches the
   page live; the server, API, database, alert rules and fan curves stay in °C. Node cards, node charts, the rack

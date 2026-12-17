@@ -163,7 +163,8 @@ started itself; a server started by hand shows up as "discovered" with no capabi
 
 1. The recipe's smoke test passed (its own "OK" line) and `GET http://<head>:<port>/v1/models` lists the served name.
 2. One request through the gateway with a real API key succeeds.
-3. Benchmarks only with the operator's go (SparkMan's Benchmarks page runs decode / prefill / quality).
+3. Benchmarks only with the operator's go: **Benchmarks › Run suite** measures the build end to end and puts it on
+   the leaderboard (`model-eval.md`); Quick benches run a single decode, prefill, quality or tool-eval check.
 4. **Report**: what's serving (name, nodes, context, variant, recipe commit, checkpoint revision), every change you
    made (files, configs, packages, groups, firewall, exports, permissions, keys), where the logs are, how to
    stop/start it (the launcher), anything left undone or risky.

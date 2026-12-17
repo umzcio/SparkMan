@@ -23,7 +23,30 @@ runners live; the SparkMan host), `<eval-user>` (the unprivileged account they r
 | 2. Capability baseline | once per model, on its fastest setup | the fixed suite below | one night |
 | 3. Deep | to answer a specific question | full CTF benchmarks, several agent harnesses, SWE-bench Verified | days |
 
-Tiers 0 and 1 run from SparkMan's Benchmarks page. Tier 2 runs from the evals repo on `<eval-host>`.
+Tiers 0 and 1 run from SparkMan's Benchmarks page (Quick benches). Tier 2 runs from the evals repo on
+`<eval-host>`, by hand or through **Benchmarks › Run suite** (below).
+
+### Run full suite (Benchmarks › Run suite)
+
+The standard way to measure a build from start to finish, once the operator has said go. It needs a launcher whose
+library model is set (`model-install.md` §7), so SparkMan can copy and check the weights on every node first.
+
+1. Pick the launcher. Its **replicas** are the launchers that serve the same library entry with the same start
+   script and folder on other nodes; every idle one is started and used for Tier 2. SparkMan checks that they all
+   give the same greedy reply before any of them takes work.
+2. Name the build (a new leaderboard row, or a run added to an existing build's history) and pick the build its
+   Tier 2 is paired with (an exact sign test per test; a lead is marked only at p < 0.006).
+3. Give the per-request field that turns drafting off (for example `draft`), or the exact gate can only say that
+   concurrent replies match and that drafting was not checked.
+4. Start it and watch the run view: copy, check and start; the speed suite (the engine playbook's
+   `api_gates.py bench`, ported); the exact, reuse and needle gates (a failed gate keeps Tier 2 from starting);
+   quick quality; tool eval; the AIPerf load sweep; Tier 2 spread over the replicas; then everything the run started
+   is stopped. The run is also on the Jobs page.
+5. Results land on the leaderboard with their settings; check the build page, then report as in §4.
+
+SparkMan's environment names the tools: `SPARKMAN_EVALS_DIR` and `SPARKMAN_EVAL_USER` (Tier 2),
+`SPARKMAN_AIPERF_BIN` (load), `SPARKMAN_NEEDLE_HAYSTACK` (optional; the needle's prose is otherwise fetched once).
+A stage whose tool is missing is skipped and says why.
 
 ## 2. The Tier 2 suite
 
