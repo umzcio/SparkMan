@@ -72,6 +72,7 @@ export function GatewayPage() {
                     <div className="flex flex-wrap gap-2">
                       <Badge variant="outline" className="font-mono">POST /v1/chat/completions</Badge>
                       <Badge variant="outline" className="font-mono">POST /v1/messages</Badge>
+                      <Badge variant="outline" className="font-mono">POST /v1/responses</Badge>
                       <Badge variant="outline" className="font-mono">GET /v1/models</Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">

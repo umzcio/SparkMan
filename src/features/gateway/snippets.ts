@@ -36,7 +36,7 @@ export function buildSnippets(baseUrl: string, models: { primary: string; coder:
         'name = "SparkMan"',
         `base_url = "${v1}"`,
         'env_key = "SPARKMAN_API_KEY"',
-        'wire_api = "chat"',
+        'wire_api = "responses"',
       ].join('\n'),
     },
     {

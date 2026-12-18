@@ -13,6 +13,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Gateway: the OpenAI Responses API (`POST /v1/responses`), for Codex, which no longer speaks Chat Completions. Same keys,
+  model scopes and failover as the other routes; usage and time to first token are recorded. Chaining on a stored
+  response (`previous_response_id`) is not supported. The Codex snippet now uses `wire_api = "responses"`.
 - Benchmarks is now a historic leaderboard of every build measured: ranks shared when 95% intervals overlap (as
   arena.ai ranks), tabs for Overall, Coding, Reasoning, Tool use and Speed, filters (base model, engine, Spark count,
   Spark group, ours or community), Ran and Sparks columns, organization logos, a score-vs-speed chart with its

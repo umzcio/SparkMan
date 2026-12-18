@@ -11,11 +11,18 @@ export interface Usage {
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
-/** usage from an OpenAI or Anthropic response body (or one streamed event). */
+/** usage from an OpenAI (Chat Completions or Responses) or Anthropic response body (or one streamed event). */
 export function usageOf(v: unknown): Usage | null {
   const o = (v ?? {}) as Record<string, unknown>
-  const u = (o.usage ?? (o.message as Record<string, unknown> | undefined)?.usage) as Record<string, unknown> | undefined
+  const u = (o.usage ?? (o.message as Record<string, unknown> | undefined)?.usage ?? (o.response as Record<string, unknown> | undefined)?.usage) as
+    | Record<string, unknown>
+    | undefined
   if (!u || typeof u !== 'object') return null
+  if (u.input_tokens_details && typeof u.input_tokens_details === 'object') {
+    // OpenAI Responses: input_tokens includes the cached ones
+    const details = u.input_tokens_details as Record<string, unknown>
+    return { promptTokens: num(u.input_tokens), cachedTokens: num(details.cached_tokens), completionTokens: num(u.output_tokens) }
+  }
   if ('input_tokens' in u || 'output_tokens' in u) {
     // Anthropic: input_tokens excludes cache reads and writes
     const cached = num(u.cache_read_input_tokens)
@@ -29,13 +36,15 @@ export function usageOf(v: unknown): Usage | null {
 export function isContentEvent(v: unknown): boolean {
   const o = (v ?? {}) as Record<string, unknown>
   if (o.type === 'content_block_delta') return true
+  // Responses: text, reasoning and tool-call argument deltas
+  if (typeof o.type === 'string' && o.type.startsWith('response.') && o.type.endsWith('.delta')) return true
   const choices = o.choices as { delta?: Record<string, unknown>; text?: string }[] | undefined
   return Array.isArray(choices) && choices.some((c) => Boolean(c.text) || Boolean(c.delta?.content) || Boolean(c.delta?.reasoning_content) || Boolean(c.delta?.reasoning) || Array.isArray(c.delta?.tool_calls))
 }
 
 /**
  * Follows an SSE stream byte for byte and keeps the running usage. Anthropic splits usage across
- * message_start (input) and message_delta (output); OpenAI sends it in the final chunk.
+ * message_start (input) and message_delta (output); OpenAI sends it in the final chunk (Responses: response.completed).
  */
 export class SseUsageTap {
   private buf = ''
@@ -93,7 +102,7 @@ export interface GatewayOptions {
   maxRouteAgeMs?: number
 }
 
-const PROXIED = new Set(['chat/completions', 'completions', 'embeddings', 'messages'])
+const PROXIED = new Set(['chat/completions', 'completions', 'embeddings', 'messages', 'responses'])
 
 function oaiError(c: Context, status: number, message: string, type = 'invalid_request_error') {
   return c.json({ error: { message, type, code: status } }, status as 400)

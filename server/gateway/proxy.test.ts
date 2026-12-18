@@ -21,6 +21,8 @@ describe('usage parsing', () => {
   it('reads OpenAI and Anthropic usage', () => {
     expect(usageOf({ usage: { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 64 } } })).toEqual({ promptTokens: 100, cachedTokens: 64, completionTokens: 20 })
     expect(usageOf({ usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 5 } })).toEqual({ promptTokens: 100, cachedTokens: 90, completionTokens: 5 })
+    expect(usageOf({ usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 64 }, output_tokens: 20 } })).toEqual({ promptTokens: 100, cachedTokens: 64, completionTokens: 20 })
+    expect(usageOf({ type: 'response.completed', response: { usage: { input_tokens: 50, input_tokens_details: { cached_tokens: 0 }, output_tokens: 7 } } })).toEqual({ promptTokens: 50, cachedTokens: 0, completionTokens: 7 })
     expect(usageOf({})).toBeNull()
   })
 
