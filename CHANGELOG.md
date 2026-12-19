@@ -130,6 +130,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Launchers: a failed start no longer turns "serving" because some other server answers on its port. Editing a failed
+  launcher's nodes, scripts or port sets it back to idle, and a launcher can't claim a head and port another launcher
+  is already serving from.
 - Network: a MikroTik switch's uplink no longer shows another MikroTik on the same fleet switch as its peer; ports
   are named by their LLDP neighbour first.
 - Launchers saved before capabilities existed listed without them, which broke their Edit form.

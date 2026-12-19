@@ -180,6 +180,48 @@ describe('launchers', () => {
     expect(k.state).toBe('idle')
   })
 
+  it('a failed start never turns serving because some other server answers on its port', async () => {
+    const { m, proc, serve } = setup()
+    const l = m.launchers.create(RING)
+    await m.startLauncher(l.id)
+    Object.assign(proc, { alive: false, exit: '1' })
+    await m.refresh()
+    expect(m.launchers.list()[0].state).toBe('failed')
+    serve(true) // not this launcher's server: its script is gone
+    await m.refresh()
+    expect(m.launchers.list()[0]).toMatchObject({ state: 'failed', detail: 'up-glm.sh exited 1', models: [] })
+  })
+
+  it('editing a failed launcher onto other nodes leaves it idle, and a server already there is not adopted', async () => {
+    const { m, proc, serve } = setup()
+    const l = m.launchers.create({ ...RING, name: 'moved', nodeIds: ['spark-04'] })
+    await m.startLauncher(l.id)
+    Object.assign(proc, { alive: false, pid: false, exit: '1' })
+    await m.refresh()
+    expect(m.launchers.list()[0].state).toBe('failed')
+    const { name, nodeIds, dir, startScript, stopScript, port, sudo, caps, maxOutput, notes } = { ...RING, name: 'moved' }
+    m.launchers.update(l.id, { name, nodeIds, dir, startScript, stopScript, port, sudo, caps, maxOutput, notes })
+    expect(m.launchers.list()[0]).toMatchObject({ state: 'idle', detail: null, models: [] })
+    serve(true) // something else serves on the new head's port
+    await m.refresh()
+    expect(m.launchers.list()[0].state).toBe('idle')
+  })
+
+  it('a launcher cannot claim a head and port another launcher is serving from', async () => {
+    const { m, proc, serve } = setup()
+    const a = m.launchers.create({ ...RING, name: 'a', nodeIds: ['spark-01'] })
+    await m.startLauncher(a.id)
+    serve(true)
+    await m.refresh()
+    expect(m.launchers.list().find((x) => x.id === a.id)!.state).toBe('serving')
+    // b shares a's head and port; a live process group on that head makes refresh look at b
+    const b = m.launchers.create({ ...RING, name: 'b', nodeIds: ['spark-01'] })
+    Object.assign(proc, { alive: true, pid: true, exit: '' })
+    await m.refresh()
+    expect(m.launchers.list().find((x) => x.id === b.id)).toMatchObject({ state: 'starting', models: [] })
+    expect(m.launchers.list().find((x) => x.id === a.id)!.state).toBe('serving')
+  })
+
   it('gives a script that exits 0 an hour to answer', async () => {
     const { m, proc, advance } = setup()
     const l = m.launchers.create(RING)

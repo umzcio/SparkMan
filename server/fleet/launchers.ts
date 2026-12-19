@@ -224,7 +224,10 @@ export class LauncherManager {
     // while it runs, only what describes the model may change; how it starts and stops is fixed
     const running = cur.state !== 'idle' && cur.state !== 'failed'
     if (running && LOCKED.some((k) => JSON.stringify(v[k]) !== JSON.stringify(cur[k]))) throw new Error(`Stop ${cur.name} before changing its nodes, folder, scripts, port, root setting or model`)
-    this.save({ ...cur, ...v })
+    // a failed start belongs to the old nodes and scripts: once those change there is nothing left to follow
+    const moved = cur.state === 'failed' && LOCKED.some((k) => JSON.stringify(v[k]) !== JSON.stringify(cur[k]))
+    this.save({ ...cur, ...v, ...(moved ? { state: 'idle' as const, detail: null, startedAt: null, models: [] } : {}) })
+    if (moved) this.host.changed('nodes')
     // a launcher that no longer uses a key has none: nothing is left to send it by mistake
     if (cur.engineKey && !v.engineKey) this.dropKey(cur)
     this.host.changed('deployments')
@@ -508,9 +511,13 @@ echo "$rc"`
       const alive = aliveS === '1'
       const hasPid = pidS === 'p'
       const exit = exitS === undefined || exitS === '' ? null : Number(exitS)
-      // idle means SparkMan didn't start it: only a live process group (SparkMan restarted mid-run) brings it back
-      if (l.state === 'idle' && !alive) return
-      const up = await this.models(head.ip, l.port, this.engineAuth(l))
+      // idle means SparkMan didn't start it, and failed means its start script is gone: only a live process group
+      // (SparkMan restarted mid-run, or a slow load that outlived the timeout) brings either back. Anything else
+      // answering on the port isn't this launcher's server.
+      if ((l.state === 'idle' || l.state === 'failed') && !alive) return
+      // another launcher already serving from this head and port owns what answers there
+      const taken = this.all().some((o) => o.id !== l.id && o.state === 'serving' && o.nodeIds[0] === head.id && o.port === l.port)
+      const up = taken ? null : await this.models(head.ip, l.port, this.engineAuth(l))
       const patch: Partial<Stored> = {}
       if (up) {
         Object.assign(patch, { state: 'serving', detail: null, models: up.ids, engine: up.engine, contextLength: up.contextLength || l.contextWindow || 0, misses: 0 })
