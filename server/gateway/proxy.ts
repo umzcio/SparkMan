@@ -100,6 +100,8 @@ export interface GatewayOptions {
   log?: (line: LogLine) => void
   /** how stale the route table may be before the gateway refuses to route */
   maxRouteAgeMs?: number
+  /** headers for the upstream of a deployment: a launcher's engine key (the client's own credentials are never passed on) */
+  engineAuth?: (deploymentId: string) => Record<string, string>
 }
 
 const PROXIED = new Set(['chat/completions', 'completions', 'embeddings', 'messages', 'responses'])
@@ -207,6 +209,7 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
         const v = c.req.header(h)
         if (v) headers[h] = v
       }
+      Object.assign(headers, opts.engineAuth?.(target.deploymentId) ?? {})
       inflight.set(target.baseUrl, (inflight.get(target.baseUrl) ?? 0) + 1)
       const release = () => inflight.set(target.baseUrl, Math.max(0, (inflight.get(target.baseUrl) ?? 1) - 1))
       let res: Response

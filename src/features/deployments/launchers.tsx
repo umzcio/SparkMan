@@ -1,6 +1,6 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Cable, ChevronRight, HardDriveDownload, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, ShieldCheck, Square, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Cable, ChevronRight, HardDriveDownload, KeyRound, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, ShieldCheck, Square, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { useArchiveLauncher, useDeleteLauncher, useDeployLauncherModel, useLauncherLog, useLaunchers, useLibrary, useNodes, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
+import { useArchiveLauncher, useDeleteLauncher, useDeployLauncherModel, useLauncherLog, useLaunchers, useLibrary, useNodes, useRotateLauncherKey, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
 import type { Launcher, LauncherInput, LauncherState, LibraryEntry, ModelCap, ModelDeploy } from '@/api/types'
 import { EmptyState, QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
@@ -139,11 +139,13 @@ export function LaunchersCard() {
   const remove = useDeleteLauncher()
   const archive = useArchiveLauncher()
   const deployModel = useDeployLauncherModel()
+  const rotateKey = useRotateLauncherKey()
   const nodes = useNodes()
   const [editing, setEditing] = useState<Launcher | 'new' | null>(null)
   const [logOf, setLogOf] = useState<Launcher | null>(null)
   const [stopping, setStopping] = useState<Launcher | null>(null)
   const [deleting, setDeleting] = useState<Launcher | null>(null)
+  const [rotating, setRotating] = useState<Launcher | null>(null)
   const [query, setQuery] = useState('')
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const [nodeFilter, setNodeFilter] = useState('all')
@@ -239,6 +241,12 @@ export function LaunchersCard() {
                         {/* one block, so the phone card layout keeps the lines together */}
                         <div className="min-w-0">
                         {l.sudo && <span className="mr-1 font-sans text-level-warn">root</span>}
+                        {l.engineKey && (
+                          <span className="mr-1 inline-flex items-center gap-0.5 font-sans text-muted-foreground" title={l.engineKeySet ? 'Engine key: set' : 'Engine key: not set yet (made at the next start)'}>
+                            <KeyRound className="size-3" aria-hidden />
+                            {l.engineKeySet ? 'key' : 'key not set'}
+                          </span>
+                        )}
                         {l.dir}/{l.startScript}
                         {l.stopScript && <div className="text-muted-foreground">{l.stopScript}</div>}
                         {l.model && (
@@ -294,6 +302,12 @@ export function LaunchersCard() {
                                 <DropdownMenuItem disabled={!canEdit(l) || deployModel.isPending} onSelect={() => deployModel.mutate(l.id)}>
                                   <HardDriveDownload />
                                   Copy model to nodes
+                                </DropdownMenuItem>
+                              )}
+                              {l.engineKey && (
+                                <DropdownMenuItem disabled={!canEdit(l) || rotateKey.isPending} onSelect={() => setRotating(l)}>
+                                  <KeyRound />
+                                  New engine key…
                                 </DropdownMenuItem>
                               )}
                               {l.state === 'failed' && (
@@ -371,6 +385,29 @@ export function LaunchersCard() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Dialog open={rotating !== null} onOpenChange={(o) => !o && setRotating(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>New engine key for {rotating?.name}?</DialogTitle>
+            <DialogDescription>
+              The engine gets the new key when you start it next; the old one stops working then. Anything that calls the engine directly with the old key is refused after that restart. SparkMan and the gateway switch over on their own.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRotating(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (rotating) rotateKey.mutate(rotating.id)
+                setRotating(null)
+              }}
+            >
+              Make a new key
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
         <DialogContent>
           <DialogHeader>
@@ -403,7 +440,7 @@ const CAP_LABELS: [ModelCap, string][] = [
   ['images', 'Read images'],
 ]
 
-const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', model: null }
+const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', model: null, engineKey: false }
 const NO_MODEL = '__none__'
 
 /** where the server puts an entry when the form leaves the folder empty (HF snapshots into the HF cache) */
@@ -426,7 +463,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const nodes = useNodes()
   const save = useSaveLauncher()
   const init = editing === 'new' ? EMPTY : editing
-  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, model: init.model ?? null })
+  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, model: init.model ?? null, engineKey: init.engineKey === true })
   const library = useLibrary()
   // partial downloads can't be served, so they are never offered
   const entries = (library.data ?? []).filter((e) => !e.problem)
@@ -453,7 +490,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
         <SheetDescription>SparkMan runs the start script on the head over SSH, detached, and the model counts as serving once the port answers /v1/models.</SheetDescription>
       </SheetHeader>
       <div className="flex flex-col gap-5 px-4">
-        {locked && <p className="text-sm text-muted-foreground">It’s running, so its nodes, folder, scripts, port, root setting and model are fixed until you stop it.</p>}
+        {locked && <p className="text-sm text-muted-foreground">It’s running, so its nodes, folder, scripts, port, root setting, model and engine key setting are fixed until you stop it.</p>}
         <div className="flex flex-col gap-2">
           <Label htmlFor="ln-name">Name</Label>
           <Input id="ln-name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="GLM ring (TensorFold)" required />
@@ -553,6 +590,24 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
           <Label htmlFor="ln-port">Port</Label>
           <Input id="ln-port" disabled={locked} className="w-32 font-mono" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} required />
           <p className="text-xs text-muted-foreground">Where the model answers OpenAI /v1/models on the head.</p>
+        </div>
+        <div className="flex items-start gap-2">
+          <Checkbox id="ln-engine-key" disabled={locked} checked={form.engineKey === true} onCheckedChange={(c) => set({ engineKey: c === true })} className="mt-0.5" />
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="ln-engine-key" className="font-normal">
+              Engine API key
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              For engines that need a key to listen beyond the head itself. SparkMan makes one, copies it to the head at each start, and passes its file to the start
+              script as <span className="font-mono">SPARKMAN_ENGINE_KEY_FILE</span> (use it as the engine’s key file). SparkMan and the gateway send it on every
+              call; it is never shown here.
+            </p>
+            {editing !== 'new' && editing.engineKey && (
+              <p className="text-xs" data-testid="engine-key-status">
+                Engine key: {editing.engineKeySet ? 'set' : 'not set (made at the next start)'}
+              </p>
+            )}
+          </div>
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="ln-maxout">Max output tokens</Label>

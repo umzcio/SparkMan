@@ -3,6 +3,7 @@ import type { Engine, Launcher, LauncherInput, LauncherModel, LauncherState, Mod
 import type { ModelDeployer } from '../models/deploy.ts'
 import { nodeDirFor, pathOf } from '../models/library.ts'
 import type { FleetDb } from './db.ts'
+import type { EngineKeys } from './engine-keys.ts'
 import { shq } from './ssh.ts'
 
 /**
@@ -42,13 +43,15 @@ const LOG_LINES = 400
 const PROBE_MS = 2500
 
 /** what a running launcher can't change */
-const LOCKED = ['nodeIds', 'dir', 'startScript', 'stopScript', 'port', 'sudo', 'model'] as const
+const LOCKED = ['nodeIds', 'dir', 'startScript', 'stopScript', 'port', 'sudo', 'model', 'engineKey'] as const
 const CAPS: ModelCap[] = ['tools', 'thinking', 'images']
 const DIR_RE = /^(~\/|\/)[A-Za-z0-9._/+-]*$/
 const SCRIPT_RE = /^[A-Za-z0-9._+-]+\.sh$/
 
 /** the run directory on the head, under the SSH user's home */
 const RUN = '"$HOME"/.cache/sparkman/launch'
+/** where the head keeps engine keys (0700 folder, 0600 files), under the SSH user's home */
+const KEYS = '"$HOME"/.cache/sparkman/keys'
 
 /** `~/x` → "$HOME"/'x' so the head's shell expands the home, everything else quoted */
 const dirArg = (dir: string) => (dir === '~/' ? '"$HOME"' : dir.startsWith('~/') ? `"$HOME"/${shq(dir.slice(2))}` : shq(dir))
@@ -92,7 +95,7 @@ export function validateLauncher(input: Partial<LauncherInput>, known: (id: stri
   const contextWindow = input.contextWindow == null || String(input.contextWindow) === '' ? null : Number(input.contextWindow)
   if (contextWindow !== null && (!Number.isInteger(contextWindow) || contextWindow < 1 || contextWindow > 100_000_000)) throw new Error('Context window must be a whole number of tokens')
   const caps = CAPS.filter((c) => Array.isArray(input.caps) && input.caps.includes(c))
-  return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, model: validateModel(input.model) }
+  return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, model: validateModel(input.model), engineKey: input.engineKey === true }
 }
 
 /** an entry key as people say it: org/name@rev for HF snapshots, the folder otherwise */
@@ -127,13 +130,16 @@ export class LauncherManager {
   /** the last model deploy per launcher, and how to cancel one in flight */
   private deploys = new Map<string, ModelDeploy>()
   private cancels = new Map<string, AbortController>()
+  /** engine keys (null: this SparkMan can't give launchers one) */
+  readonly keys: EngineKeys | null
 
-  constructor(host: LaunchHost, db: FleetDb, opts: { now?: () => number; fetch?: typeof fetch; deployer?: ModelDeployer | null } = {}) {
+  constructor(host: LaunchHost, db: FleetDb, opts: { now?: () => number; fetch?: typeof fetch; deployer?: ModelDeployer | null; keys?: EngineKeys | null } = {}) {
     this.host = host
     this.db = db
     this.now = opts.now ?? Date.now
     this.fetch = opts.fetch ?? fetch
     this.deployer = opts.deployer ?? null
+    this.keys = opts.keys ?? null
     db.db.exec('CREATE TABLE IF NOT EXISTS launchers (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
     this.backfillLastStarted()
   }
@@ -172,7 +178,10 @@ export class LauncherManager {
 
   list(): Launcher[] {
     // launchers saved before capabilities (or these fields) existed have none stored
-    return this.all().map(({ misses: _m, ...l }) => ({ ...l, caps: l.caps ?? [], lastStartedAt: l.lastStartedAt ?? null, archived: l.archived === true, model: l.model ?? null, deploy: this.deploys.get(l.id) ?? null }))
+    return this.all().map(({ misses: _m, ...l }) => ({
+      ...l, caps: l.caps ?? [], lastStartedAt: l.lastStartedAt ?? null, archived: l.archived === true, model: l.model ?? null, deploy: this.deploys.get(l.id) ?? null,
+      engineKey: l.engineKey === true, engineKeySet: this.keys?.has(l.id) ?? false,
+    }))
   }
 
   /** launchers holding their nodes: everything but idle */
@@ -186,6 +195,17 @@ export class LauncherManager {
   }
 
   private known = (id: string) => this.host.nodes().some((n) => n.id === id)
+
+  /** the launcher's engine key, when it uses one and has one */
+  engineKeyOf(l: { id: string; engineKey?: boolean }): string | null {
+    return l.engineKey && this.keys ? this.keys.read(l.id) : null
+  }
+
+  /** what a request to the launcher's own server carries: its engine key when it has one */
+  engineAuth(l: { id: string; engineKey?: boolean }): Record<string, string> {
+    const key = this.engineKeyOf(l)
+    return key ? { authorization: `Bearer ${key}` } : {}
+  }
 
   create(input: Partial<LauncherInput>): Launcher {
     const v = validateLauncher(input, this.known)
@@ -205,8 +225,31 @@ export class LauncherManager {
     const running = cur.state !== 'idle' && cur.state !== 'failed'
     if (running && LOCKED.some((k) => JSON.stringify(v[k]) !== JSON.stringify(cur[k]))) throw new Error(`Stop ${cur.name} before changing its nodes, folder, scripts, port, root setting or model`)
     this.save({ ...cur, ...v })
+    // a launcher that no longer uses a key has none: nothing is left to send it by mistake
+    if (cur.engineKey && !v.engineKey) this.dropKey(cur)
     this.host.changed('deployments')
     return this.list().find((x) => x.id === id)!
+  }
+
+  /**
+   * A new engine key, taken up at the next start. Only while stopped: a running engine keeps the key it started
+   * with, so SparkMan and the gateway would be locked out of it until a restart.
+   */
+  rotateKey(id: string): Launcher {
+    const l = this.get(id)
+    if (!l.engineKey) throw new Error(`${l.name} doesn't use an engine key; turn it on first`)
+    if (l.state !== 'idle' && l.state !== 'failed') throw new Error(`Stop ${l.name} before rotating its engine key (the running engine keeps the old one)`)
+    if (!this.keys) throw new Error('Engine keys are not set up on this SparkMan')
+    this.keys.rotate(id)
+    this.host.activity(`New engine key for ${l.name}; it takes effect at the next start`, l.nodeIds[0])
+    this.host.changed('deployments')
+    return this.list().find((x) => x.id === id)!
+  }
+
+  /** forget the launcher's key here and, best effort, on its head */
+  private dropKey(l: Stored): void {
+    this.keys?.remove(l.id)
+    void this.host.sh(l.nodeIds[0], `rm -f ${KEYS}/${shq(`${l.id}.key`)}`, { timeoutMs: 15_000 }).catch(() => {})
   }
 
   /** Move it into (or out of) the Archived section. Only idle or failed launchers are archived. */
@@ -222,6 +265,7 @@ export class LauncherManager {
     const cur = this.get(id)
     if (cur.state !== 'idle' && cur.state !== 'failed') throw new Error(`Stop ${cur.name} before deleting it`)
     this.db.db.prepare('DELETE FROM launchers WHERE id = ?').run(id)
+    if (cur.engineKey || this.keys?.has(id)) this.dropKey(cur)
     this.host.activity(`Removed launcher ${cur.name}`, cur.nodeIds[0])
     this.host.changed('deployments')
   }
@@ -323,6 +367,10 @@ export class LauncherManager {
   private async runStart(l: Stored): Promise<Launcher> {
     const id = l.id
     const head = l.nodeIds[0]
+    if (l.engineKey && !this.keys) throw new Error(`${l.name} uses an engine key, but engine keys are not set up on this SparkMan`)
+    // the key travels in this script, on SSH stdin: never on a command line, in the run log or in an error
+    const key = l.engineKey ? this.keys!.ensure(id) : null
+    const keyFile = `${KEYS}/${shq(`${id}.key`)}`
     const script = `set -e
 R=${RUN}; mkdir -p "$R"; D=${dirArg(l.dir)}
 [ -d "$D" ] || { echo "no folder $D"; exit 3; }
@@ -331,8 +379,13 @@ ${l.sudo ? `sudo -n true 2>/dev/null || { echo "$(id -un) can't sudo without a p
 if [ -s "$R/${l.id}.pid" ] && kill -0 -- -"$(cat "$R/${l.id}.pid")" 2>/dev/null; then echo running; exit 0; fi
 rm -f "$R/${l.id}.exit"
 ${l.model ? `export SPARKMAN_MODEL_DIR=${dirArg(l.model.dir)} SPARKMAN_MODEL_KEY=${shq(l.model.key)}` : ''}
+${key ? `( umask 077; mkdir -p ${KEYS}; chmod 700 ${KEYS}; rm -f ${keyFile}; cat > ${keyFile} <<'SPARKMAN_ENGINE_KEY'
+${key}
+SPARKMAN_ENGINE_KEY
+)
+export SPARKMAN_ENGINE_KEY_FILE=${keyFile}` : ''}
 echo "=== $(date -u +%FT%TZ) SparkMan: start ${l.startScript} in $D" > "$R/${l.id}.log"
-setsid bash -c 'cd "$1" && ${l.sudo ? 'sudo -n -H ' : ''}bash "./$2"; echo $? > "$3.exit"' _ "$D" ${shq(l.startScript)} "$R/${l.id}" >>"$R/${l.id}.log" 2>&1 </dev/null &
+setsid bash -c 'cd "$1" && ${l.sudo ? `sudo -n -H ${key ? 'env SPARKMAN_ENGINE_KEY_FILE="$SPARKMAN_ENGINE_KEY_FILE" ' : ''}` : ''}bash "./$2"; echo $? > "$3.exit"' _ "$D" ${shq(l.startScript)} "$R/${l.id}" >>"$R/${l.id}.log" 2>&1 </dev/null &
 echo $! > "$R/${l.id}.pid"
 echo started`
     this.busy.add(id)
@@ -400,19 +453,20 @@ echo "$rc"`
   async log(id: string): Promise<string> {
     const l = this.get(id)
     const r = await this.host.sh(l.nodeIds[0], `tail -n ${LOG_LINES} "$HOME"/.cache/sparkman/launch/${l.id}.log 2>/dev/null`, { timeoutMs: 15_000 })
-    return cleanLog(r.stdout)
+    // a start script may echo its own flags, key and all
+    return cleanLog(this.keys ? this.keys.redact(l.id, r.stdout) : r.stdout)
   }
 
-  private async getJson(url: string): Promise<unknown> {
-    const res = await this.fetch(url, { signal: AbortSignal.timeout(PROBE_MS) })
+  private async getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
+    const res = await this.fetch(url, { headers, signal: AbortSignal.timeout(PROBE_MS) })
     if (!res.ok) throw new Error(`${res.status}`)
     return res.json()
   }
 
   /** What the port serves, and its context window from wherever the engine reports it. */
-  private async models(ip: string, port: number): Promise<{ ids: string[]; engine: Engine; contextLength: number } | null> {
+  private async models(ip: string, port: number, auth: Record<string, string>): Promise<{ ids: string[]; engine: Engine; contextLength: number } | null> {
     const base = `http://${ip}:${port}`
-    const j = (await this.getJson(`${base}/v1/models`).catch(() => null)) as { data?: { id: string; owned_by?: string; max_model_len?: number }[] } | null
+    const j = (await this.getJson(`${base}/v1/models`, auth).catch(() => null)) as { data?: { id: string; owned_by?: string; max_model_len?: number }[] } | null
     if (!j || !Array.isArray(j.data)) return null
     const engine = engineOf(j.data[0]?.owned_by)
     // vLLM: max_model_len; TensorFold: /health; llama.cpp: /props; SGLang: /get_model_info
@@ -424,7 +478,7 @@ echo "$rc"`
         ['/get_model_info', (v) => v.context_length ?? v.max_total_num_tokens],
       ]
       for (const [path, pick] of probes) {
-        const v = (await this.getJson(`${base}${path}`).catch(() => null)) as Record<string, unknown> | null
+        const v = (await this.getJson(`${base}${path}`, auth).catch(() => null)) as Record<string, unknown> | null
         const n = v ? Number(pick(v)) : NaN
         if (Number.isFinite(n) && n > 0) {
           ctx = n
@@ -456,7 +510,7 @@ echo "$rc"`
       const exit = exitS === undefined || exitS === '' ? null : Number(exitS)
       // idle means SparkMan didn't start it: only a live process group (SparkMan restarted mid-run) brings it back
       if (l.state === 'idle' && !alive) return
-      const up = await this.models(head.ip, l.port)
+      const up = await this.models(head.ip, l.port, this.engineAuth(l))
       const patch: Partial<Stored> = {}
       if (up) {
         Object.assign(patch, { state: 'serving', detail: null, models: up.ids, engine: up.engine, contextLength: up.contextLength || l.contextWindow || 0, misses: 0 })

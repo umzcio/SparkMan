@@ -28,6 +28,8 @@ export interface SuiteHost {
   launchers(): Launcher[]
   /** `http://<head>:<port>/v1` */
   baseUrl(l: Launcher): string
+  /** the launcher's engine key, sent on every call to its server; null when it uses none */
+  engineKey?(l: Launcher): string | null
   /** why a node can't take a run now (held, busy, offline, drained), null when it is idle */
   nodeBusy(id: string, except?: string): string | null
   /** copy and check the launcher's model, then start it (returns once the start is under way) */
@@ -252,7 +254,8 @@ export class SuiteManager {
   }
 
   private target(l: Launcher): BenchTarget & { contextLength: number; nodeIds: string[] } {
-    return { baseUrl: this.host.baseUrl(l), model: l.models[0] ?? '', contextLength: l.contextLength || l.contextWindow || 0, nodeIds: l.nodeIds }
+    const key = this.host.engineKey?.(l) ?? null
+    return { baseUrl: this.host.baseUrl(l), model: l.models[0] ?? '', contextLength: l.contextLength || l.contextWindow || 0, nodeIds: l.nodeIds, ...(key ? { apiKey: key } : {}) }
   }
 
   private chat(l: Launcher, signal: AbortSignal): ChatFn {
@@ -263,7 +266,8 @@ export class SuiteManager {
   private jsonChat(l: Launcher, signal: AbortSignal): JsonChatFn {
     const t = this.target(l)
     return async (body) => {
-      const r = await fetch(`${t.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, model: t.model }), signal })
+      const headers = { 'content-type': 'application/json', ...(t.apiKey ? { authorization: `Bearer ${t.apiKey}` } : {}) }
+      const r = await fetch(`${t.baseUrl}/chat/completions`, { method: 'POST', headers, body: JSON.stringify({ ...body, model: t.model }), signal })
       if (!r.ok) throw new Error(`${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`)
       const j = (await r.json()) as { choices: { message: { role: string; content: string | null } }[]; usage: Awaited<ReturnType<JsonChatFn>>['usage'] }
       return { message: j.choices[0].message, usage: j.usage }
@@ -429,6 +433,8 @@ export class SuiteManager {
         }).catch(() => undefined)
         await runStage('load', p0.nodeIds, async () => {
           const a = this.host.aiperf
+          // not passed to AIPerf yet: as a command-line flag the key would show to every account on this host
+          if (this.host.engineKey?.(p0)) throw new SkipStage('not run on an engine with an API key yet (the key would be on AIPerf\'s command line)')
           const t0 = this.now()
           const r = await runLoadSweep({
             bin: a?.bin ?? null, user: a?.user, model: p0.models[0] ?? '', url: this.host.baseUrl(p0).replace(/\/v1$/, ''), tokenizer: a?.tokenizer(p0) ?? '',
@@ -482,7 +488,8 @@ export class SuiteManager {
       let finished = 0
       const tasks = ready.map((r, i) => {
         const l = this.launcher(r.launcherId)
-        return { name: r.nodeIds[0], baseUrl: this.host.baseUrl(l), conc: 4, ready: i === 0 ? primaryReady : Promise.resolve() }
+        const key = this.host.engineKey?.(l) ?? null
+        return { name: r.nodeIds[0], baseUrl: this.host.baseUrl(l), conc: 4, ready: i === 0 ? primaryReady : Promise.resolve(), ...(key ? { apiKey: key } : {}) }
       })
       const out = await t2.runAll({
         label, model: this.launcher(ready[0].launcherId).models[0] ?? '', tests: run.options.tests, quick: run.options.tier2Quick, signal,

@@ -176,6 +176,12 @@ export interface LauncherInput {
   notes: string
   /** the library entry it serves: copied to every node and checked before each start; null = the scripts find their own weights */
   model?: LauncherModel | null
+  /**
+   * SparkMan gives the engine an API key (for engines that need one to listen beyond loopback): the start script
+   * gets its file as SPARKMAN_ENGINE_KEY_FILE, and everything in SparkMan that calls the server sends it.
+   * Absent on launchers saved before this existed = false.
+   */
+  engineKey?: boolean
 }
 
 export interface Launcher extends LauncherInput {
@@ -195,6 +201,8 @@ export interface Launcher extends LauncherInput {
   archived: boolean
   /** the last model deploy (copy and hash check) since SparkMan started; null = none */
   deploy: ModelDeploy | null
+  /** whether SparkMan holds an engine key for it (the key itself is never sent to the browser) */
+  engineKeySet: boolean
 }
 
 export interface CatalogModel {

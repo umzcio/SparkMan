@@ -42,13 +42,14 @@ export function runToolEval(
     chownSync(opts.workDir, uid, uid)
     chownSync(out, uid, uid)
   }
+  // a real key goes in the environment (TOOL_EVAL_API_KEY), not on the command line where every account could read it
   const args = [
-    '--base-url', t.baseUrl, '--model', t.model, '--api-key', t.apiKey ?? 'none',
+    '--base-url', t.baseUrl, '--model', t.model, ...(t.apiKey ? [] : ['--api-key', 'none']),
     ...(suite === 'quick' ? ['--short'] : []), '--no-live', '--no-warmup', '--output-dir', out, '--json-file', path.join(out, 'report.json'),
   ]
   const [cmd, argv] = opts.user ? ['runuser', ['-u', opts.user, '--', opts.bin, ...args]] : [opts.bin, args]
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, argv, { cwd: out, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(cmd, argv, { cwd: out, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(t.apiKey ? { TOOL_EVAL_API_KEY: t.apiKey } : {}) } })
     const results: ToolEvalScenarioResult[] = []
     const category = new Map<string, ToolEvalCategory>()
     let lastError = ''
@@ -68,7 +69,10 @@ export function runToolEval(
         const total = e.total ?? 0
         onProgress(total ? results.length / total : 0, `Scenario ${results.length} of ${total || '?'}`, [...results])
       }
-      if (e.event === 'error') lastError = e.message ?? 'tool-eval-bench failed'
+      if (e.event === 'error') {
+        const msg = e.message ?? 'tool-eval-bench failed'
+        lastError = t.apiKey ? msg.split(t.apiKey).join('<key>') : msg
+      }
     }
     // events arrive on stderr (stdout carries the human report); read both
     createInterface({ input: child.stdout }).on('line', onLine)

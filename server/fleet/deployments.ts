@@ -2,6 +2,7 @@ import type { Deployment, DeploymentStatus, Engine, Launcher, LauncherState, Mod
 import { decodeSpeeds } from '../gateway/stats.ts'
 import type { GatewayDb, RouteTable, RouteTarget } from '../gateway/store.ts'
 import type { FleetDb } from './db.ts'
+import type { EngineKeys } from './engine-keys.ts'
 import { generatedTokens, TokenCounters } from './engine-metrics.ts'
 import { engineCounts, EngineUsage } from './engine-usage.ts'
 import { LauncherManager } from './launchers.ts'
@@ -50,7 +51,7 @@ export class DeploymentManager {
   /** models the user's own scripts start (any engine, any number of nodes) */
   readonly launchers: LauncherManager
 
-  constructor(host: DeployHost, db: FleetDb, gw: GatewayDb, opts: { now?: () => number; fetch?: typeof fetch; rates?: DeploymentManager['rates']; deployer?: ModelDeployer | null } = {}) {
+  constructor(host: DeployHost, db: FleetDb, gw: GatewayDb, opts: { now?: () => number; fetch?: typeof fetch; rates?: DeploymentManager['rates']; deployer?: ModelDeployer | null; keys?: EngineKeys | null } = {}) {
     this.host = host
     this.gw = gw
     this.now = opts.now ?? Date.now
@@ -58,7 +59,7 @@ export class DeploymentManager {
     this.fetch = opts.fetch ?? fetch
     this.rates = opts.rates ?? (() => new Map())
     this.engineUsage = new EngineUsage(db.db)
-    this.launchers = new LauncherManager(host, db, { now: this.now, fetch: this.fetch, deployer: opts.deployer ?? null })
+    this.launchers = new LauncherManager(host, db, { now: this.now, fetch: this.fetch, deployer: opts.deployer ?? null, keys: opts.keys ?? null })
   }
 
   start(): void {
@@ -113,8 +114,8 @@ export class DeploymentManager {
     return info
   }
 
-  /** One node's model servers. */
-  private async probe(node: { id: string; ip: string; memUsedGB: number | null }): Promise<Discovered[]> {
+  /** One node's model servers, except on `skip` (ports a launcher answers for: it polls them itself, with its key). */
+  private async probe(node: { id: string; ip: string; memUsedGB: number | null }, skip: Set<number> = new Set()): Promise<Discovered[]> {
     const out: Discovered[] = []
     const base = (port: number) => `http://${node.ip}:${port}`
     const make = (engine: Engine, port: number, name: string, status: DeploymentStatus, extra: Partial<Deployment> = {}, upstream = name): Discovered => {
@@ -130,7 +131,7 @@ export class DeploymentManager {
       }
     }
     // llama-swap fronts its engines: every configured model is routable (it loads on demand); loaded ones are deployments
-    const swap = (await this.getJson(`${base(9090)}/v1/models`).catch(() => null)) as { data?: { id: string }[] } | null
+    const swap = skip.has(9090) ? null : ((await this.getJson(`${base(9090)}/v1/models`).catch(() => null)) as { data?: { id: string }[] } | null)
     if (swap?.data) {
       const running = (await this.getJson(`${base(9090)}/running`).catch(() => null)) as { running?: { model: string; state: string }[] } | null
       const state = new Map((running?.running ?? []).map((r) => [r.model, r.state]))
@@ -142,7 +143,7 @@ export class DeploymentManager {
       }
       return out
     }
-    const ollama = (await this.getJson(`${base(11434)}/api/tags`).catch(() => null)) as { models?: { name: string; digest?: string; details?: { quantization_level?: string } }[] } | null
+    const ollama = skip.has(11434) ? null : ((await this.getJson(`${base(11434)}/api/tags`).catch(() => null)) as { models?: { name: string; digest?: string; details?: { quantization_level?: string } }[] } | null)
     for (const m of ollama?.models ?? []) {
       const show = await this.ollamaShow(base(11434), m.name, m.digest ?? '')
       const d = make('Ollama', 11434, m.name, 'serving', { quant: m.details?.quantization_level ?? '', contextLength: show.contextLength })
@@ -150,6 +151,7 @@ export class DeploymentManager {
       out.push(d)
     }
     for (const [engine, port] of [['vLLM', 8000], ['SGLang', 30000], ['TensorFold', 8888]] as [Engine, number][]) {
+      if (skip.has(port)) continue
       const v = (await this.getJson(`${base(port)}/v1/models`).catch(() => null)) as { data?: { id: string; max_model_len?: number }[] } | null
       for (const m of v?.data ?? []) out.push(make(engine, port, m.id, 'serving', { contextLength: m.max_model_len ?? 0 }))
     }
@@ -164,7 +166,9 @@ export class DeploymentManager {
     // a launcher's own server is reported (and routed) once, as the launcher
     const ownedByLauncher = (nodeId: string, d: Discovered) =>
       launched.some((l) => l.nodeIds[0] === nodeId && (d.dep.port === l.port || l.models.includes(d.dep.model)))
-    this.discovered = (await Promise.all(nodes.map((n) => this.probe(n).then((ds) => ds.filter((d) => !ownedByLauncher(n.id, d))).catch(() => [])))).flat()
+    // ports a launcher answers for are its own to poll (with its engine key, if it has one)
+    const held = (nodeId: string) => new Set(launched.filter((l) => l.nodeIds[0] === nodeId).map((l) => l.port))
+    this.discovered = (await Promise.all(nodes.map((n) => this.probe(n, held(n.id)).then((ds) => ds.filter((d) => !ownedByLauncher(n.id, d))).catch(() => [])))).flat()
     const routes = this.publishRoutes()
     await this.sampleEngines(routes)
     this.speeds = decodeSpeeds(this.gw, this.now())
@@ -178,6 +182,17 @@ export class DeploymentManager {
   republish(): void {
     this.publishRoutes()
     this.host.changed('deployments')
+  }
+
+  /** what a request to a deployment's server carries: a launcher's engine key when it uses one, nothing otherwise */
+  engineAuth(deploymentId: string): Record<string, string> {
+    const key = this.engineKeyOf(deploymentId)
+    return key ? { authorization: `Bearer ${key}` } : {}
+  }
+
+  engineKeyOf(deploymentId: string): string | null {
+    const l = this.launchers.list().find((x) => x.id === deploymentId)
+    return l ? this.launchers.engineKeyOf(l) : null
   }
 
   /** Read each serving engine's token counter once (a launcher serving several models is one server). */
@@ -195,7 +210,7 @@ export class DeploymentManager {
     const t = this.now()
     await Promise.all(
       [...servers].map(async ([id, { url, model }]) => {
-        const res = await this.fetch(url, { signal: AbortSignal.timeout(PROBE_MS) }).catch(() => null)
+        const res = await this.fetch(url, { headers: this.engineAuth(id), signal: AbortSignal.timeout(PROBE_MS) }).catch(() => null)
         const text = res?.ok ? await res.text().catch(() => null) : null
         this.counters.record(id, t, text === null ? null : generatedTokens(text))
         this.engineUsage.record(id, model, t, text === null ? null : engineCounts(text))

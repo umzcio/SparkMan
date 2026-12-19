@@ -279,6 +279,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_FLEET_CONFIG` | `/etc/sparkman/fleet.json` | Site config; without it the console uses the simulator |
 | `SPARKMAN_FLEET` | (on) | `0` ignores the site config |
 | `SPARKMAN_FLEET_DB_DIR` | `~/.sparkman` | Fleet, logs and gateway SQLite files |
+| `SPARKMAN_SECRETS_DIR` | `secrets/` beside the site config | Launchers' engine API keys (one 0600 file each); the console and the gateway must see the same folder |
 | `SPARKMAN_JOBS_DIR` | `/var/lib/sparkman/jobs` | Jobs folder when the site config has no `jobsDir` (server and `pnpm job` alike) |
 | `SPARKMAN_USERS_FILE` | `/etc/sparkman/users.json` | Console accounts; sign-in is on when it exists |
 | `SPARKMAN_AUTH` | (on) | `0` turns sign-in off |

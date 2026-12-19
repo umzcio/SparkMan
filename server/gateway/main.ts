@@ -5,6 +5,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
+import { EngineKeys } from '../fleet/engine-keys.ts'
 import { LogStore } from '../fleet/logs.ts'
 import { createGatewayApp } from './proxy.ts'
 import { GatewayDb } from './store.ts'
@@ -20,7 +21,9 @@ if (!['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
 
 const db = new GatewayDb(path.join(dir, 'gateway.db'))
 const logs = env.SPARKMAN_LOGS === '0' ? null : new LogStore(path.join(dir, 'logs.db'))
-const app = createGatewayApp(db, { ...(logs ? { log: (l) => logs.add(l) } : {}) })
+// launchers' engine keys: read from the secrets folder per request (cached until a key file changes)
+const keys = new EngineKeys()
+const app = createGatewayApp(db, { ...(logs ? { log: (l) => logs.add(l) } : {}), engineAuth: (id) => keys.auth(id) })
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan gateway listening on http://${hostname}:${info.port} (state in ${dir})`)
 })

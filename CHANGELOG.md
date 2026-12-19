@@ -13,6 +13,14 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Launchers: engine API keys, for engines that refuse to listen beyond loopback without one. With **Engine API key**
+  on, SparkMan makes one key per launcher (kept in a 0600 file in the secrets folder, `SPARKMAN_SECRETS_DIR`, default
+  `secrets/` beside the site config), writes it 0600 on the head at each start over SSH stdin, and passes its path
+  to the start script as `SPARKMAN_ENGINE_KEY_FILE`. Status polls, the token-counter scrape, the gateway, the quick
+  benches and the full suite send it (tool-eval and Tier 2 get it through the environment, never as an argument);
+  the full suite's AIPerf load step is skipped for such a launcher. The key never appears in the databases, the route
+  table, API responses, the activity feed or logs; the launcher shows only whether it has one. **New engine key…**
+  replaces it while the launcher is stopped. Clients still use gateway keys; their credentials are never passed on.
 - Gateway: the OpenAI Responses API (`POST /v1/responses`), for Codex, which no longer speaks Chat Completions. Same keys,
   model scopes and failover as the other routes; usage and time to first token are recorded. Chaining on a stored
   response (`previous_response_id`) is not supported. The Codex snippet now uses `wire_api = "responses"`.

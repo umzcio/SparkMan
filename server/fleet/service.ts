@@ -32,6 +32,7 @@ import { jobFiles, newJobId, readJobRecord, writeJobRecord } from './jobs.ts'
 import { SAMPLER_INTERVAL_S, SAMPLER_SCRIPT } from './sampler-script.ts'
 import { derivePoint, isFacts, isRawSample, liveStats, type NodeFacts, type RawSample } from './sample.ts'
 import { shq, type SshRunner } from './ssh.ts'
+import { EngineKeys } from './engine-keys.ts'
 import { ModelDeployer } from '../models/deploy.ts'
 import { Library, type LibraryConfig } from '../models/library.ts'
 import {
@@ -85,6 +86,8 @@ export interface FleetServiceOptions {
   cooling?: boolean
   /** the shared models library launchers deploy from (the site config's `library`) */
   library?: LibraryConfig | null
+  /** launchers' engine keys (default: the secrets folder beside the site config) */
+  engineKeys?: EngineKeys
   /** the leaderboard's site data (seed.json, site-hosts.json) and the logo cache; the leaderboard is off without it */
   leaderboard?: { dir: string; logoDir: string; fetch?: typeof fetch }
   /** the full suite's tools on this host (each part is skipped, with the reason, when its tool is missing) */
@@ -206,6 +209,7 @@ export class FleetService {
           changed: (topic) => this.changed(topic),
         }, db, gw, {
           now: this.now,
+          keys: opts.engineKeys ?? new EngineKeys(),
           rates: () => deploymentRates(gw, this.now()),
           deployer: opts.library
             ? new ModelDeployer({
@@ -273,6 +277,7 @@ export class FleetService {
     return new SuiteManager({
       launchers: () => dm.launchers.list(),
       baseUrl: (l) => `http://${ip(l.nodeIds[0])}:${l.port}/v1`,
+      engineKey: (l) => dm.launchers.engineKeyOf(l),
       nodeBusy: (id, except) => {
         const rt = this.nodes.get(id)
         if (!rt) return `${id} is not in the fleet`
@@ -768,7 +773,9 @@ export class FleetService {
     }
     const replica = dep.replicas.find((r) => r.nodeIds.includes(input.nodeId)) ?? dep.replicas[0]
     const route = routes.find((r) => r.t.nodeIds[0] === replica.nodeIds[0]) ?? routes[0]
-    return { ...base, baseUrl: route.t.baseUrl, model: route.t.upstreamModel, nodeId: replica.nodeIds[0], nodeIds: replica.nodeIds }
+    // a launcher with an engine key is only reachable with it
+    const key = this.deployments!.engineKeyOf(dep.id)
+    return { ...base, baseUrl: route.t.baseUrl, model: route.t.upstreamModel, nodeId: replica.nodeIds[0], nodeIds: replica.nodeIds, ...(key ? { apiKey: key } : {}) }
   }
 
   recordActivity(kind: ActivityEvent['kind'], text: string, nodeId: string | null = null): void {

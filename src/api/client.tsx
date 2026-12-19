@@ -37,6 +37,8 @@ export interface SparkManClient {
   deleteLauncher(id: string): Promise<void>
   startLauncher(id: string): Promise<Launcher>
   archiveLauncher(id: string, archived: boolean): Promise<Launcher>
+  /** a new engine key for a stopped launcher, used from its next start */
+  rotateLauncherKey(id: string): Promise<Launcher>
   /** copy and check a launcher's library model on its nodes without starting it (repairs files that fail) */
   deployLauncherModel(id: string): Promise<Launcher>
   /** entries of the shared models library that have a hash list */

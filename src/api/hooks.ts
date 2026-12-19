@@ -277,6 +277,7 @@ export const useSaveLauncher = () =>
   useAction((c, v: { id: string | null; input: LauncherInput }) => (v.id ? c.updateLauncher(v.id, v.input) : c.createLauncher(v.input)), (l, v) => (v.id ? `${l.name} saved` : `${l.name} added`))
 export const useDeleteLauncher = () => useAction((c, id: string) => c.deleteLauncher(id), () => 'Launcher removed')
 export const useArchiveLauncher = () => useAction((c, v: { id: string; archived: boolean }) => c.archiveLauncher(v.id, v.archived), (l) => `${l.archived ? 'Archived' : 'Unarchived'} ${l.name}`)
+export const useRotateLauncherKey = () => useAction((c, id: string) => c.rotateLauncherKey(id), (l) => `New engine key for ${l.name}; it takes effect at the next start`)
 export const useDeployLauncherModel = () => useAction((c, id: string) => c.deployLauncherModel(id), (l) => `Copying the model of ${l.name} to its nodes`)
 export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id), (l) => `Starting ${l.name}`)
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')

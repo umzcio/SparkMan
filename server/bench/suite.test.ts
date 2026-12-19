@@ -13,7 +13,7 @@ function launcher(id: string, nodeIds: string[], over: Partial<Launcher> = {}): 
   return {
     id, name: `L ${id}`, nodeIds, dir: '~/serve/model-a', startScript: 'start.sh', stopScript: null, port: 8000, sudo: false, caps: [], maxOutput: null, notes: '',
     model: { key: 'Org__model-a', dir: '~/models/model-a' }, state: 'idle', detail: null, startedAt: null, models: [], engine: 'TensorFold', contextLength: 0,
-    lastStartedAt: null, archived: false, deploy: null, ...over,
+    lastStartedAt: null, archived: false, deploy: null, engineKeySet: false, ...over,
   }
 }
 

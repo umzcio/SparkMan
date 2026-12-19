@@ -153,7 +153,13 @@ started itself; a server started by hand shows up as "discovered" with no capabi
    `name`, `nodeIds` (head first, every node it occupies), `dir`, `startScript` (the wrapper), `stopScript`
    (the recipe's stop), `port`, `sudo` (false unless the scripts need root), `model` (`{key, dir}`: the library
    entry and its folder on every node, §3), `caps` (`tools`, `thinking`, `images`), `maxOutput`, `contextWindow`,
-   `notes` (recipe, commit, revision, layout).
+   `notes` (recipe, commit, revision, layout), `engineKey` (true for an engine that needs an API key, below).
+   **Engine API key**: some engines refuse to listen beyond loopback without a key, and then answer only requests
+   that carry it. With `engineKey` on, SparkMan makes a key, writes it (0600) on the head at each start and passes
+   its path to the start script as `SPARKMAN_ENGINE_KEY_FILE`; the script hands that file to the engine (its key-file
+   flag, or read into its key setting inside the script; never put the key itself in a file in the recipe folder).
+   SparkMan's polls, the gateway and the benches then send it. Clients use the gateway with a gateway key; nothing
+   outside SparkMan needs the engine key. **New engine key…** in the launcher's menu replaces it (while stopped).
 2. Stop the hand-started server (the recipe's `stop.sh`), then start the model **from the launcher**. Check the
    deployment shows the right context and capabilities and that the gateway routes its served name.
 3. Restarting SparkMan for any reason: restart `sparkman` only. `sparkman-gateway` carries clients' in-flight

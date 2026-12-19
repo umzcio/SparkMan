@@ -238,6 +238,7 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       if (typeof b.archived !== 'boolean') return c.json({ error: 'archived must be true or false' }, 400)
       return conflict(() => deps.launchers.archive(nid(c), b.archived as boolean))
     }))
+    app.post(`${base}/launchers/:id/rotate-key`, wrap((c) => conflict(() => deps.launchers.rotateKey(nid(c)))))
     app.post(`${base}/launchers/:id/stop`, wrap(async (c) => { await conflict(() => deps.stopDeployment(nid(c))); return { ok: true } }))
     app.get(`${base}/launchers/:id/log`, wrap(async (c) => ({ text: await conflict(() => deps.launchers.log(nid(c))) })))
     app.get(`${base}/gateway/info`, wrap((c): GatewayInfo => {

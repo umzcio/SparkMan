@@ -384,12 +384,12 @@ export class Simulator {
     if (!/^[\w.+-]+\.sh$/.test(startScript)) throw new SimError('invalid', 'Start script must be a file name ending in .sh, in that folder')
     const port = Number(input.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SimError('invalid', 'Port must be 1–65535')
-    return { name, nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), model: input.model ?? null }
+    return { name, nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), model: input.model ?? null, engineKey: input.engineKey === true }
   }
 
   createLauncher(input: Partial<LauncherInput>): Launcher {
     const v = this.launcherInput(input, null)
-    const l: Launcher = { ...v, id: `ln-${++this.counter}`, state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0, lastStartedAt: null, archived: false, deploy: null }
+    const l: Launcher = { ...v, id: `ln-${++this.counter}`, state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0, lastStartedAt: null, archived: false, deploy: null, engineKeySet: false }
     this.launchers.push(l)
     this.log('deploy', `Added launcher ${l.name} (${l.nodeIds.join(' + ')})`, l.nodeIds[0])
     this.changed('deployments')
@@ -406,7 +406,7 @@ export class Simulator {
   updateLauncher(id: string, input: Partial<LauncherInput>): Launcher {
     this.requireLauncher(id, 'editing')
     const v = this.launcherInput(input, id)
-    this.launchers = this.launchers.map((l) => (l.id === id ? { ...l, ...v } : l))
+    this.launchers = this.launchers.map((l) => (l.id === id ? { ...l, ...v, engineKeySet: v.engineKey ? l.engineKeySet : false } : l))
     this.changed('deployments')
     return this.getLaunchers().find((x) => x.id === id)!
   }
@@ -431,7 +431,7 @@ export class Simulator {
       id: l.id, model: 'gpt-oss-20b', engine: 'TensorFold', replicas: [{ id: `${l.id}-r0`, nodeIds: [...l.nodeIds] }], memoryGBPerNode: 60,
       trafficWeight: 0.3, peakTokensPerSec: 700, peakRps: 1, createdAgoMs: 0, status: 'pending', statusSince: now, createdAt: now, launcherId: l.id, label: l.name,
     })
-    this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, lastStartedAt: now } : x))
+    this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, lastStartedAt: now, engineKeySet: x.engineKeySet || x.engineKey === true } : x))
     this.log('deploy', `Starting ${l.name} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
     this.changed('deployments', 'nodes')
     return this.getLaunchers().find((x) => x.id === id)!
@@ -453,6 +453,16 @@ export class Simulator {
   deployLauncherModel(id: string): Launcher {
     const l = this.requireLauncher(id, null)
     if (!l.model) throw new SimError('conflict', `${l.name} has no library model`)
+    return this.getLaunchers().find((x) => x.id === id)!
+  }
+
+  rotateLauncherKey(id: string): Launcher {
+    const l = this.requireLauncher(id, null)
+    if (!l.engineKey) throw new SimError('conflict', `${l.name} doesn't use an engine key; turn it on first`)
+    if (l.state !== 'idle' && l.state !== 'failed') throw new SimError('conflict', `Stop ${l.name} before rotating its engine key (the running engine keeps the old one)`)
+    this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, engineKeySet: true } : x))
+    this.log('deploy', `New engine key for ${l.name}; it takes effect at the next start`, l.nodeIds[0])
+    this.changed('deployments')
     return this.getLaunchers().find((x) => x.id === id)!
   }
 

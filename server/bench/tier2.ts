@@ -25,6 +25,8 @@ export interface Tier2Replica {
   baseUrl: string
   /** concurrent requests (the streams the server admits) */
   conc: number
+  /** the server's API key (a launcher's engine key), handed to the runners as SPARK_API_KEY */
+  apiKey?: string
   /** the replica takes work once this settles (a replica still busy with other stages) */
   ready?: Promise<void>
 }
@@ -124,19 +126,21 @@ export class Tier2Runner {
     return path.join(this.o.evalsDir, 'results')
   }
 
-  private run(args: string[], signal?: AbortSignal): Promise<{ code: number; out: string }> {
+  private run(args: string[], signal?: AbortSignal, apiKey?: string): Promise<{ code: number; out: string }> {
     return new Promise((resolve) => {
-      const env = { ...process.env, EVAL_USER: this.o.evalUser }
+      const env = { ...process.env, EVAL_USER: this.o.evalUser, ...(apiKey ? { SPARK_API_KEY: apiKey } : {}) }
       const child = (this.o.spawn ?? ((c, a, opts) => nodeSpawn(c, a, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] })))(this.o.python, args, { cwd: this.o.evalsDir, env })
       let out = ''
       child.stdout?.on('data', (d) => (out = (out + String(d)).slice(-20_000)))
       child.stderr?.on('data', (d) => (out = (out + String(d)).slice(-20_000)))
       const kill = () => child.kill('SIGTERM')
       signal?.addEventListener('abort', kill, { once: true })
-      child.on('error', (e) => resolve({ code: 127, out: `${out}\n${e.message}` }))
+      // the output ends up in failure reasons: a runner that echoes its environment must not show the key
+      const clean = (t: string) => (apiKey ? t.split(apiKey).join('<engine key>') : t)
+      child.on('error', (e) => resolve({ code: 127, out: clean(`${out}\n${e.message}`) }))
       child.on('close', (code) => {
         signal?.removeEventListener('abort', kill)
-        resolve({ code: code ?? 1, out })
+        resolve({ code: code ?? 1, out: clean(out) })
       })
     })
   }
@@ -166,7 +170,7 @@ export class Tier2Runner {
         const part = partOf(test)
         p.onProgress?.({ test, replica: r.name, state: 'running' })
         const res = await this.run(['run.py', '--label', part, '--model', p.model, '--base-url', r.baseUrl, '--tier', '2', '--only', test,
-          '--conc', String(r.conc), '--timeout', String(this.o.timeout), '--note', `${p.note} Part ${test} on ${r.name}.`, ...(p.quick ? ['--quick'] : [])], p.signal)
+          '--conc', String(r.conc), '--timeout', String(this.o.timeout), '--note', `${p.note} Part ${test} on ${r.name}.`, ...(p.quick ? ['--quick'] : [])], p.signal, r.apiKey)
         const dir = p.quick ? `quick-${part}` : part
         let items = readItems(path.join(this.resultsDir, dir, `${test}.jsonl`))
         if (!items) {
@@ -177,7 +181,7 @@ export class Tier2Runner {
         }
         if (items.errored > 0 && !p.quick) {
           p.onProgress?.({ test, replica: r.name, state: 'retrying', detail: `${items.errored} errored samples` })
-          await this.run(['retry.py', '--label', dir, '--test', test, '--base-url', r.baseUrl, '--conc', String(r.conc), '--timeout', String(this.o.timeout)], p.signal)
+          await this.run(['retry.py', '--label', dir, '--test', test, '--base-url', r.baseUrl, '--conc', String(r.conc), '--timeout', String(this.o.timeout)], p.signal, r.apiKey)
           items = readItems(path.join(this.resultsDir, dir, `${test}.jsonl`)) ?? items
         }
         done.push(test)

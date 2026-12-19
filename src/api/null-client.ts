@@ -45,6 +45,7 @@ export class NullClient implements SparkManClient {
   deleteLauncher(): Promise<void> { return notConnected('Deployments') }
   startLauncher(): Promise<Launcher> { return notConnected('Deployments') }
   archiveLauncher(): Promise<Launcher> { return notConnected('Deployments') }
+  rotateLauncherKey(): Promise<Launcher> { return notConnected('Deployments') }
   deployLauncherModel(): Promise<Launcher> { return notConnected('Deployments') }
   async listLibrary(): Promise<LibraryEntry[]> { return [] }
   getLauncherLog(): Promise<string> { return notConnected('Deployments') }
