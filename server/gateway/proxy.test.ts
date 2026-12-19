@@ -147,7 +147,9 @@ describe('gateway', () => {
     const open = db.createKey('open', null)
     expect(db.listKeys().find((k) => k.id === open.key.id)).toMatchObject({ rateLimitRpm: null, models: null })
     for (let i = 0; i < 5; i++) expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(200)
+    // an unlimited key records no hits, so a new limit of 1 lets one request through, then refuses
     db.updateKey(open.key.id, { rpm: 1 })
+    expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(200)
     expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(429)
     db.updateKey(open.key.id, { rpm: null })
     expect((await post('/v1/chat/completions', { model: 'qwen' }, `Bearer ${open.secret}`)).status).toBe(200)
