@@ -9,6 +9,8 @@ interface LogsSearch {
   range?: TimeRange
   live?: false
   view?: 'visualize'
+  /** show the logs of this incident's time window */
+  incident?: string
 }
 
 export const Route = createFileRoute('/logs')({
@@ -17,6 +19,7 @@ export const Route = createFileRoute('/logs')({
     range: LOG_RANGES.includes(s.range as TimeRange) ? (s.range as TimeRange) : undefined,
     live: s.live === false || s.live === 'false' ? false : undefined,
     view: s.view === 'visualize' ? 'visualize' : undefined,
+    incident: typeof s.incident === 'string' && s.incident ? s.incident : undefined,
   }),
   component: LogsRoute,
 })
@@ -25,7 +28,7 @@ function LogsRoute() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const [around, setAround] = useState<number | undefined>()
-  const state: LogExplorerState = { query: search.q ?? '', range: search.range ?? '1h', live: search.live ?? true, view: search.view ?? 'list', around }
+  const state: LogExplorerState = { query: search.q ?? '', range: search.range ?? '1h', live: search.live ?? true, view: search.view ?? 'list', around, incident: search.incident }
 
   const onChange = (patch: Partial<LogExplorerState>) => {
     if ('around' in patch) setAround(patch.around)
@@ -37,6 +40,7 @@ function LogsRoute() {
         ...('range' in patch ? { range: patch.range === '1h' ? undefined : patch.range } : {}),
         ...('live' in patch ? { live: patch.live ? undefined : (false as const) } : {}),
         ...('view' in patch ? { view: patch.view === 'visualize' ? ('visualize' as const) : undefined } : {}),
+        ...('incident' in patch ? { incident: patch.incident || undefined } : {}),
       }),
     })
   }

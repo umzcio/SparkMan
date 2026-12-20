@@ -1,4 +1,5 @@
 import { DEFAULT_POLICY, DEFAULT_RACK_POLICY } from '@/lib/cooling'
+import { logQueryWindow } from '@/lib/log-query'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
   SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
@@ -65,8 +66,7 @@ export class NullClient implements SparkManClient {
   updateKey(): Promise<ApiKey> { return notConnected('API keys') }
   revokeKey(): Promise<void> { return notConnected('API keys') }
   async queryLogs(input: LogQueryInput): Promise<LogQueryResult> {
-    const to = Date.now()
-    const from = input.around !== undefined ? input.around - 60_000 : to - RANGE_MS[input.range]
+    const { from, to } = logQueryWindow(input, Date.now(), RANGE_MS[input.range])
     return { lines: [], histogram: [], total: 0, truncated: false, bands: [], from, to }
   }
   async listIncidents(): Promise<Incident[]> { return [] }

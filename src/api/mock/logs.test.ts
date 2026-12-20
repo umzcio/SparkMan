@@ -30,7 +30,7 @@ describe('log generator', () => {
   })
 
   it('xid windows emit NVRM Xid kernel errors for the window node', () => {
-    const w: LogWorld = { ...base, windows: [{ from: NOW - 60_000, to: NOW + 60_000, nodeId: 'spark-05', kind: 'xid', label: 'Xid 31 on spark-05' }] }
+    const w: LogWorld = { ...base, windows: [{ id: 'inc-x', from: NOW - 60_000, to: NOW + 60_000, nodeId: 'spark-05', kind: 'xid', label: 'Xid 31 on spark-05' }] }
     const lines = Array.from({ length: 6 }, (_, i) => linesForSlot(w, slotOf(NOW) - i)).flat()
     const xid = lines.filter((l) => l.message.includes('NVRM: Xid'))
     expect(xid.length).toBeGreaterThan(0)

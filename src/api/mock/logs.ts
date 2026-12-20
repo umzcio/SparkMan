@@ -9,6 +9,8 @@ export const MAX_SCAN_SLOTS = 20_000
 export const GATEWAY_HOST = 'sparkman-gw'
 
 export interface LogWindow {
+  /** the incident this window belongs to */
+  id: string
   from: number
   to: number | null
   nodeId: string | null

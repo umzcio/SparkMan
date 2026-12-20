@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Logs: the chart's **Incidents** count opens a list of those incidents (severity, node, start and end, open or
+  resolved). Picking one, or clicking its shaded band on the chart, shows the logs from five minutes before it started
+  to two minutes after it ended, filtered to its node when it has one, with a **Details** button for its timeline and
+  **Clear** to go back. Hovering the chart names the incidents under the pointer. An incident's **View related logs**
+  on the Alerts page now opens that same window.
 - Launchers: engine API keys, for engines that refuse to listen beyond loopback without one. With **Engine API key**
   on, SparkMan makes one key per launcher (kept in a 0600 file in the secrets folder, `SPARKMAN_SECRETS_DIR`, default
   `secrets/` beside the site config), writes it 0600 on the head at each start over SSH stdin, and passes its path

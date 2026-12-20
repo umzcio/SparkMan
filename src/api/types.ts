@@ -272,10 +272,14 @@ export interface LogQueryInput {
   range: TimeRange
   /** when set, ignore range and show ±60 s around this timestamp */
   around?: number
+  /** when set (and around isn't), ignore range and show from..to; no `to` means up to now */
+  window?: { from: number; to?: number }
   limit?: number
 }
 
 export interface LogIncidentBand {
+  /** the incident's id */
+  id: string
   from: number
   to: number
   label: string

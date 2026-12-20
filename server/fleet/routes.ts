@@ -87,7 +87,12 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     const body = (await c.req.json().catch(() => ({}))) as Partial<LogQueryInput>
     if (typeof body.query !== 'string' || !RANGES.has(body.range as TimeRange)) return c.json({ error: 'query and range are required' }, 400)
     if (body.around !== undefined && typeof body.around !== 'number') return c.json({ error: 'around must be a timestamp' }, 400)
-    return fleet.queryLogs({ query: body.query.slice(0, 2000), range: body.range as TimeRange, around: body.around, limit: typeof body.limit === 'number' ? body.limit : undefined })
+    const w = body.window
+    if (w !== undefined && (typeof w !== 'object' || w === null || !Number.isFinite(w.from) || (w.to !== undefined && !(Number.isFinite(w.to) && w.to >= w.from)))) {
+      return c.json({ error: 'window needs a from timestamp and an optional later to' }, 400)
+    }
+    const window = w && { from: w.from, ...(w.to !== undefined ? { to: w.to } : {}) }
+    return fleet.queryLogs({ query: body.query.slice(0, 2000), range: body.range as TimeRange, around: body.around, window, limit: typeof body.limit === 'number' ? body.limit : undefined })
   }))
   app.get(`${base}/incidents`, wrap(() => fleet.alerts.list()))
   app.post(`${base}/incidents/:id/resolve`, wrap((c) => {

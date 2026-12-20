@@ -1,5 +1,5 @@
 import { validatePolicy, validateRackPolicy, type CoolingPolicy, type RackPolicy, type Thermal } from '@/lib/cooling'
-import { parseLogQuery } from '@/lib/log-query'
+import { logQueryWindow, parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
   BenchResultRecord,
@@ -165,7 +165,7 @@ export class Simulator {
 
     this.incidents = INCIDENT_SPECS.map((s) => {
       const startedAt = now - s.startedAgoMs
-      const window: LogWindow = { from: startedAt, to: s.durationMs === null ? null : startedAt + s.durationMs, nodeId: s.nodeId, kind: s.logKind, label: s.title }
+      const window: LogWindow = { id: s.id, from: startedAt, to: s.durationMs === null ? null : startedAt + s.durationMs, nodeId: s.nodeId, kind: s.logKind, label: s.title }
       this.windows.push(window)
       if (s.logKind === 'gateway-5xx') this.gatewayErrorWindows.push({ from: window.from, to: window.to })
       if (s.durationMs === null) {
@@ -522,8 +522,7 @@ export class Simulator {
 
   queryLogs(input: LogQueryInput): LogQueryResult {
     const now = this.now()
-    const from = input.around !== undefined ? input.around - 60_000 : now - RANGE_MS[input.range]
-    const to = input.around !== undefined ? Math.min(input.around + 60_000, now) : now
+    const { from, to } = logQueryWindow(input, now, RANGE_MS[input.range])
     const query = parseLogQuery(input.query)
     const world = this.logWorld()
     const { lines, truncated } = queryLogs(world, { from, to, query, limit: input.limit ?? 200 })
@@ -531,7 +530,7 @@ export class Simulator {
     const total = histogram.reduce((s, b) => s + b.error + b.warn + b.info + b.debug, 0)
     const bands = this.windows
       .filter((w) => w.from <= to && (w.to === null || w.to >= from))
-      .map((w) => ({ from: Math.max(w.from, from), to: Math.min(w.to ?? now, to), label: w.label }))
+      .map((w) => ({ id: w.id, from: Math.max(w.from, from), to: Math.min(w.to ?? now, to), label: w.label }))
     return { lines, histogram, total, truncated, bands, from, to }
   }
 
@@ -883,7 +882,7 @@ export class Simulator {
     if (patch.gatewayErrors !== undefined && patch.gatewayErrors !== this.failures.gatewayErrors) {
       if (patch.gatewayErrors) {
         const gw = { from: now, to: null as number | null }
-        const win: LogWindow = { from: now, to: null, nodeId: 'spark-03', kind: 'gateway-5xx', label: 'Gateway 5xx (injected)' }
+        const win: LogWindow = { id: 'inj-5xx', from: now, to: null, nodeId: 'spark-03', kind: 'gateway-5xx', label: 'Gateway 5xx (injected)' }
         this.gatewayErrorWindows.push(gw)
         this.windows.push(win)
         this.openInjected('gatewayErrors', 'inj-5xx', 'Gateway 5xx rate above 2 %', 'critical', null, 'rule-5xx', '5xx rate crossed 2 %', () => {
@@ -897,7 +896,7 @@ export class Simulator {
     }
     if (patch.xidStorm !== undefined && patch.xidStorm !== this.failures.xidStorm) {
       if (patch.xidStorm) {
-        const win: LogWindow = { from: now, to: null, nodeId: 'gx10-03', kind: 'xid', label: 'Xid storm on gx10-03 (injected)' }
+        const win: LogWindow = { id: 'inj-xid', from: now, to: null, nodeId: 'gx10-03', kind: 'xid', label: 'Xid storm on gx10-03 (injected)' }
         this.windows.push(win)
         this.openInjected('xidStorm', 'inj-xid', 'Xid 31 storm on gx10-03', 'critical', 'gx10-03', 'rule-xid', 'NVRM: Xid 31 repeated', () => {
           win.to = this.now()

@@ -46,7 +46,7 @@ export function IncidentSheet({ incident, onClose }: { incident: Incident | null
             </ol>
             <SheetFooter className="flex-row gap-2">
               <Button variant="outline" asChild>
-                <Link to="/logs" search={{ q: incident.nodeId ? `host:${incident.nodeId}` : 'source:gateway level:error', range: '24h' }}>
+                <Link to="/logs" search={{ incident: incident.id, q: incident.nodeId ? `host:${incident.nodeId}` : undefined }}>
                   View related logs
                 </Link>
               </Button>

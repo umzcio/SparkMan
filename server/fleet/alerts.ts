@@ -156,7 +156,7 @@ export class AlertEngine {
   /** Incident windows for the log histogram. */
   bands(): LogIncidentBand[] {
     const now = this.now()
-    return this.list().map((i) => ({ from: i.startedAt, to: i.resolvedAt ?? now, label: i.title }))
+    return this.list().map((i) => ({ id: i.id, from: i.startedAt, to: i.resolvedAt ?? now, label: i.title }))
   }
 
   private save(inc: Incident): void {

@@ -57,6 +57,20 @@ describe('LogStore', () => {
     expect(s.query({ query: '', range: '15m', around: NOW - 2000 }, NOW).lines).toHaveLength(3)
   })
 
+  it('an explicit window ignores the range, stops at now, and clips incident bands to it', () => {
+    const s = new LogStore(':memory:')
+    s.add(line({ ts: NOW - 3 * 3_600_000, message: 'early' }))
+    s.add(line({ ts: NOW - 2 * 3_600_000, message: 'during' }))
+    s.add(line({ ts: NOW - 1000, message: 'late' }))
+    const bands = [{ id: 'inc-a', from: NOW - 2.5 * 3_600_000, to: NOW - 1.5 * 3_600_000, label: 'A' }, { id: 'inc-b', from: NOW - 10 * 3_600_000, to: NOW - 9 * 3_600_000, label: 'B' }]
+    const closed = s.query({ query: '', range: '15m', window: { from: NOW - 2.5 * 3_600_000, to: NOW - 1.5 * 3_600_000 } }, NOW, bands)
+    expect(closed.lines.map((l) => l.message)).toEqual(['during'])
+    expect(closed.bands.map((b) => b.id)).toEqual(['inc-a'])
+    const open = s.query({ query: '', range: '15m', window: { from: NOW - 2.5 * 3_600_000 } }, NOW, bands)
+    expect(open.lines.map((l) => l.message)).toEqual(['late', 'during'])
+    expect(open.to).toBe(NOW)
+  })
+
   it('archives days older than a week to gzip JSONL and deletes them', async () => {
     const s = new LogStore(':memory:')
     const old = NOW - 9 * 86_400_000

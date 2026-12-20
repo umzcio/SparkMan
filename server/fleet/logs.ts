@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { gzipSync } from 'node:zlib'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { HistogramBucket, LogIncidentBand, LogLevel, LogLine, LogQueryInput, LogQueryResult, LogSource } from '../../src/api/types.ts'
-import { matchesLogQuery, parseLogQuery, type ParsedLogQuery } from '../../src/lib/log-query.ts'
+import { logQueryWindow, matchesLogQuery, parseLogQuery, type ParsedLogQuery } from '../../src/lib/log-query.ts'
 import { RANGE_MS } from './db.ts'
 import type { SshRunner, SshTarget } from './ssh.ts'
 
@@ -171,8 +171,7 @@ export class LogStore {
 
   query(input: LogQueryInput, now: number, bands: LogIncidentBand[] = []): LogQueryResult {
     this.flush()
-    const from = input.around !== undefined ? input.around - 60_000 : now - RANGE_MS[input.range]
-    const to = input.around !== undefined ? Math.min(input.around + 60_000, now) : now
+    const { from, to } = logQueryWindow(input, now, RANGE_MS[input.range])
     const q = parseLogQuery(input.query)
     const limit = Math.min(Math.max(input.limit ?? 200, 1), 2000)
     const { sql, args } = this.where(q, from, to)

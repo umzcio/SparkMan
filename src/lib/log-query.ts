@@ -1,4 +1,4 @@
-import type { LogLine } from '@/api/types'
+import type { LogLine, LogQueryInput } from '@/api/types'
 
 export interface LogFilter {
   key: string
@@ -122,4 +122,11 @@ export function highlightLogQuery(input: string): { text: string; kind: Highligh
       if (m) return m[2] ? [{ text: m[1], kind: 'key' }, { text: m[2], kind: 'value' }] : [{ text: m[1], kind: 'key' }]
       return [{ text: chunk, kind: 'term' }]
     })
+}
+
+/** The span a log query covers: ±60 s around a line, an explicit window, or the last `rangeMs`; never past now. */
+export function logQueryWindow(input: Pick<LogQueryInput, 'around' | 'window'>, now: number, rangeMs: number): { from: number; to: number } {
+  if (input.around !== undefined) return { from: input.around - 60_000, to: Math.min(input.around + 60_000, now) }
+  if (input.window) return { from: Math.min(input.window.from, now), to: Math.min(input.window.to ?? now, now) }
+  return { from: now - rangeMs, to: now }
 }
