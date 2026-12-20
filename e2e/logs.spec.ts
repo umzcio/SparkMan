@@ -164,3 +164,43 @@ test('visualize counts patterns over the window and can show only new ones', asy
   expect(fresh).toBeLessThanOrEqual(all)
   if (fresh > 0) await expect(page.getByTestId('pattern-new')).toHaveCount(fresh)
 })
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('controls fit one row under the search, and a tapped row opens full width', async ({ page }) => {
+    await page.goto('/logs?live=false&range=1h')
+    const bar = page.getByTestId('log-toolbar-compact')
+    await expect(bar).toBeVisible()
+    const kids = await bar.evaluate((el) => [...el.querySelectorAll(':scope > *')].map((c) => Math.round(c.getBoundingClientRect().top)))
+    expect(new Set(kids).size).toBe(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    // the host text opens the line on touch, it doesn't filter
+    await page.getByTestId('log-row').first().getByText(/./).nth(3).tap()
+    await expect(page.getByTestId('log-detail')).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Log query' })).toHaveValue('')
+    expect((await page.getByTestId('log-detail').boundingBox())!.width).toBeGreaterThan(380)
+  })
+
+  test('the range menu switches ranges, Filters shows hide buttons, and a finger drag zooms', async ({ page }) => {
+    await page.goto('/logs?live=false&range=1h')
+    await page.getByRole('combobox', { name: 'Time range' }).tap()
+    await page.getByRole('option', { name: '24h' }).tap()
+    await expect(page).toHaveURL(/range=24h/)
+    await page.getByRole('button', { name: 'Filters' }).tap()
+    const sheet = page.getByRole('dialog')
+    await expect(sheet.getByRole('button', { name: /^Hide host:/ }).first()).toBeVisible()
+    await sheet.getByRole('button', { name: /^Hide host:/ }).first().tap()
+    await expect(page).toHaveURL(/q=-host/)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+    const svg = page.getByTestId('log-histogram').locator('svg.recharts-surface')
+    const box = (await svg.boundingBox())!
+    const at = (f: number) => ({ pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, clientX: box.x + box.width * f, clientY: box.y + box.height * 0.6 })
+    await svg.dispatchEvent('pointerdown', at(0.2))
+    await svg.dispatchEvent('pointermove', at(0.3))
+    await svg.dispatchEvent('pointermove', at(0.5))
+    await svg.dispatchEvent('pointerup', at(0.5))
+    await expect(page.getByTestId('window-badge')).toBeVisible()
+  })
+})

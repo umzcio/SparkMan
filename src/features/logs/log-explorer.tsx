@@ -1,4 +1,4 @@
-import { SlidersHorizontal } from 'lucide-react'
+import { ChartColumn, List, SlidersHorizontal } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useClient } from '@/api/client'
@@ -10,11 +10,14 @@ import { TimeRangeToggle } from '@/components/time-range-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { IncidentSheet } from '@/features/alerts/incident-sheet'
 import { formatClock, formatDateTime, formatNumber } from '@/lib/format'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { toggleLogFilter } from '@/lib/log-query'
+import { useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { LogDetailSheet } from './log-detail-sheet'
 import { LogFacets } from './log-facets'
 import { LogHistogram } from './log-histogram'
@@ -45,6 +48,9 @@ export const LOG_RANGES: TimeRange[] = ['15m', '1h', '24h', '7d']
 
 export function LogExplorer({ state, onChange, lockedQuery, compact = false }: { state: LogExplorerState; onChange: (patch: Partial<LogExplorerState>) => void; lockedQuery?: string; compact?: boolean }) {
   const client = useClient()
+  const mobile = useIsMobile()
+  // on touch screens a row's fields open the line like the rest of the row; the detail pane has the filter buttons
+  const coarse = useCoarsePointer()
   const incidents = useIncidents()
   const fields = useLogFields()
   const incident = state.incident !== undefined ? (incidents.data?.find((i) => i.id === state.incident) ?? null) : null
@@ -105,19 +111,62 @@ export function LogExplorer({ state, onChange, lockedQuery, compact = false }: {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <LogQueryInput value={state.query} prefix={lockedQuery} fields={fields.data} onSubmit={(query) => onChange({ query, around: undefined })} />
-        <SavedSearches query={state.query} range={state.range} onApply={(s) => onChange({ query: s.query, range: s.range, around: undefined, incident: undefined, window: undefined })} />
-        <TimeRangeToggle value={plainRange ? state.range : null} ranges={LOG_RANGES} onChange={(range) => onChange({ range, around: undefined, incident: undefined, window: undefined })} />
-        <LogWindowPicker from={shown.from} to={shown.to} active={state.window !== undefined && state.incident === undefined} onApply={zoom} />
-        <ToggleGroup type="single" variant="outline" size="sm" value={state.view} onValueChange={(v) => v && onChange({ view: v as LogExplorerState['view'] })} aria-label="View">
-          <ToggleGroupItem value="list" className="px-3">List</ToggleGroupItem>
-          <ToggleGroupItem value="visualize" className="px-3">Visualize</ToggleGroupItem>
-        </ToggleGroup>
-        <LiveBadge live={live} onToggle={() => onChange({ live: !state.live })} />
-        {!compact && (
-          <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setFiltersOpen(true)}>
-            <SlidersHorizontal />
-            Filters
-          </Button>
+        {mobile ? (
+          // phones: search on its own row, every other control on one row below it
+          <div className="flex w-full items-center gap-2" data-testid="log-toolbar-compact">
+            <Select value={plainRange ? state.range : 'window'} onValueChange={(v) => v !== 'window' && onChange({ range: v as TimeRange, around: undefined, incident: undefined, window: undefined })}>
+              <SelectTrigger size="sm" className="w-[5.5rem] font-mono text-xs" aria-label="Time range">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LOG_RANGES.map((r) => (
+                  <SelectItem key={r} value={r} className="font-mono text-xs">
+                    {r}
+                  </SelectItem>
+                ))}
+                {!plainRange && (
+                  <SelectItem value="window" disabled className="text-xs">
+                    {state.around !== undefined ? 'around' : state.incident !== undefined ? 'incident' : 'custom'}
+                  </SelectItem>
+                )}
+              </SelectContent>
+            </Select>
+            <LogWindowPicker compact from={shown.from} to={shown.to} active={state.window !== undefined && state.incident === undefined} onApply={zoom} />
+            <ToggleGroup type="single" variant="outline" size="sm" value={state.view} onValueChange={(v) => v && onChange({ view: v as LogExplorerState['view'] })} aria-label="View">
+              <ToggleGroupItem value="list" aria-label="List" className="px-2">
+                <List />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="visualize" aria-label="Visualize" className="px-2">
+                <ChartColumn />
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <LiveBadge live={live} onToggle={() => onChange({ live: !state.live })} />
+            <div className="ml-auto flex items-center gap-2">
+              <SavedSearches compact query={state.query} range={state.range} onApply={(s) => onChange({ query: s.query, range: s.range, around: undefined, incident: undefined, window: undefined })} />
+              {!compact && (
+                <Button size="icon-sm" variant="outline" aria-label="Filters" onClick={() => setFiltersOpen(true)}>
+                  <SlidersHorizontal />
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <SavedSearches query={state.query} range={state.range} onApply={(s) => onChange({ query: s.query, range: s.range, around: undefined, incident: undefined, window: undefined })} />
+            <TimeRangeToggle value={plainRange ? state.range : null} ranges={LOG_RANGES} onChange={(range) => onChange({ range, around: undefined, incident: undefined, window: undefined })} />
+            <LogWindowPicker from={shown.from} to={shown.to} active={state.window !== undefined && state.incident === undefined} onApply={zoom} />
+            <ToggleGroup type="single" variant="outline" size="sm" value={state.view} onValueChange={(v) => v && onChange({ view: v as LogExplorerState['view'] })} aria-label="View">
+              <ToggleGroupItem value="list" className="px-3">List</ToggleGroupItem>
+              <ToggleGroupItem value="visualize" className="px-3">Visualize</ToggleGroupItem>
+            </ToggleGroup>
+            <LiveBadge live={live} onToggle={() => onChange({ live: !state.live })} />
+            {!compact && (
+              <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setFiltersOpen(true)}>
+                <SlidersHorizontal />
+                Filters
+              </Button>
+            )}
+          </>
         )}
       </div>
       {state.around !== undefined && (
@@ -201,7 +250,7 @@ export function LogExplorer({ state, onChange, lockedQuery, compact = false }: {
                   <EmptyState title="No log lines match" description="Widen the time range or remove a filter." />
                 ) : (
                   <>
-                    <LogTable lines={lines} selectedId={selected?.id ?? null} onSelect={setSelected} onFilter={filter} />
+                    <LogTable lines={lines} selectedId={selected?.id ?? null} onSelect={setSelected} onFilter={coarse ? undefined : filter} />
                     {more && (
                       <Button variant="outline" size="sm" className="self-center" onClick={() => void loadOlder()} disabled={loadingOlder} data-testid="load-older">
                         {loadingOlder ? 'Loading…' : `Load ${input.limit} older lines`}

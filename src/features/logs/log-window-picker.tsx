@@ -13,7 +13,7 @@ const toLocal = (ts: number) => {
 }
 
 /** Any start and end time; spans older than the stored week are read from the archive. */
-export function LogWindowPicker({ from, to, active, onApply }: { from: number; to: number; active: boolean; onApply: (w: { from: number; to: number }) => void }) {
+export function LogWindowPicker({ from, to, active, onApply, compact = false }: { from: number; to: number; active: boolean; onApply: (w: { from: number; to: number }) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [a, setA] = useState('')
   const [b, setB] = useState('')
@@ -32,9 +32,9 @@ export function LogWindowPicker({ from, to, active, onApply }: { from: number; t
       }}
     >
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" data-testid="window-trigger" className={active ? 'text-brand' : undefined}>
+        <Button size={compact ? 'icon-sm' : 'sm'} variant="outline" data-testid="window-trigger" aria-label="Custom time window" className={active ? 'text-brand' : undefined}>
           <CalendarClock />
-          Custom
+          {!compact && 'Custom'}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72">

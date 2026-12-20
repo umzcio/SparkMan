@@ -129,6 +129,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Logs on phones: the search gets its own row and the other controls fit on one row below it (a time-range menu,
+  icon buttons for Custom, List, Visualize, Saved and Filters). Tapping a line opens it full width, with the service
+  moved out of the crowded header. On touch screens a row's fields open the line rather than filtering (the detail
+  pane has the filter buttons), the Filters sheet shows each value's hide button, a finger drag across the chart zooms
+  in, and the chart is shorter.
 - Benchmarks: the leaderboard, compare view, build pages, run form and suite stages call the benchmark set the **ZR
   Eval Suite** (was "Tier 2"), e.g. "ZR Eval overall" and "ZR Eval Suite 2026.11-2". API and stored kind names
   (`tier2`) are unchanged, so existing results and links keep working.
@@ -157,6 +162,7 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Logs: with one incident on the chart, its label no longer runs over the tallest bars.
 - Logs: the chart drew each bar centered on its bucket's start, so the first bar hung half a bucket past the chart's
   left edge and outside an incident band covering the whole window. Bars now span their buckets.
 - Launchers: a failed start no longer turns "serving" because some other server answers on its port. Editing a failed

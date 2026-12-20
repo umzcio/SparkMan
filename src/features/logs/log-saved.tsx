@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 /** Named searches, shared by everyone who signs in to this SparkMan. */
-export function SavedSearches({ query, range, onApply }: { query: string; range: TimeRange; onApply: (s: SavedLogSearch) => void }) {
+export function SavedSearches({ query, range, onApply, compact = false }: { query: string; range: TimeRange; onApply: (s: SavedLogSearch) => void; compact?: boolean }) {
   const saved = useSavedLogSearches()
   const set = useSetSavedLogSearches()
   const [open, setOpen] = useState(false)
@@ -22,9 +22,9 @@ export function SavedSearches({ query, range, onApply }: { query: string; range:
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" data-testid="saved-trigger" aria-label="Saved searches" className={current ? 'text-brand' : undefined}>
+        <Button size={compact ? 'icon-sm' : 'sm'} variant="outline" data-testid="saved-trigger" aria-label="Saved searches" className={current ? 'text-brand' : undefined}>
           <Bookmark className={current ? 'fill-current' : undefined} />
-          <span className="max-w-32 truncate">{current ? current.name : 'Saved'}</span>
+          {!compact && <span className="max-w-32 truncate">{current ? current.name : 'Saved'}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 gap-2 p-1.5" data-testid="saved-list">

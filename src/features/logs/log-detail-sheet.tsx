@@ -97,16 +97,16 @@ export function LogDetailSheet({
   const attrs = line ? Object.entries(line.attributes) : []
   return (
     <Sheet open={line !== null} onOpenChange={(o) => !o && onClose()} modal={false}>
-      <SheetContent className="w-[520px] gap-0 overflow-y-auto sm:max-w-[520px]" onInteractOutside={(e) => e.preventDefault()} data-testid="log-detail">
+      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:w-[520px] data-[side=right]:sm:max-w-[520px]" onInteractOutside={(e) => e.preventDefault()} data-testid="log-detail">
         {line && (
           <>
             <SheetHeader className="gap-3 border-b">
-              <div className="flex items-center gap-2 pr-8">
+              <div className="flex flex-wrap items-center gap-2 pr-8">
                 <LevelBadge level={line.level} />
                 <SheetTitle className="font-mono text-base tabular-nums" data-testid="log-detail-time">
                   {formatClock(line.ts)}
                 </SheetTitle>
-                <span className="truncate font-mono text-sm text-muted-foreground">{line.service}</span>
+                <span className="hidden truncate font-mono text-sm text-muted-foreground sm:inline">{line.service}</span>
                 <div className="ml-auto flex items-center gap-1">
                   <Button size="icon" variant="ghost" aria-label="Newer line" disabled={index <= 0} onClick={() => onStep(-1)}>
                     <ChevronUp />
