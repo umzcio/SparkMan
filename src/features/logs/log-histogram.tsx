@@ -117,6 +117,9 @@ export function LogHistogram({
     const inc = band && incidents.find((i) => i.id === band.id)
     if (inc) onPickIncident(inc)
   }
+  // a bar covers its bucket [t, t + width), so it is drawn at the bucket's middle; at `t` the first bar would hang
+  // half a bucket past the chart's left edge and outside a band that starts with the window
+  const data = result.histogram.map((b) => ({ ...b, mid: b.t + width / 2 }))
   const overBand = hover !== null && result.histogram[hover] !== undefined && covering(result.bands, result.histogram[hover].t, width).length > 0
   return (
     <Card className="gap-2 py-4" data-testid="log-histogram">
@@ -166,7 +169,7 @@ export function LogHistogram({
       </div>
       <ChartContainer config={config} className={cn('aspect-auto w-full px-2 select-none [&_*:focus:not(:focus-visible)]:outline-none', overBand && onPickIncident && 'cursor-pointer', onZoom && !overBand && 'cursor-crosshair')} style={{ height: compact ? 96 : 140 }}>
         <BarChart
-          data={result.histogram}
+          data={data}
           margin={{ top: 18, right: 8, left: 8, bottom: 0 }}
           barCategoryGap={1}
           onMouseDown={(s) => {
@@ -194,7 +197,7 @@ export function LogHistogram({
           }}
         >
           <XAxis
-            dataKey="t"
+            dataKey="mid"
             type="number"
             scale="time"
             domain={[result.from, result.to]}

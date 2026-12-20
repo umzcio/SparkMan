@@ -154,6 +154,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Logs: the chart drew each bar centered on its bucket's start, so the first bar hung half a bucket past the chart's
+  left edge and outside an incident band covering the whole window. Bars now span their buckets.
 - Launchers: a failed start no longer turns "serving" because some other server answers on its port. Editing a failed
   launcher's nodes, scripts or port sets it back to idle, and a launcher can't claim a head and port another launcher
   is already serving from.
