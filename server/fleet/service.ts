@@ -3,12 +3,12 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type {
-  ActivityEvent, FleetNode, FleetSummary, GpuProcess, LogLine, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
+  ActivityEvent, FleetNode, FleetSummary, GpuProcess, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, SavedLogSearch,
   NodeInventory, NodeLiveStats, NodeStatus, SimEvent, SparkToolEnvelope, TimeRange, Topic,
 } from '../../src/api/types.ts'
 import type { FleetConfigResolved, FleetHost } from './config.ts'
 import type { FleetDb } from './db.ts'
-import { LogCollector, type LogStore } from './logs.ts'
+import { ARCHIVE_MAX_DAYS, LogCollector, searchArchive, type LogStore } from './logs.ts'
 import { AlertEngine, type NodeState } from './alerts.ts'
 import { UpdateManager } from './updates.ts'
 import { JobStore } from './jobs.ts'
@@ -404,9 +404,58 @@ export class FleetService {
     }
   }
 
-  queryLogs(input: LogQueryInput): LogQueryResult {
+  private logStore(): LogStore {
     if (!this.opts.logs) throw new FleetError('not-found', 'Log collection is off on this host')
-    return this.opts.logs.query(input, this.now(), this.alerts.bands())
+    return this.opts.logs
+  }
+
+  /** Stored lines, plus the archive for any part of the window older than what is stored. */
+  async queryLogs(input: LogQueryInput): Promise<LogQueryResult> {
+    const store = this.logStore()
+    const r = store.query(input, this.now(), this.alerts.bands())
+    const oldest = store.oldest()
+    const dir = this.opts.logArchiveDir
+    if (!dir || oldest === null || r.from >= oldest || input.around !== undefined) return r
+    // the archived part ends where stored lines begin; a page that starts below it skips the stored part
+    const to = Math.min(r.to, oldest - 1, input.before ? input.before.ts : Infinity)
+    if (to < r.from) return r
+    const limit = Math.min(Math.max(input.limit ?? 200, 1), 2000)
+    const width = r.histogram.length > 1 ? r.histogram[1].t - r.histogram[0].t : r.to - r.from
+    const a = await searchArchive(dir, input.query, r.from, to, { limit, before: input.before, bucketFrom: r.from, bucketWidth: width, buckets: r.histogram.length })
+    if ('skipped' in a) return { ...r, archive: { from: r.from, to, files: 0, skipped: a.skipped } }
+    const histogram = r.histogram.map((b, i) => ({ ...b, error: b.error + a.counts[i].error, warn: b.warn + a.counts[i].warn, info: b.info + a.counts[i].info, debug: b.debug + a.counts[i].debug }))
+    // stored lines are all newer than archived ones, so the archive only fills a page the stored lines left short
+    const merged = [...r.lines, ...a.lines]
+    return {
+      ...r,
+      lines: merged.slice(0, limit),
+      truncated: r.truncated || merged.length > limit,
+      histogram,
+      total: histogram.reduce((s, b) => s + b.error + b.warn + b.info + b.debug, 0),
+      archive: { from: a.from, to: a.to, files: a.files, ...(a.from > r.from ? { skipped: `archive searches cover ${ARCHIVE_MAX_DAYS} days at a time` } : {}) },
+    }
+  }
+
+  queryLogFacets(input: LogQueryInput): LogFacets {
+    return this.logStore().facets(input, this.now())
+  }
+
+  queryLogPatterns(input: LogQueryInput): LogPatternResult {
+    return this.logStore().patterns(input, this.now())
+  }
+
+  getLogFields(): LogFields {
+    return this.logStore().fields(this.now())
+  }
+
+  listSavedLogSearches(): SavedLogSearch[] {
+    const raw = this.db.get('logs:saved')
+    return raw ? (JSON.parse(raw) as SavedLogSearch[]) : []
+  }
+
+  setSavedLogSearches(list: SavedLogSearch[]): SavedLogSearch[] {
+    this.db.set('logs:saved', list.length ? JSON.stringify(list) : null)
+    return list
   }
 
   stop(): void {

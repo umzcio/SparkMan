@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, SavedLogSearch, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -26,6 +26,10 @@ export const qk = {
   usage: (range: TimeRange) => ['usage', range] as const,
   keys: ['keys'] as const,
   logs: (input: LogQueryInput, live: boolean) => ['logs', input, live] as const,
+  logFacets: (input: LogQueryInput, live: boolean) => ['logs', 'facets', input, live] as const,
+  logPatterns: (input: LogQueryInput, live: boolean) => ['logs', 'patterns', input, live] as const,
+  logFields: ['logs', 'fields'] as const,
+  savedLogSearches: ['logs', 'saved'] as const,
   incidents: ['incidents'] as const,
   rules: ['rules'] as const,
   updates: ['updates'] as const,
@@ -158,6 +162,32 @@ export function useKeys() {
 export function useLogs(input: LogQueryInput, live: boolean) {
   const c = useClient()
   return useQuery({ queryKey: qk.logs(input, live), queryFn: () => c.queryLogs(input), meta: { live }, placeholderData: keepPreviousData })
+}
+/** Facet counts scan the whole window, so live mode refreshes them every 15 s rather than on every tick. */
+export function useLogFacets(input: LogQueryInput, live: boolean, enabled = true) {
+  const c = useClient()
+  return useQuery({ queryKey: qk.logFacets(input, live), queryFn: () => c.queryLogFacets(input), enabled, placeholderData: keepPreviousData, refetchInterval: live ? 15_000 : false })
+}
+export function useLogPatterns(input: LogQueryInput, live: boolean, enabled = true) {
+  const c = useClient()
+  return useQuery({ queryKey: qk.logPatterns(input, live), queryFn: () => c.queryLogPatterns(input), enabled, placeholderData: keepPreviousData, refetchInterval: live ? 15_000 : false })
+}
+export function useLogFields() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.logFields, queryFn: () => c.getLogFields(), staleTime: 5 * 60_000 })
+}
+export function useSavedLogSearches() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.savedLogSearches, queryFn: () => c.listSavedLogSearches() })
+}
+export function useSetSavedLogSearches() {
+  const c = useClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (list: SavedLogSearch[]) => c.setSavedLogSearches(list),
+    onSuccess: (list) => qc.setQueryData(qk.savedLogSearches, list),
+    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+  })
 }
 export function useIncidents() {
   const c = useClient()

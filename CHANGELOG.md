@@ -13,6 +13,23 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Logs: click a line's level, service or host to filter to it, or Shift-click to hide it. The detail pane's fields and
+  attributes have the same filter and hide buttons, and the chart legend's levels toggle a level filter.
+- Logs: a filter sidebar (a **Filters** sheet on narrow screens) counts lines per level, host, service and source for
+  the current search. Each field's counts ignore that field's own filter, so other values stay visible. Click a value to
+  show only it, Shift-click or its minus button to hide it.
+- Logs: drag across the chart to zoom to that span, with **Zoom out** and **Clear**; **Custom** takes any start and end
+  time. The span is kept in the address (`from`, `to`), so it can be shared.
+- Logs: **Load older lines** pages back past the first 200, and pauses Live while you do.
+- Logs: the search box suggests field names as you type, then that field's known values after `key:`. Arrow keys
+  pick a suggestion; Tab or Enter inserts it.
+- Logs: saved searches. **Saved** names the current search and range, and lists saved ones to apply or delete. They
+  are stored on the server and shared by everyone who signs in.
+- Logs: **Visualize** marks message patterns not seen in the 24 hours before the window as **new**, with a **New
+  only** toggle.
+- Logs: windows older than the stored week are read from the log archive (`SPARKMAN_LOG_ARCHIVE`), at most 7 days of
+  it per search, with a note saying which span and how many files were read. A slow or hung archive is skipped after
+  10 s.
 - Logs: the chart's **Incidents** count opens a list of those incidents (severity, node, start and end, open or
   resolved). Picking one, or clicking its shaded band on the chart, shows the logs from five minutes before it started
   to two minutes after it ended, filtered to its node when it has one, with a **Details** button for its timeline and
@@ -112,6 +129,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Logs: **Visualize** counts patterns over the whole window on the server, not just the 200 lines listed, and shows
+  each pattern's service and when it was last seen.
 - Launchers: the menu action that copies and checks a launcher's library model without starting it is now **Copy
   model to nodes** (was "Deploy model (copy and check)"). The launcher row shows that state as "copying", and the
   hash-check error, the cancel and restart notes, the toast and the activity lines name the copy the same way. The

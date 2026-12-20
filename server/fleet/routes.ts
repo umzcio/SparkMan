@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type { BenchKind, StartSuiteInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
+import type { BenchKind, StartSuiteInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SavedLogSearch, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
 import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
@@ -83,16 +83,54 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
   app.post(`${base}/nodes/:id/bundle`, wrap((c) => fleet.collectBundle(nid(c))))
   app.get(`${base}/summary`, wrap(() => fleet.getFleetSummary()))
   app.get(`${base}/config`, wrap(() => fleet.getFleetConfig()))
-  app.post(`${base}/logs/query`, wrap(async (c) => {
+  /** A log query from a request body, or the reason it isn't one. */
+  const logInput = async (c: Context): Promise<LogQueryInput | string> => {
     const body = (await c.req.json().catch(() => ({}))) as Partial<LogQueryInput>
-    if (typeof body.query !== 'string' || !RANGES.has(body.range as TimeRange)) return c.json({ error: 'query and range are required' }, 400)
-    if (body.around !== undefined && typeof body.around !== 'number') return c.json({ error: 'around must be a timestamp' }, 400)
+    if (typeof body.query !== 'string' || !RANGES.has(body.range as TimeRange)) return 'query and range are required'
+    if (body.around !== undefined && !Number.isFinite(body.around)) return 'around must be a timestamp'
     const w = body.window
     if (w !== undefined && (typeof w !== 'object' || w === null || !Number.isFinite(w.from) || (w.to !== undefined && !(Number.isFinite(w.to) && w.to >= w.from)))) {
-      return c.json({ error: 'window needs a from timestamp and an optional later to' }, 400)
+      return 'window needs a from timestamp and an optional later to'
     }
-    const window = w && { from: w.from, ...(w.to !== undefined ? { to: w.to } : {}) }
-    return fleet.queryLogs({ query: body.query.slice(0, 2000), range: body.range as TimeRange, around: body.around, window, limit: typeof body.limit === 'number' ? body.limit : undefined })
+    const b = body.before
+    if (b !== undefined && (typeof b !== 'object' || b === null || !Number.isFinite(b.ts) || typeof b.id !== 'string')) return 'before needs a line ts and id'
+    return {
+      query: body.query.slice(0, 2000),
+      range: body.range as TimeRange,
+      around: body.around,
+      window: w && { from: w.from, ...(w.to !== undefined ? { to: w.to } : {}) },
+      before: b && { ts: b.ts, id: b.id.slice(0, 200) },
+      limit: typeof body.limit === 'number' ? body.limit : undefined,
+    }
+  }
+  app.post(`${base}/logs/query`, wrap(async (c) => {
+    const input = await logInput(c)
+    return typeof input === 'string' ? c.json({ error: input }, 400) : fleet.queryLogs(input)
+  }))
+  app.post(`${base}/logs/facets`, wrap(async (c) => {
+    const input = await logInput(c)
+    return typeof input === 'string' ? c.json({ error: input }, 400) : fleet.queryLogFacets(input)
+  }))
+  app.post(`${base}/logs/patterns`, wrap(async (c) => {
+    const input = await logInput(c)
+    return typeof input === 'string' ? c.json({ error: input }, 400) : fleet.queryLogPatterns(input)
+  }))
+  app.get(`${base}/logs/fields`, wrap(() => fleet.getLogFields()))
+  app.get(`${base}/logs/saved`, wrap(() => fleet.listSavedLogSearches()))
+  app.put(`${base}/logs/saved`, wrap(async (c) => {
+    const body = (await c.req.json().catch(() => null)) as unknown
+    const list = Array.isArray(body) ? body : null
+    const ok =
+      list !== null &&
+      list.length <= 50 &&
+      list.every(
+        (s: Partial<SavedLogSearch> | null) =>
+          s !== null && typeof s === 'object' && typeof s.id === 'string' && s.id.length > 0 && s.id.length <= 40 &&
+          typeof s.name === 'string' && s.name.trim().length > 0 && s.name.length <= 60 &&
+          typeof s.query === 'string' && s.query.length <= 2000 && RANGES.has(s.range as TimeRange),
+      )
+    if (!ok) return c.json({ error: 'a list of up to 50 saved searches, each with an id, a name (1-60 characters), a query and a range' }, 400)
+    return fleet.setSavedLogSearches((list as SavedLogSearch[]).map((s) => ({ id: s.id, name: s.name.trim(), query: s.query, range: s.range })))
   }))
   app.get(`${base}/incidents`, wrap(() => fleet.alerts.list()))
   app.post(`${base}/incidents/:id/resolve`, wrap((c) => {

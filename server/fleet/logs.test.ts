@@ -5,7 +5,7 @@ import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { LogLine } from '../../src/api/types.ts'
-import { journalToLine, LogStore, patternOf } from './logs.ts'
+import { journalToLine, LogStore, patternOf, searchArchive } from './logs.ts'
 
 let dir: string
 beforeEach(() => {
@@ -69,6 +69,63 @@ describe('LogStore', () => {
     const open = s.query({ query: '', range: '15m', window: { from: NOW - 2.5 * 3_600_000 } }, NOW, bands)
     expect(open.lines.map((l) => l.message)).toEqual(['late', 'during'])
     expect(open.to).toBe(NOW)
+  })
+
+  it('facet counts ignore the filters on their own field', () => {
+    const s = new LogStore(':memory:')
+    s.add(line({ ts: NOW - 3000, level: 'error', host: 'spark-01' }))
+    s.add(line({ ts: NOW - 2000, level: 'info', host: 'spark-02' }))
+    s.add(line({ ts: NOW - 1000, level: 'info', host: 'spark-02' }))
+    const f = s.facets({ query: 'host:spark-02', range: '15m' }, NOW).facets
+    expect(f.host).toEqual([{ value: 'spark-02', count: 2 }, { value: 'spark-01', count: 1 }])
+    expect(f.level).toEqual([{ value: 'info', count: 2 }])
+  })
+
+  it('pages back with before, ordering same-millisecond lines by id', () => {
+    const s = new LogStore(':memory:')
+    for (let i = 0; i < 5; i++) s.add(line({ ts: NOW - 1000, message: `m${i}` }))
+    s.add(line({ ts: NOW - 2000, message: 'older' }))
+    const first = s.query({ query: '', range: '15m', limit: 3 }, NOW)
+    expect(first.lines.map((l) => l.message)).toEqual(['m4', 'm3', 'm2'])
+    expect(first.truncated).toBe(true)
+    const last = first.lines.at(-1)!
+    const next = s.query({ query: '', range: '15m', limit: 3, before: { ts: last.ts, id: last.id } }, NOW)
+    expect(next.lines.map((l) => l.message)).toEqual(['m1', 'm0', 'older'])
+    expect(next.truncated).toBe(false)
+  })
+
+  it('groups patterns over the window and marks ones unseen in the day before as new', () => {
+    const s = new LogStore(':memory:')
+    const old = (message: string, ts: number) => line({ ts, message, pattern: patternOf('svc', message) })
+    s.add(old('disk 1 full', NOW - 30 * 3_600_000))
+    s.add(old('disk 2 full', NOW - 20 * 3_600_000))
+    s.add(old('disk 3 full', NOW - 1000))
+    s.add(old('fan 9 stalled', NOW - 2000))
+    s.add(old('fan 8 stalled', NOW - 3000))
+    const r = s.patterns({ query: '', range: '1h' }, NOW)
+    expect(r.total).toBe(3)
+    expect(r.compareFrom).toBe(NOW - 3_600_000 - 86_400_000)
+    expect(r.groups.map((g) => [g.sample, g.count, g.isNew])).toEqual([['fan 9 stalled', 2, true], ['disk 3 full', 1, false]])
+  })
+
+  it('searches archived days with the same query and histogram buckets', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'logs-arc-'))
+    try {
+      const s = new LogStore(':memory:')
+      const day = Date.UTC(2026, 9, 1)
+      s.add(line({ ts: day + 3_600_000, host: 'spark-01', level: 'error', message: 'Xid 31' }))
+      s.add(line({ ts: day + 7_200_000, host: 'spark-01', message: 'ok' }))
+      s.add(line({ ts: day + 7_300_000, host: 'spark-02', message: 'Xid 79', level: 'error' }))
+      await s.archive(dir, NOW)
+      const r = await searchArchive(dir, 'Xid', day, day + 86_400_000, { limit: 10, bucketFrom: day, bucketWidth: 86_400_000 / 24, buckets: 24 })
+      if ('skipped' in r) throw new Error(r.skipped)
+      expect(r.lines.map((l) => `${l.host} ${l.message}`)).toEqual(['spark-02 Xid 79', 'spark-01 Xid 31'])
+      expect(r.counts[1].error + r.counts[2].error).toBe(2)
+      const one = await searchArchive(dir, 'host:spark-01 Xid', day, day + 86_400_000, { limit: 10, bucketFrom: day, bucketWidth: 3_600_000, buckets: 24 })
+      expect('lines' in one && one.lines.map((l) => l.host)).toEqual(['spark-01'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('archives days older than a week to gzip JSONL and deletes them', async () => {

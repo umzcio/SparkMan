@@ -17,7 +17,7 @@ test('incident links to related logs', async ({ page }) => {
   await page.getByTestId('incident-row').filter({ hasText: 'Xid 31 on spark-05' }).click()
   await page.getByRole('link', { name: 'View related logs' }).click()
   await expect(page).toHaveURL(/\/logs\?/)
-  await expect(page.getByRole('textbox', { name: 'Log query' })).toHaveValue('host:spark-05')
+  await expect(page.getByRole('combobox', { name: 'Log query' })).toHaveValue('host:spark-05')
 })
 
 test('toggle an alert rule', async ({ page }) => {

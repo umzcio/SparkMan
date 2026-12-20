@@ -3,7 +3,7 @@ import { logQueryWindow } from '@/lib/log-query'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
   SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
-  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
+  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
 } from './types'
 
@@ -69,6 +69,17 @@ export class NullClient implements SparkManClient {
     const { from, to } = logQueryWindow(input, Date.now(), RANGE_MS[input.range])
     return { lines: [], histogram: [], total: 0, truncated: false, bands: [], from, to }
   }
+  async queryLogFacets(input: LogQueryInput): Promise<LogFacets> {
+    const { from, to } = logQueryWindow(input, Date.now(), RANGE_MS[input.range])
+    return { facets: { level: [], host: [], service: [], source: [] }, from, to }
+  }
+  async queryLogPatterns(input: LogQueryInput): Promise<LogPatternResult> {
+    const { from, to } = logQueryWindow(input, Date.now(), RANGE_MS[input.range])
+    return { groups: [], total: 0, compareFrom: null, from, to }
+  }
+  async getLogFields(): Promise<LogFields> { return { keys: ['level', 'host', 'service', 'source', 'pattern'], values: {} } }
+  async listSavedLogSearches(): Promise<SavedLogSearch[]> { return [] }
+  setSavedLogSearches(): Promise<SavedLogSearch[]> { return notConnected('Saved searches') }
   async listIncidents(): Promise<Incident[]> { return [] }
   resolveIncident(): Promise<void> { return notConnected('Alerts') }
   async listAlertRules(): Promise<AlertRule[]> { return [] }

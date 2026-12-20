@@ -5,7 +5,7 @@ import type {
   BenchResultRecord,
   ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
-  Launcher, LauncherInput, LauncherState, LibraryEntry, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
+  Launcher, LauncherInput, LauncherState, LibraryEntry, LogFacetKey, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, SavedLogSearch, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
 } from '../types'
 import { GATEWAY_TARGET } from '../types'
@@ -525,13 +525,82 @@ export class Simulator {
     const { from, to } = logQueryWindow(input, now, RANGE_MS[input.range])
     const query = parseLogQuery(input.query)
     const world = this.logWorld()
-    const { lines, truncated } = queryLogs(world, { from, to, query, limit: input.limit ?? 200 })
+    // paging back: lines strictly older than the last one shown
+    const linesTo = input.before ? Math.min(to, input.before.ts - 1) : to
+    const { lines, truncated } = queryLogs(world, { from, to: linesTo, query, limit: input.limit ?? 200 })
     const histogram = logHistogram(world, { from, to, query, buckets: 60 })
     const total = histogram.reduce((s, b) => s + b.error + b.warn + b.info + b.debug, 0)
     const bands = this.windows
       .filter((w) => w.from <= to && (w.to === null || w.to >= from))
       .map((w) => ({ id: w.id, from: Math.max(w.from, from), to: Math.min(w.to ?? now, to), label: w.label }))
     return { lines, histogram, total, truncated, bands, from, to }
+  }
+
+  /** A sample of the window's matching lines (the simulator has no index to count them all). */
+  private logSample(input: LogQueryInput, query = input.query, limit = 3000): { lines: LogLine[]; from: number; to: number } {
+    const { from, to } = logQueryWindow(input, this.now(), RANGE_MS[input.range])
+    return { ...queryLogs(this.logWorld(), { from, to, query: parseLogQuery(query), limit }), from, to }
+  }
+
+  queryLogFacets(input: LogQueryInput): LogFacets {
+    const keys: LogFacetKey[] = ['level', 'host', 'service', 'source']
+    const facets = {} as LogFacets['facets']
+    let span = { from: 0, to: 0 }
+    for (const key of keys) {
+      // each field's counts ignore the query's own filters on that field
+      const rest = input.query
+        .split(/\s+/)
+        .filter((t) => !parseLogQuery(t).filters.some((f) => f.key === key))
+        .join(' ')
+      const { lines, from, to } = this.logSample(input, rest, 2000)
+      span = { from, to }
+      const counts = new Map<string, number>()
+      for (const l of lines) counts.set(l[key], (counts.get(l[key]) ?? 0) + 1)
+      facets[key] = [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, 20)
+    }
+    return { facets, ...span }
+  }
+
+  queryLogPatterns(input: LogQueryInput): LogPatternResult {
+    const { lines, from, to } = this.logSample(input)
+    const prior = queryLogs(this.logWorld(), { from: from - 86_400_000, to: from - 1, query: parseLogQuery(input.query), limit: 3000 }).lines
+    const seen = new Set(prior.map((l) => l.pattern))
+    const groups = new Map<string, LogPatternResult['groups'][number]>()
+    for (const l of lines) {
+      const g = groups.get(l.pattern)
+      if (g) {
+        g.count++
+        g.firstTs = Math.min(g.firstTs, l.ts)
+      } else groups.set(l.pattern, { pattern: l.pattern, level: l.level, service: l.service, sample: l.message, count: 1, firstTs: l.ts, lastTs: l.ts, isNew: !seen.has(l.pattern) })
+    }
+    return { groups: [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 200), total: lines.length, compareFrom: from - 86_400_000, from, to }
+  }
+
+  getLogFields(): LogFields {
+    const { lines } = this.logSample({ query: '', range: '1h' }, '', 3000)
+    const uniq = (xs: string[]) => [...new Set(xs)].sort()
+    const attrKeys = uniq(lines.flatMap((l) => Object.keys(l.attributes)))
+    return {
+      keys: ['level', 'host', 'service', 'source', 'pattern', ...attrKeys],
+      values: {
+        level: ['error', 'warn', 'info', 'debug'],
+        host: uniq(lines.map((l) => l.host)),
+        service: uniq(lines.map((l) => l.service)),
+        source: uniq(lines.map((l) => l.source)),
+        ...Object.fromEntries(['unit', 'xid'].filter((k) => attrKeys.includes(k)).map((k) => [k, uniq(lines.flatMap((l) => (l.attributes[k] ? [l.attributes[k]] : [])))])),
+      },
+    }
+  }
+
+  private savedSearches: SavedLogSearch[] = [{ id: 'saved-gpu-errors', name: 'GPU errors', query: 'level:error source:kernel', range: '24h' }]
+
+  getSavedLogSearches(): SavedLogSearch[] {
+    return clone(this.savedSearches)
+  }
+
+  setSavedLogSearches(list: SavedLogSearch[]): SavedLogSearch[] {
+    this.savedSearches = clone(list)
+    return clone(list)
   }
 
   getIncidents(): Incident[] {

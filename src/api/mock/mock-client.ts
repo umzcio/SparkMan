@@ -1,5 +1,5 @@
 import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange } from '../types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, SavedLogSearch, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange } from '../types'
 import { FLEET_CONFIG, NODE_SPECS } from './fixtures'
 import { MockJobs } from './jobs'
 import { mockLeaderboard } from './leaderboard'
@@ -65,6 +65,11 @@ export class MockClient implements SparkManClient {
   updateKey(id: string, input: UpdateKeyInput) { return this.run(() => this.sim.updateKey(id, input)) }
   revokeKey(id: string) { return this.run(() => this.sim.revokeKey(id)) }
   queryLogs(input: LogQueryInput) { return this.run(() => this.sim.queryLogs(input)) }
+  queryLogFacets(input: LogQueryInput) { return this.run(() => this.sim.queryLogFacets(input)) }
+  queryLogPatterns(input: LogQueryInput) { return this.run(() => this.sim.queryLogPatterns(input)) }
+  getLogFields() { return this.run(() => this.sim.getLogFields()) }
+  listSavedLogSearches() { return this.run(() => this.sim.getSavedLogSearches()) }
+  setSavedLogSearches(list: SavedLogSearch[]) { return this.run(() => this.sim.setSavedLogSearches(list)) }
   listIncidents() { return this.run(() => this.sim.getIncidents()) }
   resolveIncident(id: string) { return this.run(() => this.sim.resolveIncident(id)) }
   listAlertRules() { return this.run(() => this.sim.getRules()) }

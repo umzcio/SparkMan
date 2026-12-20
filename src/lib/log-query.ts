@@ -1,4 +1,4 @@
-import type { LogLine, LogQueryInput } from '@/api/types'
+import type { LogFields, LogLine, LogQueryInput } from '@/api/types'
 
 export interface LogFilter {
   key: string
@@ -129,4 +129,80 @@ export function logQueryWindow(input: Pick<LogQueryInput, 'around' | 'window'>, 
   if (input.around !== undefined) return { from: input.around - 60_000, to: Math.min(input.around + 60_000, now) }
   if (input.window) return { from: Math.min(input.window.from, now), to: Math.min(input.window.to ?? now, now) }
   return { from: now - rangeMs, to: now }
+}
+
+/** A query's tokens as typed (quotes kept), for editing it a token at a time. */
+export function rawLogTokens(input: string): string[] {
+  return input.match(/(?:[^\s"]+|"[^"]*"?)+/g) ?? []
+}
+
+/** `key:value`, quoting a value with spaces or quotes. */
+export function logFilterToken(key: string, value: string, negate = false): string {
+  const v = /[\s"]/.test(value) ? `"${value.replace(/"/g, '')}"` : value
+  return `${negate ? '-' : ''}${key}:${v}`
+}
+
+/** Whether the query includes (key:value), excludes (-key:value) or doesn't mention a value. */
+export function logFilterState(query: string, key: string, value: string): 'include' | 'exclude' | null {
+  const k = key.toLowerCase()
+  const v = value.toLowerCase()
+  const f = parseLogQuery(query).filters.find((x) => x.key === k && x.value.toLowerCase() === v)
+  return f ? (f.negate ? 'exclude' : 'include') : null
+}
+
+/**
+ * Add key:value to a query, or -key:value when `negate`; a filter already there in the same sense is removed
+ * instead (a second click undoes the first), and one in the opposite sense is replaced.
+ */
+export function toggleLogFilter(query: string, key: string, value: string, negate = false): string {
+  const k = key.toLowerCase()
+  const v = value.toLowerCase()
+  const state = logFilterState(query, key, value)
+  const kept = rawLogTokens(query).filter((t) => {
+    const f = parseLogQuery(t).filters[0]
+    return !(f && f.key === k && f.value.toLowerCase() === v)
+  })
+  if (state === (negate ? 'exclude' : 'include')) return kept.join(' ')
+  return [...kept, logFilterToken(key, value, negate)].join(' ')
+}
+
+/** The token around the caret: its start and end in the text, and its text. */
+export function tokenAt(input: string, caret: number): { start: number; end: number; text: string } {
+  let start = caret
+  while (start > 0 && !/\s/.test(input[start - 1])) start--
+  let end = caret
+  while (end < input.length && !/\s/.test(input[end])) end++
+  return { start, end, text: input.slice(start, end) }
+}
+
+export interface LogSuggestion {
+  label: string
+  hint: string
+  /** replaces the token at the caret */
+  insert: string
+}
+
+/** Field names while typing a word, then that field's known values after `key:`. */
+export function suggestLogQuery(draft: string, caret: number, fields: LogFields | undefined): LogSuggestion[] {
+  if (!fields) return []
+  const tok = tokenAt(draft, caret)
+  const negate = tok.text.startsWith('-')
+  const body = negate ? tok.text.slice(1) : tok.text
+  if (!body) return []
+  const colon = body.indexOf(':')
+  if (colon > 0) {
+    const key = body.slice(0, colon).toLowerCase()
+    const partial = body.slice(colon + 1).replace(/"/g, '').toLowerCase()
+    return (fields.values[key] ?? [])
+      .filter((v) => v.toLowerCase().includes(partial) && v.toLowerCase() !== partial)
+      .sort((a, b) => Number(!a.toLowerCase().startsWith(partial)) - Number(!b.toLowerCase().startsWith(partial)))
+      .slice(0, 8)
+      .map((v) => ({ label: v, hint: negate ? `hide ${key}` : key, insert: `${logFilterToken(key, v, negate)} ` }))
+  }
+  if (body.includes('"')) return []
+  const lower = body.toLowerCase()
+  return fields.keys
+    .filter((k) => k.startsWith(lower) && k !== lower)
+    .slice(0, 8)
+    .map((k) => ({ label: `${k}:`, hint: 'field', insert: `${negate ? '-' : ''}${k}:` }))
 }

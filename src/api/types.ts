@@ -275,6 +275,55 @@ export interface LogQueryInput {
   /** when set (and around isn't), ignore range and show from..to; no `to` means up to now */
   window?: { from: number; to?: number }
   limit?: number
+  /** only lines older than this one (paging back through a result) */
+  before?: { ts: number; id: string }
+}
+
+export type LogFacetKey = 'level' | 'host' | 'service' | 'source'
+export interface LogFacetValue {
+  value: string
+  count: number
+}
+/** Line counts per value of each field. A field's counts ignore the query's own filters on that field. */
+export interface LogFacets {
+  facets: Record<LogFacetKey, LogFacetValue[]>
+  from: number
+  to: number
+}
+
+/** Field names and known values, for search suggestions. */
+export interface LogFields {
+  keys: string[]
+  values: Record<string, string[]>
+}
+
+export interface LogPatternGroup {
+  pattern: string
+  level: LogLevel
+  service: string
+  /** the most recent line of this shape */
+  sample: string
+  count: number
+  firstTs: number
+  lastTs: number
+  /** no line of this shape in the 24 h before the window (false when those 24 h aren't stored) */
+  isNew: boolean
+}
+export interface LogPatternResult {
+  groups: LogPatternGroup[]
+  /** lines in the window that match the query */
+  total: number
+  /** the start of the 24 h compared against for "new", or null when that span isn't stored */
+  compareFrom: number | null
+  from: number
+  to: number
+}
+
+export interface SavedLogSearch {
+  id: string
+  name: string
+  query: string
+  range: TimeRange
 }
 
 export interface LogIncidentBand {
@@ -289,10 +338,13 @@ export interface LogQueryResult {
   lines: LogLine[]
   histogram: HistogramBucket[]
   total: number
+  /** more lines match than were returned; ask again with `before` for the next page */
   truncated: boolean
   bands: LogIncidentBand[]
   from: number
   to: number
+  /** set when part of the window was read from the log archive */
+  archive?: { from: number; to: number; files: number; skipped?: string }
 }
 
 export type IncidentSeverity = 'critical' | 'warning' | 'info'

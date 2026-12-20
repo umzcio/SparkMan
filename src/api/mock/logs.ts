@@ -204,7 +204,8 @@ export function queryLogs(
       if (out.length >= opts.limit) break
     }
   }
-  return { lines: out, truncated: false }
+  // a full page may have more behind it
+  return { lines: out, truncated: out.length >= opts.limit }
 }
 
 export function logHistogram(

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { LogLevel, LogLine } from '@/api/types'
 import { formatClock } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -18,7 +18,37 @@ export function LevelBadge({ level }: { level: LogLevel }) {
   )
 }
 
-export function LogTable({ lines, selectedId, onSelect }: { lines: LogLine[]; selectedId: string | null; onSelect: (l: LogLine) => void }) {
+/** A field value in a row: clicking it filters to it (Shift- or Alt-click hides it) without opening the line. */
+function FilterValue({ field, value, onFilter, children, className }: { field: string; value: string; onFilter?: (key: string, value: string, negate: boolean) => void; children: ReactNode; className?: string }) {
+  if (!onFilter) return <>{children}</>
+  return (
+    <button
+      type="button"
+      data-testid="filter-value"
+      title={`Filter ${field}:${value} (Shift-click to hide)`}
+      onClick={(e) => {
+        e.stopPropagation()
+        onFilter(field, value, e.shiftKey || e.altKey)
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      className={cn('max-w-full truncate rounded-sm text-left decoration-muted-foreground/60 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50', className)}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function LogTable({
+  lines,
+  selectedId,
+  onSelect,
+  onFilter,
+}: {
+  lines: LogLine[]
+  selectedId: string | null
+  onSelect: (l: LogLine) => void
+  onFilter?: (key: string, value: string, negate: boolean) => void
+}) {
   const seen = useRef(new Set<string>())
   const primed = seen.current.size > 0
   useEffect(() => {
@@ -70,10 +100,20 @@ export function LogTable({ lines, selectedId, onSelect }: { lines: LogLine[]; se
                   <span className="text-muted-foreground">.{ms}</span>
                 </td>
                 <td className="py-0.5 md:px-3 md:py-1.5">
-                  <LevelBadge level={l.level} />
+                  <FilterValue field="level" value={l.level} onFilter={onFilter}>
+                    <LevelBadge level={l.level} />
+                  </FilterValue>
                 </td>
-                <td className="truncate px-3 py-0.5 text-xs md:py-1.5 md:text-sm">{l.service}</td>
-                <td className="truncate px-3 py-0.5 text-xs text-muted-foreground md:py-1.5 md:text-sm">{l.host}</td>
+                <td className="truncate px-3 py-0.5 text-xs md:py-1.5 md:text-sm">
+                  <FilterValue field="service" value={l.service} onFilter={onFilter}>
+                    {l.service}
+                  </FilterValue>
+                </td>
+                <td className="truncate px-3 py-0.5 text-xs text-muted-foreground md:py-1.5 md:text-sm">
+                  <FilterValue field="host" value={l.host} onFilter={onFilter}>
+                    {l.host}
+                  </FilterValue>
+                </td>
                 <td className="col-span-4 line-clamp-2 px-3 py-0.5 text-xs break-all md:col-span-1 md:line-clamp-none md:truncate md:py-1.5 md:text-sm md:break-normal" title={l.message}>
                   {l.message}
                 </td>

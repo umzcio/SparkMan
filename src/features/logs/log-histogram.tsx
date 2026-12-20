@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { formatClock, formatDateTime, formatDuration, formatNumber, formatTimeTick } from '@/lib/format'
+import { logFilterState, toggleLogFilter } from '@/lib/log-query'
 import { cn } from '@/lib/utils'
 
 const LEVELS = [
@@ -80,6 +81,9 @@ export function LogHistogram({
   windowed = false,
   incidents = [],
   onPickIncident,
+  query,
+  onQuery,
+  onZoom,
   compact = false,
 }: {
   result: LogQueryResult
@@ -89,6 +93,11 @@ export function LogHistogram({
   windowed?: boolean
   incidents?: Incident[]
   onPickIncident?: (i: Incident) => void
+  /** the search, so the level legend can filter by level */
+  query?: string
+  onQuery?: (q: string) => void
+  /** dragging across the chart picks this span */
+  onZoom?: (w: { from: number; to: number }) => void
   compact?: boolean
 }) {
   const width = result.histogram.length > 1 ? result.histogram[1].t - result.histogram[0].t : 1
@@ -96,6 +105,9 @@ export function LogHistogram({
   // bars grow in once; live refreshes then update in place
   const [intro, setIntro] = useState(!reduce)
   const [hover, setHover] = useState<number | null>(null)
+  // a drag across buckets a..b (indexes) selects a span to zoom to
+  const [drag, setDrag] = useState<{ a: number; b: number } | null>(null)
+  const idx = (s: { activeTooltipIndex?: unknown } | null | undefined) => (s?.activeTooltipIndex == null ? null : Number(s.activeTooltipIndex))
   const span = around !== undefined ? `±60 s around ${formatDateTime(around)}` : windowed ? `${formatDateTime(result.from)} – ${formatDateTime(result.to)}` : RANGE_LABEL[range]
   const tickRange: TimeRange = result.to - result.from > 36 * 3_600_000 ? '7d' : '1h'
   const pick = (index: unknown) => {
@@ -113,12 +125,34 @@ export function LogHistogram({
           <span className="font-mono font-semibold tabular-nums">{formatNumber(result.total)}</span> <span className="text-muted-foreground">lines · {span} · newest first</span>
         </span>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          {LEVELS.map((l) => (
-            <span key={l.key} className="flex items-center gap-1.5">
-              <span className="size-2 rounded-[2px]" style={{ background: l.color }} />
-              {l.label}
-            </span>
-          ))}
+          {LEVELS.map((l) => {
+            if (query === undefined || !onQuery)
+              return (
+                <span key={l.key} className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-[2px]" style={{ background: l.color }} />
+                  {l.label}
+                </span>
+              )
+            const state = logFilterState(query, 'level', l.key)
+            return (
+              <button
+                key={l.key}
+                type="button"
+                data-testid="legend-level"
+                aria-pressed={state === 'include'}
+                title={`Show only ${l.label.toLowerCase()} lines (Shift-click to hide them)`}
+                onClick={(e) => onQuery(toggleLogFilter(query, 'level', l.key, e.shiftKey || e.altKey))}
+                className={cn(
+                  'flex items-center gap-1.5 rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
+                  state === 'include' && 'bg-muted text-foreground',
+                  state === 'exclude' && 'line-through opacity-60',
+                )}
+              >
+                <span className="size-2 rounded-[2px]" style={{ background: l.color }} />
+                {l.label}
+              </button>
+            )
+          })}
           {result.bands.length > 0 &&
             (onPickIncident ? (
               <IncidentList bands={result.bands} incidents={incidents} onPick={onPickIncident} />
@@ -130,14 +164,34 @@ export function LogHistogram({
             ))}
         </div>
       </div>
-      <ChartContainer config={config} className={cn('aspect-auto w-full px-2', overBand && onPickIncident && 'cursor-pointer')} style={{ height: compact ? 96 : 140 }}>
+      <ChartContainer config={config} className={cn('aspect-auto w-full px-2 select-none [&_*:focus:not(:focus-visible)]:outline-none', overBand && onPickIncident && 'cursor-pointer', onZoom && !overBand && 'cursor-crosshair')} style={{ height: compact ? 96 : 140 }}>
         <BarChart
           data={result.histogram}
           margin={{ top: 18, right: 8, left: 8, bottom: 0 }}
           barCategoryGap={1}
-          onClick={(s) => pick(s?.activeTooltipIndex)}
-          onMouseMove={(s) => setHover(s?.activeTooltipIndex == null ? null : Number(s.activeTooltipIndex))}
-          onMouseLeave={() => setHover(null)}
+          onMouseDown={(s) => {
+            const i = idx(s)
+            if (i !== null && onZoom) setDrag({ a: i, b: i })
+          }}
+          onMouseMove={(s) => {
+            const i = idx(s)
+            setHover(i)
+            if (drag && i !== null && i !== drag.b) setDrag({ ...drag, b: i })
+          }}
+          onMouseUp={(s) => {
+            const i = idx(s) ?? drag?.b ?? null
+            const d = drag
+            setDrag(null)
+            if (d && i !== null && i !== d.a && onZoom) {
+              const lo = Math.min(d.a, i)
+              const hi = Math.max(d.a, i)
+              onZoom({ from: result.histogram[lo].t, to: Math.min(result.histogram[hi].t + width, result.to) })
+            } else pick(i)
+          }}
+          onMouseLeave={() => {
+            setHover(null)
+            setDrag(null)
+          }}
         >
           <XAxis
             dataKey="t"
@@ -165,6 +219,17 @@ export function LogHistogram({
               label={result.bands.length === 1 ? { value: `● Incident · ${b.label}`, position: 'insideTopLeft', fill: 'var(--level-error)', fontSize: 11 } : undefined}
             />
           ))}
+          {drag && drag.a !== drag.b && (
+            <ReferenceArea
+              x1={result.histogram[Math.min(drag.a, drag.b)].t}
+              x2={result.histogram[Math.max(drag.a, drag.b)].t + width}
+              fill="var(--brand)"
+              fillOpacity={0.15}
+              stroke="var(--brand)"
+              strokeOpacity={0.5}
+              ifOverflow="hidden"
+            />
+          )}
           <ChartTooltip
             content={
               <ChartTooltipContent
@@ -181,6 +246,7 @@ export function LogHistogram({
                         </span>
                       ))}
                       {over.length > 0 && onPickIncident && <span className="font-normal text-muted-foreground">Click to show its logs</span>}
+                      {onZoom && over.length === 0 && <span className="font-normal text-muted-foreground">Drag across the chart to zoom in</span>}
                     </div>
                   )
                 }}

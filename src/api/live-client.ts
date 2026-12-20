@@ -1,7 +1,7 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
-  GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
+  GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
 } from './types'
 import type { FleetArea } from '@/lib/data-source'
@@ -22,7 +22,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   getGatewayInfo: 'gateway', getGatewaySeries: 'gateway', listRoutes: 'gateway',
   getUsage: 'usage',
   listKeys: 'keys', createKey: 'keys', updateKey: 'keys', revokeKey: 'keys',
-  queryLogs: 'logs',
+  queryLogs: 'logs', queryLogFacets: 'logs', queryLogPatterns: 'logs', getLogFields: 'logs', listSavedLogSearches: 'logs', setSavedLogSearches: 'logs',
   listIncidents: 'alerts', resolveIncident: 'alerts', listAlertRules: 'alerts', setAlertRuleEnabled: 'alerts',
   listNodeUpdates: 'updates', listRollouts: 'updates', startRollout: 'updates', approveRollout: 'updates', cancelRollout: 'updates',
   listBenchRuns: 'benchmarks', getBenchRun: 'benchmarks', startBench: 'benchmarks', cancelBench: 'benchmarks', deleteBenchRun: 'benchmarks',
@@ -160,6 +160,21 @@ export class LiveClient implements SparkManClient {
 
   queryLogs(input: LogQueryInput): Promise<LogQueryResult> {
     return call('POST', '/api/fleet/logs/query', input)
+  }
+  queryLogFacets(input: LogQueryInput): Promise<LogFacets> {
+    return call('POST', '/api/fleet/logs/facets', input)
+  }
+  queryLogPatterns(input: LogQueryInput): Promise<LogPatternResult> {
+    return call('POST', '/api/fleet/logs/patterns', input)
+  }
+  getLogFields(): Promise<LogFields> {
+    return call('GET', '/api/fleet/logs/fields')
+  }
+  listSavedLogSearches(): Promise<SavedLogSearch[]> {
+    return call('GET', '/api/fleet/logs/saved')
+  }
+  setSavedLogSearches(list: SavedLogSearch[]): Promise<SavedLogSearch[]> {
+    return call('PUT', '/api/fleet/logs/saved', list)
   }
 
   // ---------- alerts ----------

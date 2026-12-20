@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Funnel, Rows3 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Funnel, FunnelX, Rows3 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { LogLine } from '@/api/types'
 import { CopyButton } from '@/components/copy-button'
@@ -52,15 +52,29 @@ function Section({ title, count, children }: { title: string; count?: number; ch
   )
 }
 
-function KvTable({ rows }: { rows: { k: string; v: string; note?: { text: string; bad: boolean } | null }[] }) {
+type KvRow = { k: string; v: string; note?: { text: string; bad: boolean } | null; filter?: { key: string; value: string } }
+
+function KvTable({ rows, onFilter }: { rows: KvRow[]; onFilter?: (key: string, value: string, negate: boolean) => void }) {
   return (
     <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] overflow-hidden rounded-lg border font-mono text-sm">
       {rows.map((r) => (
-        <div key={r.k} className="contents">
+        <div key={r.k} className="group contents">
           <dt className="border-b bg-surface-2/60 px-3 py-1.5 text-muted-foreground last-of-type:border-0">{r.k}</dt>
-          <dd className="break-all border-b px-3 py-1.5">
-            {r.v}
-            {r.note && <span className={cn('ml-2', r.note.bad ? 'text-level-error' : 'text-muted-foreground')}>// {r.note.text}</span>}
+          <dd className="relative flex items-start gap-2 border-b px-3 py-1.5">
+            <span className="min-w-0 flex-1 break-all">
+              {r.v}
+              {r.note && <span className={cn('ml-2', r.note.bad ? 'text-level-error' : 'text-muted-foreground')}>// {r.note.text}</span>}
+            </span>
+            {r.filter && onFilter && (
+              <span className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
+                <button type="button" aria-label={`Filter ${r.filter.key}:${r.filter.value}`} title="Show only this value" className="grid size-5 place-items-center rounded hover:bg-muted" onClick={() => onFilter(r.filter!.key, r.filter!.value, false)}>
+                  <Funnel className="size-3" />
+                </button>
+                <button type="button" aria-label={`Hide ${r.filter.key}:${r.filter.value}`} title="Hide this value" className="grid size-5 place-items-center rounded hover:bg-muted" onClick={() => onFilter(r.filter!.key, r.filter!.value, true)}>
+                  <FunnelX className="size-3" />
+                </button>
+              </span>
+            )}
           </dd>
         </div>
       ))}
@@ -69,7 +83,7 @@ function KvTable({ rows }: { rows: { k: string; v: string; note?: { text: string
 }
 
 export function LogDetailSheet({
-  line, index, total, onClose, onStep, onLinesAround, onSamePattern,
+  line, index, total, onClose, onStep, onLinesAround, onSamePattern, onFilter,
 }: {
   line: LogLine | null
   index: number
@@ -78,6 +92,7 @@ export function LogDetailSheet({
   onStep: (dir: 1 | -1) => void
   onLinesAround: (l: LogLine) => void
   onSamePattern: (l: LogLine) => void
+  onFilter?: (key: string, value: string, negate: boolean) => void
 }) {
   const attrs = line ? Object.entries(line.attributes) : []
   return (
@@ -123,18 +138,19 @@ export function LogDetailSheet({
               </Section>
               <Section title="Fields">
                 <KvTable
+                  onFilter={onFilter}
                   rows={[
                     { k: 'time', v: `${formatDateTime(line.ts)}.${formatClock(line.ts).split('.')[1]}` },
-                    { k: 'service', v: line.service },
-                    { k: 'host', v: line.host },
-                    { k: 'source', v: line.source },
-                    { k: 'severity', v: line.level, note: line.level === 'error' ? { text: 'ERROR', bad: true } : null },
-                    { k: 'pattern', v: line.pattern },
+                    { k: 'service', v: line.service, filter: { key: 'service', value: line.service } },
+                    { k: 'host', v: line.host, filter: { key: 'host', value: line.host } },
+                    { k: 'source', v: line.source, filter: { key: 'source', value: line.source } },
+                    { k: 'severity', v: line.level, note: line.level === 'error' ? { text: 'ERROR', bad: true } : null, filter: { key: 'level', value: line.level } },
+                    { k: 'pattern', v: line.pattern, filter: { key: 'pattern', value: line.pattern } },
                   ]}
                 />
               </Section>
               <Section title="Attributes" count={attrs.length}>
-                {attrs.length ? <KvTable rows={attrs.map(([k, v]) => ({ k, v: `"${v}"`, note: annotate(k, v) }))} /> : <p className="text-sm text-muted-foreground">No attributes</p>}
+                {attrs.length ? <KvTable onFilter={onFilter} rows={attrs.map(([k, v]) => ({ k, v: `"${v}"`, note: annotate(k, v), filter: /^[\w.]+$/.test(k) ? { key: k, value: v } : undefined }))} /> : <p className="text-sm text-muted-foreground">No attributes</p>}
               </Section>
             </div>
           </>

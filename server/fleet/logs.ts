@@ -1,13 +1,16 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { gzipSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { gunzip as gunzipCb, gzipSync } from 'node:zlib'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import type { HistogramBucket, LogIncidentBand, LogLevel, LogLine, LogQueryInput, LogQueryResult, LogSource } from '../../src/api/types.ts'
+import type {
+  HistogramBucket, LogFacetKey, LogFacets, LogFields, LogIncidentBand, LogLevel, LogLine, LogPatternGroup, LogPatternResult, LogQueryInput, LogQueryResult, LogSource,
+} from '../../src/api/types.ts'
 import { logQueryWindow, matchesLogQuery, parseLogQuery, type ParsedLogQuery } from '../../src/lib/log-query.ts'
 import { RANGE_MS } from './db.ts'
 import type { SshRunner, SshTarget } from './ssh.ts'
@@ -15,6 +18,13 @@ import type { SshRunner, SshTarget } from './ssh.ts'
 export const HOT_DAYS = 7
 const DAY = 86_400_000
 const HISTOGRAM_BUCKETS = 60
+const FACET_KEYS: LogFacetKey[] = ['level', 'host', 'service', 'source']
+const FACET_LIMIT = 20
+/** "new" patterns: not seen in this long before the window */
+const NEW_LOOKBACK_MS = DAY
+/** one archive search reads at most this many days of files */
+export const ARCHIVE_MAX_DAYS = 7
+const gunzip = promisify(gunzipCb)
 const ENGINE_RE = /llama-swap|vllm|sglang|ollama|tensorfold|trtllm|triton|nim|llama-server|ds4/i
 
 // ---------- journald → LogLine ----------
@@ -175,9 +185,13 @@ export class LogStore {
     const q = parseLogQuery(input.query)
     const limit = Math.min(Math.max(input.limit ?? 200, 1), 2000)
     const { sql, args } = this.where(q, from, to)
+    // paging back: strictly older than the last line shown (same-ms lines are ordered by id)
+    const beforeId = input.before ? Number(input.before.id.replace(/^log-/, '')) : NaN
+    const page = input.before ? (Number.isInteger(beforeId) ? ' AND (ts < ? OR (ts = ? AND id < ?))' : ' AND ts < ?') : ''
+    const pageArgs = input.before ? (Number.isInteger(beforeId) ? [input.before.ts, input.before.ts, beforeId] : [input.before.ts]) : []
     const rows = this.db
-      .prepare(`SELECT id, ts, level, source, host, service, message, pattern, attrs FROM logs WHERE ${sql} ORDER BY ts DESC, id DESC LIMIT ?`)
-      .all(...args, limit + 1) as { id: number; ts: number; level: LogLevel; source: LogSource; host: string; service: string; message: string; pattern: string; attrs: string }[]
+      .prepare(`SELECT id, ts, level, source, host, service, message, pattern, attrs FROM logs WHERE ${sql}${page} ORDER BY ts DESC, id DESC LIMIT ?`)
+      .all(...args, ...pageArgs, limit + 1) as { id: number; ts: number; level: LogLevel; source: LogSource; host: string; service: string; message: string; pattern: string; attrs: string }[]
     const lines = rows
       .map((r): LogLine => ({ id: `log-${r.id}`, ts: r.ts, level: r.level, source: r.source, host: r.host, service: r.service, message: r.message, pattern: r.pattern, attributes: JSON.parse(r.attrs) as Record<string, string> }))
       .filter((l) => matchesLogQuery(l, q))
@@ -200,6 +214,83 @@ export class LogStore {
       from,
       to,
     }
+  }
+
+  /** Line counts per value of level, host, service and source; each field's counts ignore the query's filters on it. */
+  facets(input: LogQueryInput, now: number): LogFacets {
+    this.flush()
+    const { from, to } = logQueryWindow(input, now, RANGE_MS[input.range])
+    const q = parseLogQuery(input.query)
+    const facets = {} as LogFacets['facets']
+    for (const key of FACET_KEYS) {
+      const { sql, args } = this.where({ ...q, filters: q.filters.filter((f) => f.key !== key) }, from, to)
+      const rows = this.db.prepare(`SELECT ${key} AS value, count(*) AS n FROM logs WHERE ${sql} GROUP BY ${key} ORDER BY n DESC, value LIMIT ?`).all(...args, FACET_LIMIT) as { value: string; n: number }[]
+      facets[key] = rows.map((r) => ({ value: r.value, count: r.n }))
+    }
+    return { facets, from, to }
+  }
+
+  /** Field names and the values seen in the last day, for search suggestions. */
+  fields(now: number): LogFields {
+    this.flush()
+    const since = now - DAY
+    const values: Record<string, string[]> = { level: ['error', 'warn', 'info', 'debug'] }
+    for (const key of ['host', 'service', 'source'] as const) {
+      const rows = this.db.prepare(`SELECT ${key} AS v, count(*) AS n FROM logs WHERE ts >= ? GROUP BY ${key} ORDER BY n DESC LIMIT 200`).all(since) as { v: string }[]
+      values[key] = rows.map((r) => r.v)
+    }
+    // attribute names from the last hour (json_each over a day is slow)
+    const attrs = this.db.prepare('SELECT DISTINCT j.key AS k FROM logs, json_each(logs.attrs) AS j WHERE logs.ts >= ? LIMIT 50').all(now - 3_600_000) as { k: string }[]
+    const keys = ['level', 'host', 'service', 'source', 'pattern', ...attrs.map((a) => a.k).filter((k) => !DIRECT_KEYS.has(k)).sort()]
+    for (const k of ['unit', 'xid']) {
+      if (!keys.includes(k)) continue
+      const rows = this.db.prepare('SELECT json_extract(attrs, ?) AS v, count(*) AS n FROM logs WHERE ts >= ? AND json_extract(attrs, ?) IS NOT NULL GROUP BY v ORDER BY n DESC LIMIT 100').all(`$."${k}"`, now - 3_600_000, `$."${k}"`) as { v: string }[]
+      values[k] = rows.map((r) => String(r.v))
+    }
+    return { keys, values }
+  }
+
+  /** Lines grouped by message shape, most frequent first, each marked new when it wasn't seen in the day before the window. */
+  patterns(input: LogQueryInput, now: number): LogPatternResult {
+    this.flush()
+    const { from, to } = logQueryWindow(input, now, RANGE_MS[input.range])
+    const q = parseLogQuery(input.query)
+    const { sql, args } = this.where(q, from, to)
+    const total = (this.db.prepare(`SELECT count(*) AS n FROM logs WHERE ${sql}`).get(...args) as { n: number }).n
+    // the sample is the newest line of each shape (found through the ts index)
+    const rows = this.db
+      .prepare(
+        `SELECT g.*, (SELECT max(id) FROM logs s WHERE s.ts = g.last AND s.pattern = g.pattern) AS sample
+         FROM (SELECT pattern, count(*) AS n, min(ts) AS first, max(ts) AS last FROM logs WHERE ${sql} GROUP BY pattern ORDER BY n DESC LIMIT 200) g`,
+      )
+      .all(...args) as { pattern: string; n: number; first: number; last: number; sample: number }[]
+    const samples = new Map<number, { level: LogLevel; service: string; message: string }>()
+    if (rows.length) {
+      const found = this.db.prepare(`SELECT id, level, service, message FROM logs WHERE id IN (${rows.map(() => '?').join(',')})`).all(...rows.map((r) => r.sample)) as {
+        id: number; level: LogLevel; service: string; message: string
+      }[]
+      for (const s of found) samples.set(s.id, s)
+    }
+    const oldest = this.oldest()
+    const compareFrom = oldest !== null && oldest <= from - NEW_LOOKBACK_MS ? from - NEW_LOOKBACK_MS : null
+    const seen = new Set<string>()
+    if (compareFrom !== null && rows.length) {
+      const prior = this.db
+        .prepare(`SELECT DISTINCT pattern FROM logs WHERE ts >= ? AND ts < ? AND pattern IN (${rows.map(() => '?').join(',')})`)
+        .all(compareFrom, from, ...rows.map((r) => r.pattern)) as { pattern: string }[]
+      for (const p of prior) seen.add(p.pattern)
+    }
+    const groups: LogPatternGroup[] = rows.map((r) => {
+      const s = samples.get(r.sample)
+      return { pattern: r.pattern, level: s?.level ?? 'info', service: s?.service ?? '', sample: s?.message ?? '', count: r.n, firstTs: r.first, lastTs: r.last, isNew: compareFrom !== null && !seen.has(r.pattern) }
+    })
+    return { groups, total, compareFrom, from, to }
+  }
+
+  /** The oldest stored line's time; older lines are in the archive. */
+  oldest(): number | null {
+    const r = this.db.prepare('SELECT min(ts) AS t FROM logs').get() as { t: number | null }
+    return r.t
   }
 
   /**
@@ -255,6 +346,71 @@ export class LogStore {
     this.flush()
     this.db.close()
   }
+}
+
+// ---------- archive search ----------
+
+/** A day's archive files are `<host>/<yyyy>/<mm>/<yyyy-mm-dd>.<anything>.jsonl.gz`. */
+const ARCHIVE_FILE = /^(\d{4}-\d{2}-\d{2})\..+\.jsonl\.gz$/
+
+/**
+ * Read archived days overlapping from..to (at most ARCHIVE_MAX_DAYS of them, the newest) and return the matching
+ * lines newest first (up to `limit + 1`, older than `before` when given) plus per-bucket level counts of every match.
+ * The archive is on NFS: a probe in a child process (10 s timeout) runs first so a hung mount is skipped, not waited on.
+ */
+export async function searchArchive(
+  dir: string,
+  query: string,
+  from: number,
+  to: number,
+  opts: { limit: number; before?: { ts: number }; bucketFrom: number; bucketWidth: number; buckets: number },
+): Promise<{ lines: LogLine[]; counts: Record<LogLevel, number>[]; files: number; from: number; to: number } | { skipped: string }> {
+  const probe = await new Promise<string | null>((resolve) => {
+    execFile('ls', [dir], { timeout: 10_000 }, (err) => resolve(err ? (err.killed ? 'archive did not answer within 10 s' : `archive unavailable: ${err.message.split('\n')[0]}`) : null))
+  })
+  if (probe) return { skipped: probe }
+  const q = parseLogQuery(query)
+  const firstDay = Math.max(Math.floor(from / DAY), Math.floor(to / DAY) - ARCHIVE_MAX_DAYS + 1)
+  const lastDay = Math.floor(to / DAY)
+  const span = { from: Math.max(from, firstDay * DAY), to }
+  const hostsWanted = q.filters.filter((f) => f.key === 'host' && !f.negate).map((f) => f.value.toLowerCase().replace(/[^\w.-]/g, '_'))
+  const hosts = (await readdir(dir, { withFileTypes: true }))
+    .filter((d) => d.isDirectory() && (!hostsWanted.length || hostsWanted.includes(d.name.toLowerCase())))
+    .map((d) => d.name)
+  const counts = Array.from({ length: opts.buckets }, () => ({ error: 0, warn: 0, info: 0, debug: 0 }))
+  let lines: LogLine[] = []
+  let files = 0
+  for (let day = lastDay; day >= firstDay; day--) {
+    const ymd = new Date(day * DAY).toISOString().slice(0, 10)
+    for (const host of hosts) {
+      const folder = path.join(dir, host, ymd.slice(0, 4), ymd.slice(5, 7))
+      const names = await readdir(folder).catch(() => [] as string[])
+      for (const name of names) {
+        if (ARCHIVE_FILE.exec(name)?.[1] !== ymd) continue
+        files++
+        const body = (await gunzip(await readFile(path.join(folder, name)))).toString('utf8')
+        let n = 0
+        for (const raw of body.split('\n')) {
+          if (!raw) continue
+          let r: { ts: number; level: LogLevel; source: LogSource; host: string; service: string; message: string; pattern: string; attrs?: Record<string, string> }
+          try {
+            r = JSON.parse(raw)
+          } catch {
+            continue
+          }
+          if (r.ts < span.from || r.ts > span.to) continue
+          const line: LogLine = { id: `arc-${host}-${r.ts}-${n++}`, ts: r.ts, level: r.level, source: r.source, host: r.host, service: r.service, message: r.message, pattern: r.pattern, attributes: r.attrs ?? {} }
+          if (!matchesLogQuery(line, q)) continue
+          const b = Math.floor((line.ts - opts.bucketFrom) / opts.bucketWidth)
+          if (b >= 0 && b < opts.buckets && counts[b][line.level] !== undefined) counts[b][line.level]++
+          if (!opts.before || line.ts < opts.before.ts) lines.push(line)
+        }
+      }
+    }
+    // keep memory bounded: only the newest limit + 1 lines can be shown
+    if (lines.length > opts.limit + 1) lines = lines.sort((a, b) => b.ts - a.ts).slice(0, opts.limit + 1)
+  }
+  return { lines: lines.sort((a, b) => b.ts - a.ts).slice(0, opts.limit + 1), counts, files, from: span.from, to: span.to }
 }
 
 // ---------- collector ----------

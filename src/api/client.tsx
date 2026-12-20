@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
-  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth,
+  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
 } from './types'
 
@@ -55,6 +55,15 @@ export interface SparkManClient {
   updateKey(id: string, input: UpdateKeyInput): Promise<ApiKey>
   revokeKey(id: string): Promise<void>
   queryLogs(input: LogQueryInput): Promise<LogQueryResult>
+  /** line counts per level, host, service and source for a query's window */
+  queryLogFacets(input: LogQueryInput): Promise<LogFacets>
+  /** a query's lines grouped by message shape */
+  queryLogPatterns(input: LogQueryInput): Promise<LogPatternResult>
+  /** field names and known values, for search suggestions */
+  getLogFields(): Promise<LogFields>
+  listSavedLogSearches(): Promise<SavedLogSearch[]>
+  /** replace the whole list of saved searches (shared by everyone who signs in) */
+  setSavedLogSearches(list: SavedLogSearch[]): Promise<SavedLogSearch[]>
   listIncidents(): Promise<Incident[]>
   resolveIncident(id: string): Promise<void>
   listAlertRules(): Promise<AlertRule[]>
