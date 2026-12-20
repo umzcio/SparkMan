@@ -27,7 +27,7 @@ describe('site table export', () => {
     expect(t.align).toEqual(['---', '---:', '---:', '---:'])
     expect(t.body.every((r) => r.length === 4)).toBe(true)
     expect(t.body[0][0]).toBe('GPQA Diamond (198 questions)')
-    expect(t.body.some((r) => r[0] === 'Tier 2 overall (8 tests)')).toBe(true)
+    expect(t.body.some((r) => r[0] === 'ZR Eval overall (8 tests)')).toBe(true)
     expect(t.caption).toMatch(/temperature 0\.6/)
     expect(t.caption).toMatch(/Builds: Qwen3 235B A22B 4×: NVFP4, vLLM, 4 Sparks/)
   })

@@ -59,7 +59,7 @@ export const STAGES: { id: SuiteStageId; label: string }[] = [
   { id: 'quality', label: 'Quick quality' },
   { id: 'tool-eval', label: 'Tool eval' },
   { id: 'load', label: 'Load (AIPerf)' },
-  { id: 'tier2', label: 'Tier 2' },
+  { id: 'tier2', label: 'ZR Eval Suite' },
   { id: 'cleanup', label: 'Stop and free the nodes' },
 ]
 const OPTIONAL: SuiteStageId[] = ['speed', 'gates', 'quality', 'tool-eval', 'load', 'tier2']
@@ -399,7 +399,7 @@ export class SuiteManager {
         await this.store(this.get(id)!, 'gates', 'gate', p0, t2, `needle: WikiText-2 prose at ~${window - 2304} prompt tokens, depths 0.5/0.1/0.9, reasoning off`, GATE_CLIENT, needle as unknown as Record<string, unknown>)
         out.push(`needle ${needle.status}`)
         gatesFailed = [exact, reuse, needle].some((g) => g.status === 'fail')
-        if (gatesFailed) throw new Error(`a gate failed (${out.join(', ')}); Tier 2 is not started`)
+        if (gatesFailed) throw new Error(`a gate failed (${out.join(', ')}); the ZR Eval Suite is not started`)
         return out.join(', ')
       }).catch((e) => {
         if (signal.aborted) throw e
@@ -482,7 +482,7 @@ export class SuiteManager {
     this.stage(id, 'tier2', { status: 'running', startedAt: this.now(), hosts })
     try {
       const t2 = this.host.tier2
-      if (!t2) throw new Error('Tier 2 is not set up on this SparkMan (evals folder and account)')
+      if (!t2) throw new Error('The ZR Eval Suite is not set up on this SparkMan (evals folder and account)')
       const label = `${run.build.id}-${run.id.split('-').slice(1).join('')}`
       const total = run.options.tests.length
       let finished = 0
@@ -510,7 +510,7 @@ export class SuiteManager {
           const ref = run.options.referenceId ? this.host.referenceItems?.(run.options.referenceId, test) ?? null : null
           const pair = ref ? signTest(t.items, ref) : null
           await this.store(this.get(id)!, 'tier2', 'tier2', lead, this.get(id)!.stages.find((s) => s.id === 'tier2')!.startedAt ?? this.now(),
-            `Tier 2 ${test}, suite ${t.score.suite}, T 0.6, top-p 0.95, 32K out, 4 concurrent; label ${out.merged}`, 'evals run.py (Inspect)',
+            `ZR Eval Suite ${test}, suite ${t.score.suite}, T 0.6, top-p 0.95, 32K out, 4 concurrent; label ${out.merged}`, 'evals run.py (Inspect)',
             { test, score: t.score, items: t.items, reference: run.options.referenceId, pair })
         }
       }

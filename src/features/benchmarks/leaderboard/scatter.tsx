@@ -31,7 +31,7 @@ export function QualitySpeedScatter({ builds, tab, onOpen }: { builds: Build[]; 
   const { familyColor } = board
   const [xKey, setXKey] = useState<XKey>('decode1')
   const yKey = tab === 'speed' ? 'overall' : RANK_KEY[tab]
-  const yLabel = { overall: 'Tier 2 overall', reasoning: 'Reasoning', livebench_coding: 'LiveBench coding', tools: 'Tool use' }[yKey as string] ?? 'Tier 2 overall'
+  const yLabel = { overall: 'ZR Eval overall', reasoning: 'Reasoning', livebench_coding: 'LiveBench coding', tools: 'Tool use' }[yKey as string] ?? 'ZR Eval overall'
   const raw = builds.flatMap((b) => {
     const iv = interval(b, yKey)
     const x = b.speed[xKey]?.value

@@ -48,7 +48,7 @@ export function compareTable(board: Board, builds: Build[], opts: { n?: string; 
   }
 
   for (const t of shared) scoreRow(`${mdxText(t.label)} (${mdxText(t.items)})`, t.id)
-  if (shared.length === TESTS.length) scoreRow('Tier 2 overall (8 tests)', 'overall')
+  if (shared.length === TESTS.length) scoreRow('ZR Eval overall (8 tests)', 'overall')
 
   for (const { k, label } of SPEED_ROWS) {
     const vals = builds.map((b) => b.speed[k]?.value ?? null)
@@ -68,8 +68,8 @@ export function compareTable(board: Board, builds: Build[], opts: { n?: string; 
   const caption =
     opts.caption ??
     [
-      `Tier 2 (suite ${board.data.suite}) in percent, temperature 0.6, top-p 0.95, 32K output, 4 concurrent requests${builds.length === 2 ? '; p is an exact two-sided sign test over the items where the two builds differ' : ''}.`,
-      `Marked: a Tier 2 lead with p < ${P_BEST} against the next build, or a speed lead of 3% or more.`,
+      `ZR Eval Suite ${board.data.suite} in percent, temperature 0.6, top-p 0.95, 32K output, 4 concurrent requests${builds.length === 2 ? '; p is an exact two-sided sign test over the items where the two builds differ' : ''}.`,
+      `Marked: a ZR Eval lead with p < ${P_BEST} against the next build, or a speed lead of 3% or more.`,
       shared.length < TESTS.length ? `Only the ${shared.length} tests every build ran are listed.` : '',
       `Builds: ${who}.`,
       speedHow.length ? `Speed: ${speedHow.join(' / ')}.` : '',

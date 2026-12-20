@@ -58,7 +58,7 @@ export function LeaderboardPage({ search, onSearch }: { search: LeaderboardSearc
         description={
           board ? (
             <span data-testid="last-updated">
-              Newest measurement {fmtDate(board.data.lastMeasured)} · {board.builds.length} builds · Tier 2 suite {board.data.suite}
+              Newest measurement {fmtDate(board.data.lastMeasured)} · {board.builds.length} builds · ZR Eval Suite {board.data.suite}
               {board.data.resultCount > 0 && ` · ${board.data.resultCount} SparkMan result${board.data.resultCount === 1 ? '' : 's'}`}
             </span>
           ) : (

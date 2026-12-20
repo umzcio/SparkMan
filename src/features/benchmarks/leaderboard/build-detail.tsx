@@ -75,7 +75,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatTile className="enter-fade-up" style={stagger(0)} label="Tier 2 overall" icon={Award} tone="brand" value={o ? `${pct(o.mean)}%` : '—'} hint={o ? `95% ${pct(o.lo)}–${pct(o.hi)} · rank ${overallRank} of ${builds.filter((b) => b.tier2.categories.overall).length}` : `${Object.keys(build.tier2.tests).length} of 8 tests measured; no overall`} />
+        <StatTile className="enter-fade-up" style={stagger(0)} label="ZR Eval overall" icon={Award} tone="brand" value={o ? `${pct(o.mean)}%` : '—'} hint={o ? `95% ${pct(o.lo)}–${pct(o.hi)} · rank ${overallRank} of ${builds.filter((b) => b.tier2.categories.overall).length}` : `${Object.keys(build.tier2.tests).length} of 8 tests measured; no overall`} />
         <StatTile className="enter-fade-up" style={stagger(1)} label="Decode, 1 stream" icon={Gauge} value={build.speed.decode1 ? `${fmtSpeed('decode1', build.speed.decode1.value)} tok/s` : '—'} hint={build.speed.decode4 ? `${fmtSpeed('decode4', build.speed.decode4.value)} tok/s at 4 streams` : 'no 4-stream figure'} />
         <StatTile className="enter-fade-up" style={stagger(2)} label="Prefill, 8K" icon={Clock} value={build.speed.prefill8k ? `${fmtSpeed('prefill8k', build.speed.prefill8k.value)} tok/s` : '—'} hint={build.speed.ttft ? `TTFT ${fmtSpeed('ttft', build.speed.ttft.value)}` : 'no TTFT figure'} />
         <StatTile className="enter-fade-up" style={stagger(3)} label="Footprint" icon={Layers} value={`${build.sparks} Spark${build.sparks > 1 ? 's' : ''}`} hint={[build.sizeGiB ? `${build.sizeGiB} GiB` : null, build.streams ? `${build.streams} streams` : null].filter(Boolean).join(' · ') || undefined} />
@@ -87,7 +87,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
         <div className="flex min-w-0 flex-col gap-4 md:gap-6">
           <Card className="gap-0 py-0" data-testid="scorecard">
             <CardHeader className="border-b px-4 py-3">
-              <CardTitle className="text-sm font-medium">Tier 2 scorecard</CardTitle>
+              <CardTitle className="text-sm font-medium">ZR Eval Suite scorecard</CardTitle>
             </CardHeader>
             <Table stack={false}>
               <TableHeader>

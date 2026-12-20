@@ -118,7 +118,7 @@ export function mergeResults(seedBuilds: LbBuild[], results: BenchResultRecord[]
       b.tier2.categories = categories(b.tier2.tests)
       b.ran.t2First = b.ran.t2First && b.ran.t2First < date ? b.ran.t2First : date
       b.ran.t2Last = date
-      what = `Tier 2: ${TIER2_TESTS.find((x) => x.id === t.test)?.short ?? t.test}`
+      what = `ZR Eval Suite: ${TIER2_TESTS.find((x) => x.id === t.test)?.short ?? t.test}`
       result = `${(t.score.mean * 100).toFixed(1)}`
     } else if (r.kind === 'load') {
       const l = r.result as { held: number | null; rule: string; tokS: number | null; powerW: number | null; tokPerJ: number | null }

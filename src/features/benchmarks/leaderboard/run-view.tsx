@@ -19,11 +19,11 @@ import { stageLeft, suiteEta } from './suite-eta'
 
 const OPTIONAL: { id: SuiteStageId; label: string; hint: string }[] = [
   { id: 'speed', label: 'Speed suite', hint: 'decode 1/2/4 streams × T 0/0.7 × prose/code/count, cold prefill 2K/8K/32K' },
-  { id: 'gates', label: 'Gates', hint: 'exact, reuse, needle at the window; a failed gate stops Tier 2' },
+  { id: 'gates', label: 'Gates', hint: 'exact, reuse, needle at the window; a failed gate stops the ZR Eval Suite' },
   { id: 'quality', label: 'Quick quality', hint: 'the sparkDash suite, 8 categories' },
   { id: 'tool-eval', label: 'Tool eval', hint: 'tool-eval-bench, every scenario' },
   { id: 'load', label: 'Load (AIPerf)', hint: 'highest concurrency held, with power' },
-  { id: 'tier2', label: 'Tier 2', hint: 'the 8 tests, spread over the replicas' },
+  { id: 'tier2', label: 'ZR Eval Suite', hint: 'the 8 tests, spread over the replicas' },
 ]
 
 const localDay = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -179,7 +179,7 @@ function StartForm({ buildId, onStarted }: { buildId?: string; onStarted: (r: Su
         </div>
 
         <div className="flex flex-col gap-2">
-          <Label className="text-muted-foreground">Pair Tier 2 with</Label>
+          <Label className="text-muted-foreground">Pair the ZR Eval Suite with</Label>
           <Select value={ref ?? '__none'} onValueChange={(v) => setReferenceId(v === '__none' ? null : v)}>
             <SelectTrigger className="w-full" aria-label="Reference build">
               <SelectValue />
@@ -211,7 +211,7 @@ function StartForm({ buildId, onStarted }: { buildId?: string; onStarted: (r: Su
           </div>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={quick} onCheckedChange={(on) => setQuick(on === true)} />
-            Tier 2 quick check (5 items per test, not on the leaderboard)
+            ZR Eval Suite quick check (5 items per test, not on the leaderboard)
           </label>
           <div className="flex items-center gap-2">
             <Input value={noDraft} onChange={(e) => setNoDraft(e.target.value)} placeholder="draft" className="h-8 w-24 font-mono text-xs" aria-label="No-draft request field" />

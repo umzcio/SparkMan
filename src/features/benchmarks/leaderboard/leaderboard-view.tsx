@@ -21,20 +21,20 @@ interface Col {
   key: ColKey | 'measured' | 'sparks' | 'hosts'
   label: string
   title: string
-  group: 'Tier 2 (%)' | 'Quick suites' | 'Agentic' | 'Speed (tok/s)' | ''
+  group: 'ZR Eval Suite (%)' | 'Quick suites' | 'Agentic' | 'Speed (tok/s)' | ''
   render: (b: Build, best: boolean) => ReactNode
 }
 
 const testCol = (id: TestId): Col => {
   const t = TESTS.find((x) => x.id === id)!
-  return { key: id, label: t.short, title: `${t.label} · ${t.items}`, group: 'Tier 2 (%)', render: (b, best) => <ScoreCell build={b} score={b.tier2.tests[id]} title={t.label} best={best} /> }
+  return { key: id, label: t.short, title: `${t.label} · ${t.items}`, group: 'ZR Eval Suite (%)', render: (b, best) => <ScoreCell build={b} score={b.tier2.tests[id]} title={t.label} best={best} /> }
 }
 const catCol = (k: 'overall' | 'reasoning' | 'tools', label: string, ci = true): Col => ({
   key: k,
   label,
   title: TABS.find((t) => t.id === k)?.blurb ?? label,
-  group: 'Tier 2 (%)',
-  render: (b, best) => <ScoreCell build={b} score={interval(b, k)} title={k === 'overall' ? 'Tier 2 overall' : label} best={best} withCi={ci} testId={`score-${k}`} />,
+  group: 'ZR Eval Suite (%)',
+  render: (b, best) => <ScoreCell build={b} score={interval(b, k)} title={k === 'overall' ? 'ZR Eval overall' : label} best={best} withCi={ci} testId={`score-${k}`} />,
 })
 const speedCol = (k: 'decode1' | 'decode2' | 'decode4' | 'prefill8k' | 'ttft', label: string, title: string): Col => ({
   key: k,
@@ -47,7 +47,7 @@ const quickCol = (k: 'quality' | 'toolEval' | 'tbench', label: string, title: st
 const ranCol: Col = {
   key: 'measured',
   label: 'Ran',
-  title: 'Tier 2: first test started to last test finished. Speed: the date of the speed figures. Hover a date for the year.',
+  title: 'ZR Eval Suite: first test started to last test finished. Speed: the date of the speed figures. Hover a date for the year.',
   group: '',
   render: (b) => <RanCell build={b} />,
 }
@@ -321,11 +321,11 @@ function MethodNote() {
           this one's, so overlapping builds share a rank (the way arena.ai ranks). For speed, ahead by more than 3%.
         </p>
         <p>
-          <span className="font-medium">Best marks</span> (green). Tier 2: the top build is marked only if an exact sign test over the items both builds answered, against the next build, gives p &lt; {P_BEST}.
+          <span className="font-medium">Best marks</span> (green). ZR Eval Suite: the top build is marked only if an exact sign test over the items both builds answered, against the next build, gives p &lt; {P_BEST}.
           Speed: only a lead of 3% or more. The quick suites keep no paired items, so they are never marked. Hover a column head to see why it is or isn't marked.
         </p>
         <p>
-          <span className="font-medium">Missing tests</span> are never filled in. A build without all 8 Tier 2 tests has no Overall and sits unranked on that tab.
+          <span className="font-medium">Missing tests</span> are never filled in. A build without all 8 ZR Eval Suite tests has no Overall and sits unranked on that tab.
         </p>
         <p>
           <span className="font-medium">Intervals</span>: normal 95% intervals from item-level results (AIME's 4 samples per problem averaged first). Speed numbers come from different harnesses; each cell's hover
@@ -349,10 +349,10 @@ function Picks() {
   const big = 'block truncate text-base'
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-testid="lb-picks">
-      <StatTile className="enter-fade-up" style={stagger(0)} label="Top Tier 2 overall" icon={Award} tone="brand" value={<span className={big}>{overall[0]?.build.name ?? '—'}</span>} hint={overall[0] ? `${pct(overall[0].value! / 100)}%${tied(overall.length)}` : undefined} />
+      <StatTile className="enter-fade-up" style={stagger(0)} label="Top ZR Eval overall" icon={Award} tone="brand" value={<span className={big}>{overall[0]?.build.name ?? '—'}</span>} hint={overall[0] ? `${pct(overall[0].value! / 100)}%${tied(overall.length)}` : undefined} />
       <StatTile className="enter-fade-up" style={stagger(1)} label="Fastest decode, 1 stream" icon={Gauge} value={<span className={big}>{fast?.value != null ? `${fmtSpeed('decode1', fast.value)} tok/s` : '—'}</span>} hint={fast?.build.name} />
       <StatTile className="enter-fade-up" style={stagger(2)} label="Best overall on 1 Spark" icon={Layers} value={<span className={big}>{one[0]?.build.name ?? '—'}</span>} hint={one[0] ? `${pct(one[0].value! / 100)}%${tied(one.length)}` : undefined} />
-      <StatTile className="enter-fade-up" style={stagger(3)} label="Evidence on file" icon={Sigma} value={<span className={big}>{items.toLocaleString('en-US')} items</span>} hint={`${builds.length} builds · Tier 2 suite ${data.suite}`} />
+      <StatTile className="enter-fade-up" style={stagger(3)} label="Evidence on file" icon={Sigma} value={<span className={big}>{items.toLocaleString('en-US')} items</span>} hint={`${builds.length} builds · ZR Eval Suite ${data.suite}`} />
     </div>
   )
 }

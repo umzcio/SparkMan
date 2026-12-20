@@ -107,7 +107,7 @@ export function CompareView({ ids, onIds, onOpen }: { ids: string[]; onIds: (ids
         <CardHeader className="px-4">
           <CardTitle className="text-sm font-medium">Compare builds</CardTitle>
           <CardDescription className="text-xs">
-            Pick two or three builds. Deltas are against the first. A Tier 2 delta is colored only when the paired sign test over the items both builds answered gives p &lt; {P_BEST}; a speed delta only past 3%. Only
+            Pick two or three builds. Deltas are against the first. A ZR Eval delta is colored only when the paired sign test over the items both builds answered gives p &lt; {P_BEST}; a speed delta only past 3%. Only
             tests both builds ran are compared ({shared.length} of 8 shared here); with none shared, no winner is named.
           </CardDescription>
         </CardHeader>
@@ -162,7 +162,7 @@ export function CompareView({ ids, onIds, onOpen }: { ids: string[]; onIds: (ids
               </TableRow>
             </TableHeader>
             <TableBody>
-              {row('Tier 2 overall', builds.map((b) => {
+              {row('ZR Eval overall', builds.map((b) => {
                 const o = b.tier2.categories.overall
                 return o ? <span>{pct(o.mean)} <span className="text-[10.5px] text-muted-foreground">±{(((o.hi - o.lo) / 2) * 100).toFixed(1)}</span></span> : <span className="text-muted-foreground/50">—</span>
               }), others.map((b) => <Delta key={b.id} a={base} b={b} k="overall" />), 'overall', true)}
@@ -188,7 +188,7 @@ export function CompareView({ ids, onIds, onOpen }: { ids: string[]; onIds: (ids
                   k,
                 ),
               )}
-              {row('Tier 2 ran', builds.map((b) => <span key={b.id} className="text-xs">{b.ran.t2First ? fmtRange(b.ran.t2First, b.ran.t2Last) : '—'}</span>), [], 'ran')}
+              {row('ZR Eval ran', builds.map((b) => <span key={b.id} className="text-xs">{b.ran.t2First ? fmtRange(b.ran.t2First, b.ran.t2Last) : '—'}</span>), [], 'ran')}
               {row('Sparks', builds.map((b) => <span key={b.id} className="text-[11px]">{b.hosts?.hosts.map(shortHost).join(' ') || '—'}</span>), [], 'hosts')}
               {row('Footprint', builds.map((b) => `${b.sparks} Spark${b.sparks > 1 ? 's' : ''}${b.sizeGiB ? ` · ${b.sizeGiB} GiB` : ''}`), others.map((b) => <span key={b.id} />), 'foot')}
             </TableBody>

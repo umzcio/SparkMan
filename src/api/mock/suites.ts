@@ -32,7 +32,7 @@ const DEMO: DemoLauncher[] = [
 const SECONDS: Record<SuiteStageId, number> = { prepare: 2, speed: 3, gates: 3, quality: 2, 'tool-eval': 2, load: 1, tier2: 5, cleanup: 1 }
 const LABEL: Record<SuiteStageId, string> = {
   prepare: 'Copy, check and start', speed: 'Speed suite', gates: 'Gates: exact, reuse, needle', quality: 'Quick quality', 'tool-eval': 'Tool eval',
-  load: 'Load (AIPerf)', tier2: 'Tier 2', cleanup: 'Stop and free the nodes',
+  load: 'Load (AIPerf)', tier2: 'ZR Eval Suite', cleanup: 'Stop and free the nodes',
 }
 const ORDER: SuiteStageId[] = ['prepare', 'speed', 'gates', 'quality', 'tool-eval', 'load', 'tier2', 'cleanup']
 
@@ -200,7 +200,7 @@ export class MockSuites {
         g('exact', 'fail', '2 of 5 prompts differ (serial/no-draft/concurrent)')
         g('reuse', 'pass', 'every follow-up resumed at least 0.9 of its prompt from the cache')
         g('needle', 'pass', 'passphrase found at every depth')
-        return { status: 'failed', detail: 'a gate failed (exact fail, reuse pass, needle pass); Tier 2 is not started', resultIds: ids }
+        return { status: 'failed', detail: 'a gate failed (exact fail, reuse pass, needle pass); the ZR Eval Suite is not started', resultIds: ids }
       }
       g('exact', r.run.options.noDraftField ? 'pass' : 'unverifiable', r.run.options.noDraftField ? 'all 5 prompts identical serial, without drafts and concurrent' : 'concurrent replies identical; drafting not checked')
       g('reuse', 'pass', 'every follow-up resumed at least 0.9 of its prompt from the cache')

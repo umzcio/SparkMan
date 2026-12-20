@@ -102,7 +102,7 @@ function build(s: Spec): LbBuild {
     },
     quick: {},
     gates: { exact: { status: 'pass', detail: '5 prompts identical serial and concurrent', date: s.date, source: src }, needle: { status: 'pass', detail: 'passphrase found at depth 0.5', date: s.date, source: src } },
-    extra: [], history: [{ date: s.date, what: ids.length ? 'Tier 2 and speed suite' : 'Speed suite', source: src }], links: [], notes: [],
+    extra: [], history: [{ date: s.date, what: ids.length ? 'ZR Eval Suite and speed suite' : 'Speed suite', source: src }], links: [], notes: [],
     org: { ...s.org, logo: null }, builderOrg: null, tp: s.sparks > 1 ? { tp: s.sparks, source: src } : null,
     ran: { t2First: ids.length ? s.date : null, t2Last: ids.length ? s.date : null, speedFirst: s.date, speedLast: s.date },
     hosts,

@@ -79,7 +79,7 @@ export const SPEED_LEAD = 1.03
 
 export type Tab = 'overall' | 'coding' | 'reasoning' | 'tools' | 'speed'
 export const TABS: { id: Tab; label: string; blurb: string }[] = [
-  { id: 'overall', label: 'Overall', blurb: 'Tier 2 overall: the unweighted mean of the 8 tests, shown only when all 8 were measured' },
+  { id: 'overall', label: 'Overall', blurb: 'ZR Eval overall: the unweighted mean of the 8 tests, shown only when all 8 were measured' },
   { id: 'coding', label: 'Coding', blurb: 'LiveBench coding (128 problems, unit tests); Terminal-Bench 2.1 where we ran it' },
   { id: 'reasoning', label: 'Reasoning', blurb: 'Mean of GPQA Diamond, MMLU-Pro (700) and AIME 2025' },
   { id: 'tools', label: 'Tool use', blurb: 'Mean of BFCL live multiple and BFCL multi-turn' },
@@ -92,7 +92,7 @@ export const RANK_KEY: Record<Tab, ColKey> = { overall: 'overall', coding: 'live
 
 export const SPEED_LABEL: Record<SpeedId, string> = { decode1: 'Decode 1×', decode2: 'Decode 2×', decode4: 'Decode 4×', prefill8k: 'Prefill 8K', ttft: 'TTFT' }
 export const QUICK_LABEL: Record<QuickId, string> = { quality: 'Quick quality', toolEval: 'Tool eval', tbench: 'Terminal-Bench 2.1 (Terminus 2, 6×)' }
-export const CAT_LABEL: Record<CatId, string> = { overall: 'Tier 2 overall', reasoning: 'Reasoning', coding: 'Coding', tools: 'Tool use' }
+export const CAT_LABEL: Record<CatId, string> = { overall: 'ZR Eval overall', reasoning: 'Reasoning', coding: 'Coding', tools: 'Tool use' }
 
 const isTest = (k: ColKey): k is TestId => TESTS.some((t) => t.id === k)
 const isCat = (k: ColKey): k is CatId => k === 'overall' || k === 'reasoning' || k === 'coding' || k === 'tools'

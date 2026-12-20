@@ -96,9 +96,9 @@ export function RanCell({ build }: { build: Build }) {
   return (
     <div
       className="flex flex-col items-start gap-0.5 text-left text-[11.5px] leading-tight whitespace-nowrap"
-      title={[r.t2First && `Tier 2 ${fmtDate(r.t2First)} to ${fmtDate(r.t2Last ?? r.t2First)}`, r.speedFirst && `speed ${fmtDate(r.speedFirst)} to ${fmtDate(r.speedLast ?? r.speedFirst)}`].filter(Boolean).join('; ')}
+      title={[r.t2First && `ZR Eval ${fmtDate(r.t2First)} to ${fmtDate(r.t2Last ?? r.t2First)}`, r.speedFirst && `speed ${fmtDate(r.speedFirst)} to ${fmtDate(r.speedLast ?? r.speedFirst)}`].filter(Boolean).join('; ')}
     >
-      {r.t2First ? <span>{fmtRange(r.t2First, r.t2Last)}</span> : <span className="text-muted-foreground/50">no Tier 2</span>}
+      {r.t2First ? <span>{fmtRange(r.t2First, r.t2Last)}</span> : <span className="text-muted-foreground/50">no ZR Eval</span>}
       {r.speedFirst && <span className="text-muted-foreground">speed {fmtRange(r.speedFirst, r.speedLast)}</span>}
     </div>
   )

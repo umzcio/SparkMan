@@ -129,6 +129,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Benchmarks: the leaderboard, compare view, build pages, run form and suite stages call the benchmark set the **ZR
+  Eval Suite** (was "Tier 2"), e.g. "ZR Eval overall" and "ZR Eval Suite 2026.11-2". API and stored kind names
+  (`tier2`) are unchanged, so existing results and links keep working.
 - Logs: **Visualize** counts patterns over the whole window on the server, not just the 200 lines listed, and shows
   each pattern's service and when it was last seen.
 - Launchers: the menu action that copies and checks a launcher's library model without starting it is now **Copy

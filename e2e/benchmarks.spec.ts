@@ -124,7 +124,7 @@ test('leaderboard: ranked builds, detail, compare and the site-table export', as
   const board = page.getByTestId('leaderboard')
   await expect(board.locator('tr[data-testid=lb-row]').first()).toBeVisible()
   await expect(board.locator('tr[data-testid=lb-row]')).toHaveCount(8)
-  await expect(page.getByTestId('lb-picks')).toContainText('Top Tier 2 overall')
+  await expect(page.getByTestId('lb-picks')).toContainText('Top ZR Eval overall')
   // a tab ranks by its own measure; builds without it sit unranked at the bottom
   await page.getByTestId('lb-tab-speed').click()
   await expect(page).toHaveURL(/cat=speed/)
