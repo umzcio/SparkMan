@@ -4,8 +4,9 @@ import { BenchmarksPage } from '@/features/benchmarks/benchmarks-page'
 import { TABS, type Tab } from '@/features/benchmarks/leaderboard/data'
 import { BenchViewTabs, LeaderboardPage, type View } from '@/features/benchmarks/leaderboard/leaderboard-page'
 import { BENCH_KINDS } from '@/lib/bench'
+import { ShowcasePage } from '@/features/benchmarks/showcase/showcase-page'
 
-const VIEWS: View[] = ['board', 'compare', 'run', 'benches']
+const VIEWS: View[] = ['board', 'compare', 'run', 'benches', 'showcase']
 
 interface Search {
   node?: string
@@ -37,6 +38,7 @@ function BenchmarksRoute() {
   const view: View = askedView ?? (node || askedKind ? 'benches' : 'board')
   const navigate = Route.useNavigate()
   const go = (p: Partial<Search>) => void navigate({ search: (prev) => ({ ...prev, ...p }) })
+  if (view === 'showcase') return <ShowcasePage nav={<BenchViewTabs view="showcase" onView={(v) => go({ view: v === 'board' ? undefined : v })} />} />
   if (view === 'benches') {
     return (
       <BenchmarksPage

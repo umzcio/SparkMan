@@ -2,7 +2,7 @@ import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
-  SparkToolEnvelope, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
+  SparkToolEnvelope, ShowcaseDelta, ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
 } from './types'
 import type { FleetArea } from '@/lib/data-source'
 
@@ -29,6 +29,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling', setRackFan: 'cooling',
   getNetwork: 'network',
   listJobs: 'jobs', getJob: 'jobs', streamJob: 'jobs',
+  listShowcases: 'benchmarks', startShowcase: 'benchmarks', cancelShowcase: 'benchmarks', streamShowcase: 'benchmarks',
   getLeaderboard: 'leaderboard', listBenchResults: 'leaderboard', refreshLogos: 'leaderboard',
   listSuites: 'suites', listSuiteTargets: 'suites', startSuite: 'suites', cancelSuite: 'suites', resumeSuite: 'suites',
   // the simulator's failure switches never exist on a real fleet
@@ -440,6 +441,58 @@ export class LiveClient implements SparkManClient {
       }
       source.addEventListener('state', onRecord(false))
       source.addEventListener('end', onRecord(true))
+      source.onerror = () => {
+        source?.close()
+        if (closed) return
+        handlers.onDisconnect?.()
+        retry = setTimeout(open, 2000)
+      }
+    }
+    open()
+    return stop
+  }
+
+  listShowcases(): Promise<ShowcaseSession[]> {
+    return call('GET', '/api/fleet/showcase')
+  }
+  startShowcase(input: ShowcaseInput): Promise<ShowcaseSession> {
+    return call('POST', '/api/fleet/showcase', input)
+  }
+  cancelShowcase(id: string): Promise<ShowcaseSession> {
+    return call('POST', `/api/fleet/showcase/${enc(id)}/cancel`, {})
+  }
+  streamShowcase(id: string, handlers: ShowcaseStreamHandlers): () => void {
+    let source: EventSource | null = null
+    let retry: ReturnType<typeof setTimeout> | null = null
+    let closed = false
+    const stop = () => {
+      closed = true
+      if (retry) clearTimeout(retry)
+      source?.close()
+    }
+    const parse = <T,>(m: Event): T | null => {
+      try {
+        return JSON.parse((m as MessageEvent<string>).data) as T
+      } catch {
+        return null
+      }
+    }
+    const open = () => {
+      source = new EventSource(`/api/fleet/showcase/${enc(id)}/stream`, { withCredentials: true })
+      // a reconnect starts again from the whole session, so nothing is appended twice
+      source.addEventListener('state', (m) => {
+        const s = parse<ShowcaseSession>(m)
+        if (s) handlers.onState(s)
+      })
+      source.addEventListener('delta', (m) => {
+        const d = parse<ShowcaseDelta>(m)
+        if (d) handlers.onDelta(d)
+      })
+      source.addEventListener('end', (m) => {
+        const s = parse<ShowcaseSession>(m)
+        if (s) handlers.onEnd(s)
+        stop()
+      })
       source.onerror = () => {
         source?.close()
         if (closed) return

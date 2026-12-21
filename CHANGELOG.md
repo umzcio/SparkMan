@@ -13,6 +13,14 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Benchmarks: **Showcase**, a live demo of one model under load. It streams up to 32 prompts at once (prose,
+  structured output, code, a mix, or your own) and shows each in its own card as it arrives, with that stream's tok/s,
+  token count and time to first token. Above the cards: all streams' tok/s now and over the run, the peak, total
+  tokens and median time to first token. Requests go straight to the engine (with its engine key) or through the
+  gateway with SparkMan's benchmark key. Options: max tokens per stream, temperature, thinking, and **Run every stream
+  to max tokens** (`min_tokens` and `ignore_eos`, dropped once if the engine refuses them). A run nobody watches for
+  20 s stops; the last 10 runs stay viewable until SparkMan restarts. API: `GET/POST /api/fleet/showcase`,
+  `POST /api/fleet/showcase/:id/cancel`, `GET /api/fleet/showcase/:id/stream` (SSE).
 - Logs: click a line's level, service or host to filter to it, or Shift-click to hide it. The detail pane's fields and
   attributes have the same filter and hide buttons, and the chart legend's levels toggle a level filter.
 - Logs: a filter sidebar (a **Filters** sheet on narrow screens) counts lines per level, host, service and source for
@@ -162,6 +170,7 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Page headers: their controls stay within the page on phones (the Benchmarks tabs scroll instead of widening the page).
 - Logs: with one incident on the chart, its label no longer runs over the tallest bars.
 - Logs: the chart drew each bar centered on its bucket's start, so the first bar hung half a bucket past the chart's
   left edge and outside an incident band covering the whole window. Bars now span their buckets.

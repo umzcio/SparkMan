@@ -5,6 +5,7 @@ import type {
   SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
+  ShowcaseSession,
 } from './types'
 
 const SERIES_POINTS = 120
@@ -131,6 +132,10 @@ export class NullClient implements SparkManClient {
   async listJobs(): Promise<Job[]> { return [] }
   async getJob(): Promise<JobDetail | null> { return null }
   streamJob(): () => void { return () => {} }
+  async listShowcases(): Promise<ShowcaseSession[]> { return [] }
+  startShowcase(): Promise<ShowcaseSession> { return notConnected('Showcase') }
+  cancelShowcase(): Promise<ShowcaseSession> { return notConnected('Showcase') }
+  streamShowcase(): () => void { return () => {} }
   subscribe(listener: (e: ClientEvent) => void): () => void {
     const t = setInterval(() => listener({ type: 'tick', now: Date.now() }), 2000)
     return () => clearInterval(t)

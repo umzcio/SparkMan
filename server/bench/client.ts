@@ -27,7 +27,14 @@ export interface StreamResult {
   finishReason: string | null
 }
 
-export async function streamChat(target: BenchTarget, body: Record<string, unknown>, signal: AbortSignal, now: () => number = Date.now): Promise<StreamResult> {
+export async function streamChat(
+  target: BenchTarget,
+  body: Record<string, unknown>,
+  signal: AbortSignal,
+  now: () => number = Date.now,
+  /** each chunk's generated text as it arrives */
+  onDelta?: (d: { content: string; reasoning: string; at: number }) => void,
+): Promise<StreamResult> {
   const startedAt = now()
   const r: StreamResult = {
     ok: false, status: 0, error: null, startedAt, firstTokenAt: null, lastTokenAt: null, endedAt: startedAt, text: '', reasoning: '', promptTokens: 0, cachedTokens: 0, completionTokens: 0, finishReason: null,
@@ -81,6 +88,7 @@ export async function streamChat(target: BenchTarget, body: Record<string, unkno
             const t = now()
             if (r.firstTokenAt === null) r.firstTokenAt = t
             r.lastTokenAt = t
+            if (content || reasoning) onDelta?.({ content, reasoning, at: t })
           }
           r.text += content
           r.reasoning += reasoning

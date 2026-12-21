@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs'
 import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type { BenchKind, StartSuiteInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SavedLogSearch, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
+import type { BenchKind, StartSuiteInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SavedLogSearch, ShowcaseInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
 import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
 import { CoolingError, type CoolingManager } from './cooling.ts'
 import { isJobId, TAIL_BYTES } from './jobs.ts'
+import { checkShowcaseInput } from '../bench/showcase.ts'
 
 /** :id of the matched route (always present on the routes below). */
 const nid = (c: Context) => c.req.param('id') ?? ''
@@ -404,6 +405,29 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       return { ok: true }
     }))
     app.post(`${base}/suites/:id/resume`, wrap((c) => asConflict(() => su.resume(nid(c)))))
+  }
+  if (fleet.showcase) {
+    const sc = fleet.showcase
+    app.get(`${base}/showcase`, wrap(() => sc.list()))
+    app.post(`${base}/showcase`, wrap(async (c) => {
+      const body = (await c.req.json().catch(() => ({}))) as Partial<ShowcaseInput>
+      const input = checkShowcaseInput(body)
+      if (typeof input === 'string') return c.json({ error: input }, 400)
+      return asConflict(() => sc.start(input))
+    }))
+    app.post(`${base}/showcase/:id/cancel`, wrap((c) => asConflict(() => sc.cancel(nid(c)))))
+    // a run as SSE: `state` (the session) on connect, `delta` (appended text, current figures) while it runs, `ping`
+    // while nothing changes, `end` (the final session); then it closes
+    app.get(`${base}/showcase/:id/stream`, (c) => {
+      const id = nid(c)
+      if (!sc.get(id)) return c.json({ error: 'Showcase not found' }, 404)
+      return streamSSE(c, async (stream) => {
+        for await (const e of sc.follow(id, { aborted: () => stream.aborted })) {
+          if (e.type === 'ping') await stream.writeSSE({ event: 'ping', data: '' })
+          else await stream.writeSSE({ event: e.type, data: JSON.stringify(e.type === 'delta' ? e.delta : e.session) })
+        }
+      })
+    })
   }
   if (fleet.jobs) {
     const jobs = fleet.jobs

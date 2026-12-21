@@ -19,6 +19,7 @@ import type { GatewayDb } from '../gateway/store.ts'
 import { deploymentRates, recentTokensPerSec } from '../gateway/stats.ts'
 import { BenchManager, type ResolvedTarget } from '../bench/manager.ts'
 import { runToolEval, type ToolEvalOptions } from '../bench/tooleval.ts'
+import { createShowcase, type ShowcaseManager } from '../bench/showcase.ts'
 import { LeaderboardService } from '../bench/leaderboard.ts'
 import { LogoCache } from '../bench/logos.ts'
 import { ResultsStore } from '../bench/results.ts'
@@ -236,6 +237,14 @@ export class FleetService {
           ...(te ? { toolEval: (t: ResolvedTarget, suite: 'quick' | 'full', runId: string, signal: AbortSignal, onProgress: Parameters<typeof runToolEval>[5]) => runToolEval(te, t, suite, runId, signal, onProgress) } : {}),
         }, db, this.now)
       : null
+    // the showcase rides on the same target resolution as the quick benches: engine direct (with its key) or gateway
+    this.showcase = gw && this.deployments
+      ? createShowcase((deploymentId, route) => {
+          const dep = this.deployments!.list().find((d) => d.id === deploymentId)
+          const t = this.resolveBench(route === 'gateway' ? { scope: 'gateway', deploymentId, config: { kind: 'decode' } as never } : { deploymentId, nodeId: '', config: { kind: 'decode' } as never })
+          return { baseUrl: t.baseUrl, model: t.model, ...(t.apiKey ? { apiKey: t.apiKey } : {}), label: dep?.displayName || dep?.model || deploymentId, nodeIds: t.nodeIds }
+        }, this.now)
+      : null
     this.jobs = cfg.jobsDir ? new JobStore(cfg.jobsDir) : null
     this.results = new ResultsStore(db, () => this.changed('leaderboard'))
     const lb = opts.leaderboard
@@ -259,6 +268,7 @@ export class FleetService {
   readonly network: NetworkManager | null
   readonly deployments: DeploymentManager | null
   readonly benches: BenchManager | null
+  readonly showcase: ShowcaseManager | null
   /** jobs started on this host with `pnpm job run` (read-only here) */
   readonly jobs: JobStore | null
   /** the full suite's stored results */
@@ -464,6 +474,7 @@ export class FleetService {
     if (this.archiveTimer) clearInterval(this.archiveTimer)
     this.updates.stop()
     this.deployments?.stop()
+    this.showcase?.stop()
     this.cooling?.stop()
     this.network?.stop()
     this.logCollector?.stop()

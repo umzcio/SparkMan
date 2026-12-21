@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, SavedLogSearch, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, SavedLogSearch, ShowcaseInput, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -45,6 +45,7 @@ export const qk = {
   leaderboard: ['leaderboard'] as const,
   benchResults: (build?: string) => ['leaderboard', 'results', build ?? null] as const,
   suites: ['benchmarks', 'suites'] as const,
+  showcases: ['benchmarks', 'showcase'] as const,
   suiteTargets: ['benchmarks', 'suites', 'targets'] as const,
 }
 
@@ -325,6 +326,12 @@ export const useApproveRollout = () => useAction((c, id: string) => c.approveRol
 export const useCancelRollout = () => useAction((c, id: string) => c.cancelRollout(id), () => 'Rollout rejected')
 export const useSetFailures = () => useAction((c, v: Partial<FailureInjection>) => c.setFailures(v), () => 'Simulator updated')
 export const useStartBench = () => useAction((c, v: StartBenchInput) => c.startBench(v))
+export function useShowcases() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.showcases, queryFn: () => c.listShowcases(), placeholderData: keepPreviousData })
+}
+export const useStartShowcase = () => useAction((c, v: ShowcaseInput) => c.startShowcase(v), undefined, [qk.showcases])
+export const useCancelShowcase = () => useAction((c, id: string) => c.cancelShowcase(id), () => 'Showcase stopped')
 export const useCancelBench = () => useAction((c, id: string) => c.cancelBench(id), () => 'Bench cancelled')
 export const useDeleteBenchRun = () => useAction((c, id: string) => c.deleteBenchRun(id), () => 'Run deleted')
 export const useSetFanOverride = () =>

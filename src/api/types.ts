@@ -1277,3 +1277,79 @@ export interface StartSuiteInput {
   build: BenchResultBuild
   options?: Partial<SuiteRunOptions>
 }
+
+// ---------- showcase ----------
+
+/** Where showcase requests go: straight to the engine, or through the gateway (and its usage records). */
+export type ShowcaseRoute = 'engine' | 'gateway'
+
+export interface ShowcaseInput {
+  deploymentId: string
+  route: ShowcaseRoute
+  /** one stream per prompt, 1–32 */
+  prompts: string[]
+  maxTokens: number
+  temperature: number
+  thinking: boolean
+  /** ask the engine to keep going to maxTokens (min_tokens + ignore_eos; dropped when the engine refuses them) */
+  fill: boolean
+}
+
+export type ShowcaseStreamStatus = 'pending' | 'streaming' | 'done' | 'error' | 'cancelled'
+
+export interface ShowcaseStream {
+  prompt: string
+  status: ShowcaseStreamStatus
+  content: string
+  reasoning: string
+  /** generated tokens so far (the engine's count once it ends) */
+  tokens: number
+  ttftMs: number | null
+  /** this stream's decode rate, first token to latest */
+  tokPerSec: number
+  error: string | null
+}
+
+export interface ShowcaseSession {
+  id: string
+  deploymentId: string
+  /** what the model is called where the requests go */
+  model: string
+  /** the deployment's display name */
+  label: string
+  route: ShowcaseRoute
+  nodeIds: string[]
+  maxTokens: number
+  temperature: number
+  thinking: boolean
+  fill: boolean
+  status: 'running' | 'done' | 'cancelled' | 'error'
+  startedAt: number
+  endedAt: number | null
+  streams: ShowcaseStream[]
+  totalTokens: number
+  /** all streams together, over the last half second (0 once ended) */
+  tokPerSec: number
+  peakTokPerSec: number
+  /** all-streams tok/s, one sample per half second since the start */
+  rate: number[]
+  error: string | null
+}
+
+/** What changed since the last frame: appended text, current figures, new rate samples. */
+export interface ShowcaseDelta {
+  status: ShowcaseSession['status']
+  totalTokens: number
+  tokPerSec: number
+  peakTokPerSec: number
+  rate: number[]
+  endedAt: number | null
+  streams: { i: number; content?: string; reasoning?: string; status: ShowcaseStreamStatus; tokens: number; ttftMs: number | null; tokPerSec: number; error: string | null }[]
+}
+
+export interface ShowcaseStreamHandlers {
+  onState: (s: ShowcaseSession) => void
+  onDelta: (d: ShowcaseDelta) => void
+  onEnd: (s: ShowcaseSession) => void
+  onDisconnect?: () => void
+}

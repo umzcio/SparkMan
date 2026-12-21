@@ -3,6 +3,7 @@ import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
+  ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers,
 } from './types'
 
 export type ClientEvent = SimEvent
@@ -125,6 +126,13 @@ export interface SparkManClient {
    * offset; stops after the job has ended. Returns a function that stops it.
    */
   streamJob(id: string, from: number, handlers: JobStreamHandlers): () => void
+  /** showcase runs: running ones and the last few finished ones, newest first */
+  listShowcases(): Promise<ShowcaseSession[]>
+  /** stream many prompts into one model at once */
+  startShowcase(input: ShowcaseInput): Promise<ShowcaseSession>
+  cancelShowcase(id: string): Promise<ShowcaseSession>
+  /** follow a run live: the session, then what changes, then the final session; returns a stop function */
+  streamShowcase(id: string, handlers: ShowcaseStreamHandlers): () => void
   /** Live event stream (ticks + change notifications). Returns an unsubscribe function. */
   subscribe(listener: (e: ClientEvent) => void): () => void
 }

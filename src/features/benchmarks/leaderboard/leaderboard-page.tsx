@@ -11,13 +11,13 @@ import { NO_FILTERS, type Filters } from './filters'
 import { LeaderboardView } from './leaderboard-view'
 import { RunSuiteView } from './run-view'
 
-export type View = 'board' | 'compare' | 'run' | 'benches'
+export type View = 'board' | 'compare' | 'run' | 'benches' | 'showcase'
 
 /** The view switch shared by every Benchmarks view, the existing quick benches included. */
 export function BenchViewTabs({ view, onView }: { view: View; onView: (v: View) => void }) {
   return (
-    <Tabs value={view} onValueChange={(v) => onView(v as View)}>
-      <TabsList aria-label="Benchmarks view">
+    <Tabs value={view} onValueChange={(v) => onView(v as View)} className="max-w-full min-w-0">
+      <TabsList aria-label="Benchmarks view" className="w-full max-w-full justify-start overflow-x-auto sm:w-fit">
         <TabsTrigger value="board" className="px-3" data-testid="view-board">
           Leaderboard
         </TabsTrigger>
@@ -29,6 +29,9 @@ export function BenchViewTabs({ view, onView }: { view: View; onView: (v: View) 
         </TabsTrigger>
         <TabsTrigger value="benches" className="px-3" data-testid="view-benches">
           Quick benches
+        </TabsTrigger>
+        <TabsTrigger value="showcase" className="px-3" data-testid="view-showcase">
+          Showcase
         </TabsTrigger>
       </TabsList>
     </Tabs>
