@@ -101,46 +101,6 @@ export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind, na
         title="Benchmarks"
         description={<StatusLine items={status} />}
         tabs={nav}
-        actions={
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <Label htmlFor="bench-node" className="text-muted-foreground">
-              Target
-            </Label>
-            <Select value={target?.key ?? ''} onValueChange={onNode} disabled={!targets || targets.length === 0}>
-              <SelectTrigger id="bench-node" className="w-full min-w-0 sm:w-80" data-testid="bench-node">
-                <SelectValue placeholder="Choose a node" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Nodes and groups</SelectLabel>
-                  {targets
-                    ?.filter((t) => t.scope === 'replica')
-                    .map((t) => (
-                      <SelectItem key={t.key} value={t.key}>
-                        <NodeStatusDot status={targetNodes(t)[0].status} />
-                        <span className="font-mono">{targetLabel(t)}</span>
-                        <span className="text-muted-foreground">{t.deployment.model}</span>
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-                {targets?.some((t) => t.scope === 'gateway') && (
-                  <SelectGroup>
-                    <SelectLabel>Every copy, through the gateway</SelectLabel>
-                    {targets
-                      .filter((t) => t.scope === 'gateway')
-                      .map((t) => (
-                        <SelectItem key={t.key} value={t.key}>
-                          <Network className="text-brand" />
-                          <span className="font-mono">{t.deployment.model}</span>
-                          <span className="text-muted-foreground">{targetLabel(t).replace('Gateway · ', '')}</span>
-                        </SelectItem>
-                      ))}
-                  </SelectGroup>
-                )}
-              </SelectContent>
-            </Select>
-          </div>
-        }
       />
       <PageBody>
         {!targets ? (
@@ -149,20 +109,61 @@ export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind, na
           <EmptyState title="No models are being served" description="Deploy a model first; a bench always runs against a deployment on a node." />
         ) : (
           <Tabs value={kind} onValueChange={(v) => onKind(v as BenchKind)}>
-            <TabsList aria-label="Bench type">
-              {BENCH_KINDS.map((k) => (
-                <TabsTrigger
-                  key={k.id}
-                  value={k.id}
-                  className="px-3"
-                  data-testid={`bench-tab-${k.id}`}
-                  disabled={target.scope === 'gateway' && !GATEWAY_KINDS.includes(k.id)}
-                  title={target.scope === 'gateway' && !GATEWAY_KINDS.includes(k.id) ? 'Same on every copy — bench one node instead' : undefined}
-                >
-                  {k.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            {/* the target sits with the bench types and the settings it applies to */}
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <TabsList aria-label="Bench type">
+                {BENCH_KINDS.map((k) => (
+                  <TabsTrigger
+                    key={k.id}
+                    value={k.id}
+                    className="px-3"
+                    data-testid={`bench-tab-${k.id}`}
+                    disabled={target.scope === 'gateway' && !GATEWAY_KINDS.includes(k.id)}
+                    title={target.scope === 'gateway' && !GATEWAY_KINDS.includes(k.id) ? 'Same on every copy — bench one node instead' : undefined}
+                  >
+                    {k.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            <div className="flex w-full items-center gap-2 sm:w-auto" data-testid="bench-target-picker">
+              <Label htmlFor="bench-node" className="text-muted-foreground">
+                Target
+              </Label>
+              <Select value={target?.key ?? ''} onValueChange={onNode} disabled={!targets || targets.length === 0}>
+                <SelectTrigger id="bench-node" className="w-full min-w-0 sm:w-80" data-testid="bench-node">
+                  <SelectValue placeholder="Choose a node" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>Nodes and groups</SelectLabel>
+                    {targets
+                      ?.filter((t) => t.scope === 'replica')
+                      .map((t) => (
+                        <SelectItem key={t.key} value={t.key}>
+                          <NodeStatusDot status={targetNodes(t)[0].status} />
+                          <span className="font-mono">{targetLabel(t)}</span>
+                          <span className="text-muted-foreground">{t.deployment.model}</span>
+                        </SelectItem>
+                      ))}
+                  </SelectGroup>
+                  {targets?.some((t) => t.scope === 'gateway') && (
+                    <SelectGroup>
+                      <SelectLabel>Every copy, through the gateway</SelectLabel>
+                      {targets
+                        .filter((t) => t.scope === 'gateway')
+                        .map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            <Network className="text-brand" />
+                            <span className="font-mono">{t.deployment.model}</span>
+                            <span className="text-muted-foreground">{targetLabel(t).replace('Gateway · ', '')}</span>
+                          </SelectItem>
+                        ))}
+                    </SelectGroup>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+            </div>
             <TabsContent value={kind} className="mt-4">
               <div className="grid items-start gap-6 xl:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
                 <div className="flex flex-col gap-6">

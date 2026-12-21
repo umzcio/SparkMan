@@ -174,6 +174,8 @@ match, and the commit is tagged `v<version>`.
   their own row under the title. Quick benches used to push them from the header down into the page, so the menu
   jumped when switching views. On phones the tabs come right under the title and scroll to keep the current one in
   sight.
+- Benchmarks: Quick benches' **Target** picker sits beside the Decode / Prefill / Quality / Tool Eval tabs, above the
+  settings it applies to, instead of alone at the top right of the page.
 - Page headers: their controls stay within the page on phones (the Benchmarks tabs scroll instead of widening the page).
 - Logs: with one incident on the chart, its label no longer runs over the tallest bars.
 - Logs: the chart drew each bar centered on its bucket's start, so the first bar hung half a bucket past the chart's
