@@ -136,7 +136,7 @@ export function ShowcasePage({ nav }: { nav: ReactNode }) {
 
   return (
     <>
-      <PageHeader fleetData="benchmarks" crumbs={[{ label: 'AI Gateway', to: '/gateway' }, { label: 'Benchmarks' }]} title="Benchmarks" description="Showcase: stream many prompts into one model at once and watch them decode." actions={nav} />
+      <PageHeader fleetData="benchmarks" crumbs={[{ label: 'AI Gateway', to: '/gateway' }, { label: 'Benchmarks' }]} title="Benchmarks" description="Showcase: stream many prompts into one model at once and watch them decode." tabs={nav} />
       <PageBody>
         <Card className="gap-4">
           <CardHeader>

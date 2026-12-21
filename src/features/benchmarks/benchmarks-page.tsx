@@ -100,6 +100,7 @@ export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind, na
         crumbs={[{ label: 'AI Gateway', to: '/gateway' }, { label: 'Benchmarks' }]}
         title="Benchmarks"
         description={<StatusLine items={status} />}
+        tabs={nav}
         actions={
           <div className="flex w-full items-center gap-2 sm:w-auto">
             <Label htmlFor="bench-node" className="text-muted-foreground">
@@ -142,7 +143,6 @@ export function BenchmarksPage({ nodeId, kind: requestedKind, onNode, onKind, na
         }
       />
       <PageBody>
-        {nav}
         {!targets ? (
           <Skeleton className="h-96 w-full" />
         ) : !target ? (

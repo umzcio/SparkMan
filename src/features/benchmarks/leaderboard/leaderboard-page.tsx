@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLeaderboard } from '@/api/hooks'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { EmptyState, QueryState } from '@/components/query-state'
@@ -15,9 +15,16 @@ export type View = 'board' | 'compare' | 'run' | 'benches' | 'showcase'
 
 /** The view switch shared by every Benchmarks view, the existing quick benches included. */
 export function BenchViewTabs({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const list = useRef<HTMLDivElement>(null)
+  // on a narrow screen the list scrolls: keep the current view's tab in sight
+  useLayoutEffect(() => {
+    const el = list.current
+    const active = el?.querySelector<HTMLElement>('[data-state="active"]')
+    if (el && active && el.scrollWidth > el.clientWidth) el.scrollLeft = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2
+  }, [view])
   return (
     <Tabs value={view} onValueChange={(v) => onView(v as View)} className="max-w-full min-w-0">
-      <TabsList aria-label="Benchmarks view" className="w-full max-w-full justify-start overflow-x-auto sm:w-fit">
+      <TabsList ref={list} aria-label="Benchmarks view" className="w-full max-w-full justify-start overflow-x-auto sm:w-fit">
         <TabsTrigger value="board" className="px-3" data-testid="view-board">
           Leaderboard
         </TabsTrigger>
@@ -68,7 +75,7 @@ export function LeaderboardPage({ search, onSearch }: { search: LeaderboardSearc
             'Every build we have measured'
           )
         }
-        actions={<BenchViewTabs view={search.view} onView={(v) => onSearch({ view: v, build: undefined })} />}
+        tabs={<BenchViewTabs view={search.view} onView={(v) => onSearch({ view: v, build: undefined })} />}
       />
       <PageBody>
         <QueryState

@@ -9,12 +9,14 @@ import type { NavPath } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 
 export function PageHeader({
-  crumbs, title, description, actions, fleetData = true,
+  crumbs, title, description, actions, tabs, fleetData = true,
 }: {
   crumbs: { label: string; to?: NavPath }[]
   title: ReactNode
   description?: ReactNode
   actions?: ReactNode
+  /** a page's view switcher, on its own row under the title, so it stays put while the views' own controls change */
+  tabs?: ReactNode
   /**
    * false on pages that don't show fleet data (the host agents are always real); an area name on pages
    * whose data comes from that one area, so the badge goes away as soon as it's live.
@@ -70,13 +72,16 @@ export function PageHeader({
           </Tooltip>
         )}
       </div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
+      {/* with tabs, phones show title, tabs, then the rest, so the tabs sit at the same height on every view; wider
+          screens keep title and controls on one row with the tabs under them */}
+      <div className={cn('flex flex-wrap items-end justify-between gap-4', tabs && 'contents md:flex')}>
+        <div className={cn('min-w-0', tabs && 'contents md:block')}>
           <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{title}</h1>
-          {description && <div className="mt-1.5 text-sm text-muted-foreground">{description}</div>}
+          {description && <div className={cn('mt-1.5 text-sm text-muted-foreground', tabs && 'order-3 -mt-2.5 md:order-none md:mt-1.5')}>{description}</div>}
         </div>
-        {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className={cn('flex max-w-full min-w-0 flex-wrap items-center gap-2', tabs && 'order-4 md:order-none')}>{actions}</div>}
       </div>
+      {tabs && <div className="order-2 max-w-full min-w-0 md:order-none">{tabs}</div>}
     </header>
   )
 }
