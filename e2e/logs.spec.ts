@@ -114,11 +114,12 @@ test('dragging across the chart zooms to that span, and zoom out widens it', asy
 test('load older appends the next page and pauses live', async ({ page }) => {
   await page.goto('/logs?range=1h')
   await expect(page.getByTestId('log-row')).toHaveCount(200)
-  const last = await page.getByTestId('log-row').last().textContent()
   await page.getByTestId('load-older').click()
   await expect(page.getByTestId('log-row')).toHaveCount(400)
   await expect(page).toHaveURL(/live=false/)
-  expect(await page.getByTestId('log-row').nth(200).textContent()).not.toBe(last)
+  // read once paused: while live, a new line can still push the others down a row
+  const rows = await page.getByTestId('log-row').allTextContents()
+  expect(rows.slice(0, 200)).not.toContain(rows[200])
 })
 
 test('the search box suggests fields, then values', async ({ page }) => {
