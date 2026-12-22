@@ -4,6 +4,7 @@
  * added up per 30 s slot and deployment; usageReport() subtracts what the gateway logged for the same deployment.
  */
 import type { DatabaseSync } from 'node:sqlite'
+import { first, parseMetrics } from './engine-metrics.ts'
 
 export interface EngineCounts {
   /** all prompt tokens, cached ones included */
@@ -14,29 +15,31 @@ export interface EngineCounts {
   requests: number
 }
 
-/** Prometheus names per field, by engine (all counters; summed over label sets). */
-const NAMES: Record<keyof EngineCounts, string[]> = {
-  prompt: ['vllm:prompt_tokens_total', 'sglang:prompt_tokens_total', 'tensorfold:prompt_tokens_total', 'llamacpp:prompt_tokens_total'],
-  cached: ['vllm:prefix_cache_hits_total', 'sglang:cached_tokens_total', 'tensorfold_health:cached_tokens_total'],
-  generated: ['vllm:generation_tokens_total', 'sglang:generation_tokens_total', 'tensorfold:generation_tokens_total', 'llamacpp:tokens_predicted_total'],
-  requests: ['vllm:request_success_total', 'sglang:num_requests_total', 'tensorfold:request_latency_seconds_count'],
+/**
+ * Prometheus names per field, one list per engine (all counters; summed over label sets). An engine that publishes
+ * the same count under several names is read once, under the first name it has.
+ */
+const NAMES: Record<keyof EngineCounts, string[][]> = {
+  prompt: [['vllm:prompt_tokens_total'], ['sglang:prompt_tokens_total'], ['tensorfold:prompt_tokens_total'], ['llamacpp:prompt_tokens_total']],
+  cached: [
+    ['vllm:prefix_cache_hits_total'], ['sglang:cached_tokens_total'],
+    ['tensorfold:prompt_tokens_cached_total', 'tensorfold:prefix_cache_hits_total', 'tensorfold_health:cached_tokens_total'],
+  ],
+  generated: [['vllm:generation_tokens_total'], ['sglang:generation_tokens_total'], ['tensorfold:generation_tokens_total'], ['llamacpp:tokens_predicted_total']],
+  requests: [['vllm:request_success_total'], ['sglang:num_requests_total'], ['tensorfold:request_latency_seconds_count']],
 }
-const FIELD = new Map(Object.entries(NAMES).flatMap(([f, names]) => names.map((n) => [n, f as keyof EngineCounts])))
-const LINE = /^([a-z_:]+)(?:\{[^}]*\})?\s+([0-9.eE+-]+)\s*$/
 
 /** An engine's lifetime counts from a /metrics body, or null when it exposes none of them. */
 export function engineCounts(text: string): EngineCounts | null {
-  const c: EngineCounts = { prompt: 0, cached: 0, generated: 0, requests: 0 }
+  const m = parseMetrics(text)
   let seen = false
-  for (const line of text.split('\n')) {
-    const m = LINE.exec(line)
-    const f = m && FIELD.get(m[1])
-    if (!f) continue
-    const v = Number(m[2])
-    if (!Number.isFinite(v)) continue
-    c[f] += v
-    seen = true
-  }
+  const read = (names: string[][]) =>
+    names.reduce((sum, aliases) => {
+      const v = first(m, aliases)
+      if (v !== null) seen = true
+      return sum + (v ?? 0)
+    }, 0)
+  const c: EngineCounts = { prompt: read(NAMES.prompt), cached: read(NAMES.cached), generated: read(NAMES.generated), requests: read(NAMES.requests) }
   return seen ? c : null
 }
 

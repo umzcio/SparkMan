@@ -170,6 +170,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Usage: prompt tokens TensorFold served from its prompt cache are counted. SparkMan read them under a name current
+  builds don't publish, so their whole prompt showed as prefill, the cache-hit rate read too low and the cloud
+  equivalent too high. Usage already stored keeps its old split, so ranges that reach back before this version still
+  show it.
 - Benchmarks: the Leaderboard / Compare / Run suite / Quick benches / Showcase tabs stay in one place on every view, on
   their own row under the title. Quick benches used to push them from the header down into the page, so the menu
   jumped when switching views. On phones the tabs come right under the title and scroll to keep the current one in

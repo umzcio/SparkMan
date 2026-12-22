@@ -1,18 +1,48 @@
+/** A Prometheus /metrics body: each series' value by name, summed over its label sets. */
+export type Metrics = Map<string, number>
+
+const LINE = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})?\s+(\S+)(?:\s+\d+)?\s*$/
+/** series also kept per value of one label, as `name|value` (vLLM counts failures as a finish reason) */
+const BY_LABEL: Record<string, RegExp> = { 'vllm:request_success_total': /(?:^|,)\s*finished_reason="([^"]*)"/ }
+
+export function parseMetrics(text: string): Metrics {
+  const out: Metrics = new Map()
+  const add = (k: string, v: number) => out.set(k, (out.get(k) ?? 0) + v)
+  for (const line of text.split('\n')) {
+    if (line.startsWith('#')) continue
+    const m = LINE.exec(line)
+    if (!m) continue
+    const v = Number(m[3])
+    if (!Number.isFinite(v)) continue
+    add(m[1], v)
+    const label = BY_LABEL[m[1]]?.exec(m[2] ?? '')
+    if (label) add(`${m[1]}|${label[1]}`, v)
+  }
+  return out
+}
+
+/** The first of these names the engine publishes (some publish one count under several), or null. */
+export function first(m: Metrics, names: string[]): number | null {
+  for (const n of names) {
+    const v = m.get(n)
+    if (v !== undefined) return v
+  }
+  return null
+}
+
 /**
  * Each engine's running count of generated tokens, from its Prometheus /metrics. TensorFold's total only moves when a
  * request finishes, so its running requests' tokens so far (a gauge) are added: the sum climbs while a request streams.
  */
 const COUNTERS = ['vllm:generation_tokens_total', 'sglang:generation_tokens_total', 'tensorfold:generation_tokens_total', 'tensorfold:generation_tokens_running', 'llamacpp:tokens_predicted_total']
-const LINE = /^([a-z_:]+)(?:\{[^}]*\})?\s+([0-9.eE+-]+)\s*$/
 
 /** Total generated tokens in a /metrics body (summed over label sets), or null when it has no known counter. */
-export function generatedTokens(text: string): number | null {
+export function generatedTokens(metrics: string | Metrics): number | null {
+  const m = typeof metrics === 'string' ? parseMetrics(metrics) : metrics
   let total: number | null = null
-  for (const line of text.split('\n')) {
-    const m = LINE.exec(line)
-    if (!m || !COUNTERS.includes(m[1])) continue
-    const v = Number(m[2])
-    if (Number.isFinite(v)) total = (total ?? 0) + v
+  for (const name of COUNTERS) {
+    const v = m.get(name)
+    if (v !== undefined) total = (total ?? 0) + v
   }
   return total
 }

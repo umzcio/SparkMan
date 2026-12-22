@@ -20,13 +20,21 @@ describe('engineCounts', () => {
       'tensorfold:prompt_tokens_total{model="b"} 50',
       'tensorfold:generation_tokens_total 40',
       'tensorfold:generation_tokens_running 7',
-      'tensorfold_health:cached_tokens_total 30',
+      'tensorfold:prompt_tokens_cached_total 30',
       'tensorfold:request_latency_seconds_count 3',
       'tensorfold:request_latency_seconds_sum 9.5',
     ].join('\n')
     expect(engineCounts(text)).toEqual({ prompt: 150, cached: 30, generated: 40, requests: 3 })
     expect(engineCounts('vllm:prompt_tokens_total 5\nvllm:request_success_total{finished_reason="stop"} 2')).toEqual({ prompt: 5, cached: 0, generated: 0, requests: 2 })
     expect(engineCounts('process_cpu_seconds_total 1')).toBeNull()
+  })
+  it("counts TensorFold's cached tokens once, whichever of its names a build publishes", () => {
+    const base = 'tensorfold:prompt_tokens_total 1000\n'
+    // current builds publish the count twice, once under vLLM's name
+    expect(engineCounts(`${base}tensorfold:prompt_tokens_cached_total 940\ntensorfold:prefix_cache_hits_total 940`)?.cached).toBe(940)
+    expect(engineCounts(`${base}tensorfold:prefix_cache_hits_total 940`)?.cached).toBe(940)
+    expect(engineCounts(`${base}tensorfold_health:cached_tokens_total 940`)?.cached).toBe(940)
+    expect(engineCounts(base)?.cached).toBe(0)
   })
 })
 
