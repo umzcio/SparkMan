@@ -1,6 +1,7 @@
 import type {
   BenchResultRecord, GateId, LbBuild, LbHosts, LbInterval, LbMeasure, LbSpeedId, LbTestId, LbTestInfo, LbTestScore,
 } from '../api/types.ts'
+import { qualityVersionLabel } from './bench.ts'
 
 /**
  * How stored results fold into leaderboard rows. Pure (no I/O): the server uses it on the real store, and the
@@ -103,8 +104,8 @@ export function mergeResults(seedBuilds: LbBuild[], results: BenchResultRecord[]
       what = `Gate ${g.gate}`
       result = g.status
     } else if (r.kind === 'quality') {
-      const q = r.result as { overall?: number | null; suiteVersion?: number; items?: number }
-      if (typeof q.overall === 'number') b.quick.quality = { value: q.overall, unit: '%', date, source: src, n: q.items, settings: settingsLine(r, `sparkDash quality suite v${q.suiteVersion ?? '?'}`) }
+      const q = r.result as { overall?: number | null; suiteVersion?: number; scoringVersion?: number; items?: number }
+      if (typeof q.overall === 'number') b.quick.quality = { value: q.overall, unit: '%', date, source: src, n: q.items, settings: settingsLine(r, `sparkDash quality ${qualityVersionLabel(q)}`) }
       what = 'Quick quality'
       result = typeof q.overall === 'number' ? `${q.overall}%` : undefined
     } else if (r.kind === 'tool-eval') {

@@ -157,6 +157,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- **Quality runs are scored by sparkDash's scoring v5** (was v4; the questions, suite v2, are the same). Reasoning answers
+  with two numbers may carry a unit on either ("109 dollars, 31 dollars"), and LaTeX `\(...\)` or `\[...\]` around an
+  answer no longer fails it, so a model can score higher than the same replies did before. Each run keeps its scoring
+  version, and results name it.
 - Alerts: ongoing incidents list first, then the latest resolved ones, 10 rows in all, with **Show all** for the rest, so
   the rules are no longer below hundreds of old incidents. An incident that isn't about one node (a fan, a switch) has a
   dash for its node instead of "gateway".
@@ -197,6 +201,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Benchmarks: **Compare runs** no longer pairs quality runs that had different questions or scoring rules (suite v1 with v2,
+  scoring v4 with v5), where item 12 of one isn't item 12 of the other. It says how many runs it left out. Items one run
+  couldn't score (a failed request, a reply cut off before its answer) are left out of the pairing and counted; they used
+  to count as wrong. Runs from before this version stored them as wrong and still pair that way.
 - Alerts: turning a rule on or off moves its switch right away; the page kept showing the old state until it was
   reloaded. On phones the switches no longer draw their knob outside the track.
 - Launchers: on a laptop-width screen the table no longer runs past its card, which hid when a launcher was last started

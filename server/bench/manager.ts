@@ -6,7 +6,7 @@ import type {
 import type { FleetDb } from '../fleet/db.ts'
 import { median, streamChat, thinkingFlags, type BenchTarget, type StreamResult } from './client.ts'
 import {
-  REQUEST_SEED, SUITE_VERSION, buildLongPrompt, generateSuite, longSizesForContext, scoreItem, type SuiteCategory, type SuiteItem,
+  REQUEST_SEED, SCORING_VERSION, SUITE_VERSION, buildLongPrompt, generateSuite, longSizesForContext, scoreItem, type SuiteCategory, type SuiteItem,
 } from './vendor/sparkdash/qualitySuite.js'
 
 /** Where a bench sends its requests and what it records about the copy under test. */
@@ -245,7 +245,7 @@ export async function runQualitySuite(
   const byCat = new Map<QualityCategory, { items: SuiteItem[]; passed: boolean[]; scored: boolean[]; errors: number; tokens: number; hitMax: number }>()
   for (const c of cats) byCat.set(c, { items: items.filter((it) => it.category === SUITE_CATEGORY[c]), passed: [], scored: [], errors: 0, tokens: 0, hitMax: 0 })
   let lastError = ''
-  let final: QualityBenchResult = { kind: 'quality', categories: [], overall: null, suiteVersion: SUITE_VERSION }
+  let final: QualityBenchResult = { kind: 'quality', categories: [], overall: null, suiteVersion: SUITE_VERSION, scoringVersion: SCORING_VERSION }
   const total = items.length
   let doneCount = 0
   const results = (): QualityCategoryResult[] =>
@@ -257,7 +257,7 @@ export async function runQualitySuite(
       const scored = s.scored.filter(Boolean).length
       if (!scored) return []
       const correct = s.passed.filter((p, i) => p && s.scored[i]).length
-      return [{ category: c, items: s.items.length, correct, percent: Math.round((correct / scored) * 1000) / 10, meanCompletionTokens: Math.round(s.tokens / scored), hitMaxTokens: s.hitMax, unscored: s.items.length - scored, passed: [...s.passed] }]
+      return [{ category: c, items: s.items.length, correct, percent: Math.round((correct / scored) * 1000) / 10, meanCompletionTokens: Math.round(s.tokens / scored), hitMaxTokens: s.hitMax, unscored: s.items.length - scored, passed: s.passed.map((p, i) => (s.scored[i] ? p : null)) }]
     })
   for (const c of cats) {
     const s = byCat.get(c)!
@@ -285,7 +285,7 @@ export async function runQualitySuite(
     if (signal.aborted) return null
     if (s.errors === s.items.length) throw new Error(`Every ${c} request failed: ${lastError}`)
     const cr = results()
-    final = { kind: 'quality', categories: cr, overall: cr.length ? Math.round((cr.reduce((a, x) => a + x.percent, 0) / cr.length) * 10) / 10 : null, suiteVersion: SUITE_VERSION }
+    final = { kind: 'quality', categories: cr, overall: cr.length ? Math.round((cr.reduce((a, x) => a + x.percent, 0) / cr.length) * 10) / 10 : null, suiteVersion: SUITE_VERSION, scoringVersion: SCORING_VERSION }
     onUpdate(final, doneCount / total, null)
   }
   return final

@@ -163,7 +163,7 @@ function planQuality(seed: number, runKey: string, t: BenchTarget, c: QualityBen
   return {
     stageMs: BENCH_STAGE_MS.quality,
     stages: infos.map((info, i) => `${QUALITY_LABEL[info.id]} · ${info.items} items · ${i + 1} of ${infos.length}`),
-    result: { kind: 'quality', categories, overall: meanOf(categories.map((x) => x.percent)) },
+    result: { kind: 'quality', categories, overall: meanOf(categories.map((x) => x.percent)), suiteVersion: 2, scoringVersion: 5 },
   }
 }
 
@@ -291,7 +291,7 @@ export function partialResult(full: BenchResult, done: number): BenchResult {
       return { kind: 'prefill', sizes: full.sizes.slice(0, done), skipped: [...full.skipped] }
     case 'quality': {
       const categories = full.categories.slice(0, done)
-      return { kind: 'quality', categories, overall: meanOf(categories.map((c) => c.percent)) }
+      return { ...full, categories, overall: meanOf(categories.map((c) => c.percent)) }
     }
     case 'tool-eval': {
       const ids = new Set(TOOL_EVAL_CATEGORIES.slice(0, done).map((c) => c.id))

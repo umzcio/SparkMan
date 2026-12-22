@@ -3,6 +3,7 @@ import type {
   BenchResultBuild, BenchResultKind, BenchResultSettings, Launcher, LbTestId, QualityBenchResult, QualityCategory, StartSuiteInput, SuiteReplica, SuiteRun,
   SuiteRunOptions, SuiteStage, SuiteStageId, SuiteTarget, ToolEvalScenarioResult,
 } from '../../src/api/types.ts'
+import { qualityVersionLabel } from '../../src/lib/bench.ts'
 import { TIER2_TESTS } from '../../src/lib/leaderboard-merge.ts'
 import type { FleetDb } from '../fleet/db.ts'
 import { streamChat, type BenchTarget } from './client.ts'
@@ -419,7 +420,7 @@ export class SuiteManager {
           const r = await this.host.quality(this.target(p0), signal, (_x, progress) => this.stage(id, 'quality', { progress }))
           if (!r) throw new Error('cancelled')
           const items = r.categories.reduce((a, c) => a + c.items, 0)
-          await this.store(this.get(id)!, 'quality', 'quality', p0, t0, `sparkDash quality suite v${r.suiteVersion ?? '?'}: ${cats.join(', ')}; greedy, 4 at a time`, 'SparkMan quality bench (sparkDash vendored)', { overall: r.overall, suiteVersion: r.suiteVersion, items, categories: r.categories.map(({ passed: _p, ...c }) => c) })
+          await this.store(this.get(id)!, 'quality', 'quality', p0, t0, `sparkDash quality ${qualityVersionLabel(r)}: ${cats.join(', ')}; greedy, 4 at a time`, 'SparkMan quality bench (sparkDash vendored)', { overall: r.overall, suiteVersion: r.suiteVersion, scoringVersion: r.scoringVersion, items, categories: r.categories.map(({ passed: _p, ...c }) => c) })
           return `${r.overall ?? '?'}% over ${r.categories.length} categories`
         }).catch(() => undefined)
         await runStage('tool-eval', p0.nodeIds, async () => {

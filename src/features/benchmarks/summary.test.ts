@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BenchRun, QualityBenchResult } from '@/api/types'
-import { compareQuality, formatPValue } from './compare'
+import { comparable, compareQuality, formatPValue } from './compare'
 import { benchSummaryText, configSummary, headline } from './summary'
 
 const base: Omit<BenchRun, 'kind' | 'config' | 'result'> = {
@@ -58,6 +58,23 @@ describe('compareQuality', () => {
     const b: QualityBenchResult = { ...quality({ qa: [false], gsm8k: [false] }) }
     b.categories = b.categories.filter((x) => x.category === 'qa')
     expect(compareQuality(a, b)).toMatchObject({ paired: 1, onlyA: 1, rows: [{ category: 'qa' }] })
+  })
+
+  it('leaves out items one of the runs didn’t score, instead of counting them wrong', () => {
+    const a = quality({ qa: [true, true, true, false], gsm8k: [true] })
+    const b = quality({ qa: [true, false, true, false], gsm8k: [true] })
+    b.categories[0].passed = [true, null, null, false]
+    expect(compareQuality(a, b)).toMatchObject({ paired: 3, excluded: 2, onlyA: 0, onlyB: 0, bothRight: 2, bothWrong: 1 })
+  })
+
+  it('pairs runs only when the questions and the scoring rules match', () => {
+    const run = (suiteVersion?: number, scoringVersion?: number): QualityBenchResult => ({ ...quality({ qa: [true], gsm8k: [true] }), suiteVersion, scoringVersion })
+    expect(comparable(run(2, 5), run(2, 5))).toBe(true)
+    expect(comparable(run(2, 5), run(2, 4))).toBe(false)
+    // runs from before the scoring version was kept: suite 1 was scored by v2, suite 2 by v4
+    expect(comparable(run(), run(1, 2))).toBe(true)
+    expect(comparable(run(2), run(2, 4))).toBe(true)
+    expect(comparable(run(), run(2))).toBe(false)
   })
 
   it('formats p-values', () => {

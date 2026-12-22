@@ -1,4 +1,4 @@
-import type { BenchKind, DecodePromptType, QualityCategory, ToolEvalBenchConfig, ToolEvalCategory } from '@/api/types'
+import type { BenchKind, DecodePromptType, QualityBenchResult, QualityCategory, ToolEvalBenchConfig, ToolEvalCategory } from '../api/types.ts'
 
 /** Shared bench vocabulary: option lists, suite sizes and labels used by the UI and the simulator alike. */
 
@@ -49,6 +49,19 @@ export const QUALITY_CATEGORIES: QualityCategoryInfo[] = [
   { id: 'long-recall', label: 'Long-context recall', items: 2, defaultOn: false, thinking: false, maxTokens: 512 },
   { id: 'tokenizer', label: 'Tokenizer', items: 44, defaultOn: false, thinking: false, maxTokens: 256 },
 ]
+
+type Versions = Pick<QualityBenchResult, 'suiteVersion' | 'scoringVersion'>
+
+/** A quality run's question set and scoring rules. Runs that didn't keep them: suite 1 was scored by v2, suite 2 by v4. */
+export function qualityVersions(r: Versions): { suite: number; scoring: number } {
+  const suite = r.suiteVersion ?? 1
+  return { suite, scoring: r.scoringVersion ?? (suite === 1 ? 2 : 4) }
+}
+
+export const qualityVersionLabel = (r: Versions): string => {
+  const { suite, scoring } = qualityVersions(r)
+  return `suite v${suite}, scoring v${scoring}`
+}
 
 export const QUALITY_LABEL = Object.fromEntries(QUALITY_CATEGORIES.map((c) => [c.id, c.label])) as Record<QualityCategory, string>
 export const DEFAULT_QUALITY_CATEGORIES = QUALITY_CATEGORIES.filter((c) => c.defaultOn).map((c) => c.id)

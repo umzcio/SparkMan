@@ -710,8 +710,9 @@ export interface QualityCategoryResult {
   hitMaxTokens: number
   /** items left out of `percent` and its denominator: request errors, disputed references, replies cut off before they committed to an answer (suite v2 runs) */
   unscored?: number
-  /** per-item outcome; index i is the stable item id `${category}-${i}`, so runs pair item by item */
-  passed: boolean[]
+  /** per-item outcome, null when it wasn't scored (runs from before scoring v5 have false there); index i is the stable
+   * item id `${category}-${i}`, so runs pair item by item */
+  passed: (boolean | null)[]
 }
 
 export interface ToolEvalScenarioResult {
@@ -749,8 +750,10 @@ export interface QualityBenchResult {
   categories: QualityCategoryResult[]
   /** mean of category percentages, null until the first category finishes */
   overall: number | null
-  /** the quality suite that generated the items; runs of different versions do not pair item by item (absent = 1) */
+  /** the quality suite that generated the items and the rules that scored the replies; runs pair item by item only when
+   * both match. Absent on older runs: see qualityVersions in lib/bench */
   suiteVersion?: number
+  scoringVersion?: number
 }
 
 export interface ToolEvalBenchResult {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BenchRun, DecodeBenchResult, PrefillBenchResult, QualityBenchResult } from '../../src/api/types.ts'
 import { FleetDb } from '../fleet/db.ts'
 import { BenchManager, toolEvalResult, type BenchHost, type ResolvedTarget } from './manager.ts'
+import { generateSuite, scoreItem, type SuiteItem } from './vendor/sparkdash/qualitySuite.js'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -73,6 +74,30 @@ describe('BenchManager', () => {
     // always answering B gets roughly a quarter right
     expect(r.categories[0].percent).toBeGreaterThan(10)
     expect(r.categories[0].percent).toBeLessThan(45)
+    // what the run was asked and how it was scored travel with it
+    expect(r).toMatchObject({ suiteVersion: 2, scoringVersion: 5 })
+  })
+
+  it('keeps an item whose request failed as unscored, not wrong', async () => {
+    let n = 0
+    fakeServer(() => {
+      if (++n % 5 === 0) throw new Error('reset')
+      return 'Answer: B'
+    })
+    const m = setup()
+    const run = m.start({ nodeId: 'spark-01', deploymentId: 'd1', config: { kind: 'quality', categories: ['mmlu'] } })
+    const [c] = ((await waitDone(m, run.id)).result as QualityBenchResult).categories
+    expect(c.unscored).toBeGreaterThanOrEqual(57)
+    expect(c.passed.filter((p) => p === null)).toHaveLength(c.unscored!)
+    expect(c.passed.filter((p) => p === true)).toHaveLength(c.correct)
+  })
+
+  it('scores answers by the v5 rules: units on both numbers, LaTeX around an answer', () => {
+    const item = generateSuite({ categories: ['reason'] })[0] as SuiteItem & { expected: { first: number; second: number } }
+    const { first, second } = item.expected
+    expect(scoreItem(item, `Answer: ${first} apples, ${second} apples`).ok).toBe(true)
+    expect(scoreItem(item, `Answer: \\(${first}\\), \\(${second}\\)`).ok).toBe(true)
+    expect(scoreItem(item, `Answer: ${first} or ${first + 1}, ${second}`).ok).toBe(false)
   })
 
   it('fails a quality run whose requests all error instead of scoring it 0 %', async () => {

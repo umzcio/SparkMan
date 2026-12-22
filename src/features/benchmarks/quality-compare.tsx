@@ -7,10 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { QUALITY_LABEL } from '@/lib/bench'
+import { QUALITY_LABEL, qualityVersionLabel } from '@/lib/bench'
 import { formatDateTime, formatNumber, formatPercent } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { compareQuality, formatPValue } from './compare'
+import { comparable, compareQuality, formatPValue } from './compare'
 
 const runLabel = (r: BenchRun) => `${r.nodeId} · ${r.model} · ${formatDateTime(r.startedAt)}${r.result.kind === 'quality' && r.result.overall !== null ? ` · ${r.result.overall.toFixed(1)}%` : ''}`
 
@@ -32,9 +32,12 @@ function Figure({ label, value, testId }: { label: string; value: ReactNode; tes
 export function QualityCompare({ run }: { run: BenchRun }) {
   const all = useBenchRuns({ kind: 'quality' })
   const [otherId, setOtherId] = useState<string>('')
-  const candidates = (all.data ?? []).filter((r) => r.id !== run.id && r.status !== 'running' && r.result.kind === 'quality' && r.result.categories.length > 0)
+  const mine = run.result.kind === 'quality' ? run.result : null
+  const finished = (all.data ?? []).filter((r) => r.id !== run.id && r.status !== 'running' && r.result.kind === 'quality' && r.result.categories.length > 0)
+  const candidates = finished.filter((r) => mine && r.result.kind === 'quality' && comparable(mine, r.result))
+  const others = finished.length - candidates.length
   const other = candidates.find((r) => r.id === otherId)
-  const cmp = other && run.result.kind === 'quality' && other.result.kind === 'quality' ? compareQuality(run.result, other.result) : null
+  const cmp = other && mine && other.result.kind === 'quality' ? compareQuality(mine, other.result) : null
 
   return (
     <Card data-testid="quality-compare">
@@ -50,7 +53,7 @@ export function QualityCompare({ run }: { run: BenchRun }) {
           <Label htmlFor="compare-with">Compare with</Label>
           <Select value={otherId} onValueChange={setOtherId} disabled={candidates.length === 0}>
             <SelectTrigger id="compare-with" className="w-full max-w-md" data-testid="compare-with">
-              <SelectValue placeholder={candidates.length === 0 ? 'No other quality runs yet' : 'Pick an earlier run'} />
+              <SelectValue placeholder={candidates.length === 0 ? (others ? 'No run this one can be paired with' : 'No other quality runs yet') : 'Pick an earlier run'} />
             </SelectTrigger>
             <SelectContent>
               {candidates.map((r) => (
@@ -60,13 +63,18 @@ export function QualityCompare({ run }: { run: BenchRun }) {
               ))}
             </SelectContent>
           </Select>
+          {mine && others > 0 && (
+            <p className="text-xs text-muted-foreground" data-testid="compare-left-out">
+              This run used {qualityVersionLabel(mine)}. {others === 1 ? '1 run is' : `${others} runs are`} not listed: other questions or scoring rules, so their items don’t pair with this one’s.
+            </p>
+          )}
         </div>
         {cmp && other && (
           <div className="enter-fade flex flex-col gap-4" data-testid="compare-result">
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
               <Figure label="This run" value={formatPercent(cmp.scoreA, 1)} testId="compare-score-a" />
               <Figure label="Other run" value={formatPercent(cmp.scoreB, 1)} testId="compare-score-b" />
-              <Figure label="Paired items" value={formatNumber(cmp.paired)} />
+              <Figure label={cmp.excluded ? `Paired items (${formatNumber(cmp.excluded)} unscored)` : 'Paired items'} value={formatNumber(cmp.paired)} />
               <Figure label="Only this run right" value={cmp.onlyA} testId="compare-only-a" />
               <Figure label="Only other right" value={cmp.onlyB} testId="compare-only-b" />
               <Figure label="McNemar (exact)" value={formatPValue(cmp.pValue)} testId="compare-p" />
