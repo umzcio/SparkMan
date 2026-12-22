@@ -324,6 +324,7 @@ export const useRevokeKey = () => useAction((c, id: string) => c.revokeKey(id), 
 export const useResolveIncident = () => useAction((c, id: string) => c.resolveIncident(id), () => 'Incident resolved')
 export const useSetRuleEnabled = () =>
   useAction((c, v: { id: string; enabled: boolean }) => c.setAlertRuleEnabled(v.id, v.enabled), (_r, v) => (v.enabled ? 'Rule enabled' : 'Rule disabled'))
+export const useSetRuleLimits = () => useAction((c, v: { id: string; limits: Record<string, number> }) => c.setAlertRuleLimits(v.id, v.limits), () => 'Limits saved')
 export const useStartSuite = () => useAction((c, v: StartSuiteInput) => c.startSuite(v), (r) => `Full suite started on ${r.build.name}`, [qk.suites])
 export const useCancelSuite = () => useAction((c, id: string) => c.cancelSuite(id), () => 'Stopping the run; it will stop what it started', [qk.suites])
 export const useResumeSuite = () => useAction((c, id: string) => c.resumeSuite(id), (r) => `Resuming the full suite on ${r.build.name}`, [qk.suites])

@@ -1,3 +1,4 @@
+import { limitProblem } from '@/lib/alert-limits'
 import { validatePolicy, validateRackPolicy, type CoolingPolicy, type RackPolicy, type Thermal } from '@/lib/cooling'
 import { logQueryWindow, parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
@@ -772,6 +773,18 @@ export class Simulator {
     const rule = this.rules.find((r) => r.id === id)
     if (!rule) throw new SimError('not_found', `Rule ${id} not found`)
     rule.enabled = enabled
+    this.changed('rules')
+  }
+
+  setRuleLimits(id: string, limits: Record<string, number>): void {
+    const rule = this.rules.find((r) => r.id === id)
+    if (!rule) throw new SimError('not_found', `Rule ${id} not found`)
+    for (const [key, v] of Object.entries(limits)) {
+      const l = rule.limits.find((x) => x.key === key)
+      const problem = l ? limitProblem(l, v) : `${rule.name} has no limit called ${key}`
+      if (problem) throw new SimError('invalid', problem)
+    }
+    for (const l of rule.limits) l.value = limits[l.key] ?? l.value
     this.changed('rules')
   }
 

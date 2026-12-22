@@ -21,21 +21,19 @@ export const FAN_MAX_RPM = 1850
 export const WATCHDOG_MS = 10_000
 /** the Pico reports every second; three missed reports and it counts as gone */
 const SILENT_MS = 3_000
-/** a stopped P14 takes 6–8 s to spin up, so a stall needs longer than that */
-const STALL_MS = 15_000
+/** below this a driven fan counts as standing still (how long, and at what duty, are the stall alert's limits) */
 const STALL_RPM = 50
 /** history goes to the fleet db every this many ticks: 2 s, the node metrics' cadence */
 const STORE_EVERY = 2
 /** a failing db write is logged at most this often; the fans don't wait on it */
 const STORE_LOG_MS = 60_000
 const RETRY_MS = 5_000
-const LINK_ALERT_MS = 30_000
 /** the rack fan's Pico channel (after the three front fans), for the tach test */
 const RACK_CHANNEL = 3
 export const RACK_ID = 'rack'
 /** four 120 mm fans on one splitter; 100 % read about 3,000 RPM on the tach */
 export const RACK_MAX_RPM = 3000
-/** the probe reports every second; this long without a reading and it counts as lost */
+/** the probe reports every second; this long without a reading and it counts as lost: temp mode then runs 100 % */
 export const PROBE_LOST_MS = 10_000
 
 export interface PicoReport {
@@ -193,6 +191,8 @@ export interface CoolingHost {
   activity(text: string): void
   /** open (detail) or clear (null) a fleet-level cooling incident */
   incident(ruleId: 'rule-cooling-link' | 'rule-fan-stall' | 'rule-rack-probe', key: string, title: string, detail: string | null): void
+  /** one of those rules' limits, as the operator set it; it times alerts and never steers a fan */
+  limit(ruleId: 'rule-cooling-link' | 'rule-fan-stall' | 'rule-rack-probe', key: string): number
   changed(): void
 }
 
@@ -316,7 +316,7 @@ export class CoolingManager {
       const applied = failsafe ? 100 : connected ? (this.report!.duty[ch] ?? f.state.duty) : f.state.duty
       if (failsafe) f.reason = { kind: 'failsafe' }
       const rpm = connected ? (this.report!.rpm[ch] ?? 0) : 0
-      f.zeroSince = connected && applied >= 20 && rpm < STALL_RPM ? (f.zeroSince ?? now) : null
+      f.zeroSince = connected && applied >= this.host.limit('rule-fan-stall', 'duty') && rpm < STALL_RPM ? (f.zeroSince ?? now) : null
       const hottest = zone.reduce<{ id: string; t: number } | null>((h, z) => (z.thermal && (!h || z.thermal.gpuTempC > h.t) ? { id: z.id, t: z.thermal.gpuTempC } : h), null)
       point.duty[f.id] = Math.round(applied)
       point.rpm[f.id] = rpm
@@ -385,22 +385,27 @@ export class CoolingManager {
       return null
     }
     const applied = failsafe ? 100 : rep.duty
-    r.zeroSince = applied >= 20 && rep.rpm < STALL_RPM ? (r.zeroSince ?? now) : null
+    r.zeroSince = applied >= this.host.limit('rule-fan-stall', 'duty') && rep.rpm < STALL_RPM ? (r.zeroSince ?? now) : null
     return { duty: Math.round(applied), rpm: rep.rpm, tempC: r.tempC }
   }
 
+  /** driven, and standing still for as long as the stall alert waits */
+  private stalled(f: { zeroSince: number | null }, now: number): boolean {
+    return f.zeroSince !== null && now - f.zeroSince >= this.host.limit('rule-fan-stall', 'hold') * 1000
+  }
+
   private alerts(now: number): void {
-    const silent = this.silentSince !== null && now - this.silentSince >= LINK_ALERT_MS
+    const silent = this.silentSince !== null && now - this.silentSince >= this.host.limit('rule-cooling-link', 'hold') * 1000
     this.host.incident('rule-cooling-link', 'pico', 'Cooling controller offline', silent ? `No report from the Pico${this.link.port ? ` on ${this.link.port}` : ' (no Pico on USB)'}; it runs every fan at 100 %` : null)
     for (const f of this.fans) {
-      const stalled = f.zeroSince !== null && now - f.zeroSince >= STALL_MS
+      const stalled = this.stalled(f, now)
       this.host.incident('rule-fan-stall', f.id, `${f.name} stalled`, stalled ? `Tach reads 0 RPM at ${Math.round(f.state?.duty ?? 0)}% — cooling ${f.nodeIds.join(', ') || 'no boxes'}` : null)
     }
     const r = this.rack
-    const rackStalled = r.zeroSince !== null && now - r.zeroSince >= STALL_MS
+    const rackStalled = this.stalled(r, now)
     this.host.incident('rule-fan-stall', RACK_ID, 'Rack fan stalled', rackStalled ? `Tach reads 0 RPM at ${Math.round(r.state?.duty ?? 0)}% — the fans on the rack's roof` : null)
     // only once a probe has been seen (temp mode needs one first), and not while the Pico itself is gone
-    const lost = this.connected(now) && this.probeLost(now)
+    const lost = this.connected(now) && this.probeLost(now) && now - r.tempAt >= this.host.limit('rule-rack-probe', 'hold') * 1000
     this.host.incident('rule-rack-probe', RACK_ID, 'Rack probe lost', lost
       ? `No reading from the rack-air probe${r.probe ? ` ${r.probe.id}` : ''} for ${Math.round((now - r.tempAt) / 1000)} s; ${r.policy.mode === 'temp' ? 'the rack fan runs at 100 % until it is back' : `the rack fan stays at its fixed ${r.policy.fixedDuty} %`}`
       : null)
@@ -426,7 +431,7 @@ export class CoolingManager {
       probeId: rep?.probe ?? r.probe?.id ?? null,
       probeSeen: r.probe !== null,
       probeLost: connected && this.probeLost(now),
-      stalled: r.zeroSince !== null && now - r.zeroSince >= STALL_MS,
+      stalled: this.stalled(r, now),
     }
   }
 
@@ -452,7 +457,7 @@ export class CoolingManager {
           mode: f.manualDuty === null ? 'auto' : 'manual',
           manualDuty: f.manualDuty,
           reason: { ...f.reason },
-          stalled: f.zeroSince !== null && now - f.zeroSince >= STALL_MS,
+          stalled: this.stalled(f, now),
         }),
       ),
       policy: structuredClone(this.policy),

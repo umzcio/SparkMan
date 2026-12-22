@@ -21,14 +21,14 @@ export interface NetworkNode {
 export interface NetworkHost {
   nodes(): NetworkNode[]
   incident(ruleId: 'rule-switch-down' | 'rule-switch-port', key: string, title: string, detail: string | null): void
+  /** one of those rules' limits, as the operator set it */
+  limit(ruleId: 'rule-switch-down' | 'rule-switch-port', key: string): number
   changed(): void
 }
 
 const POLL_MS = 15_000
-/** polls in a row that must fail before a switch counts as unreachable */
+/** polls in a row that must fail before the page shows a switch as unreachable */
 const DOWN_AFTER = 2
-/** a node's port below its expected speed this long opens an incident */
-const SLOW_HOLD_MS = 60_000
 
 interface SwitchRuntime {
   cfg: SwitchConfig
@@ -241,11 +241,12 @@ export class NetworkManager {
     const online = new Set(this.host.nodes().filter((n) => n.online).map((n) => n.id))
     const state = this.state()
     const seen = new Set<string>()
+    const slowHoldMs = this.host.limit('rule-switch-port', 'hold') * 1000
     for (const sw of state.switches) {
       const s = this.switches.find((x) => x.cfg.id === sw.id)!
       // a switch that has never answered (added before its cable) is waiting, not down
       this.host.incident('rule-switch-down', sw.id, `${sw.name} unreachable`,
-        s.everReached && s.failures >= DOWN_AFTER ? `${sw.name} (${sw.host}) has not answered ${s.failures} polls in a row: ${s.error ?? 'no reply'}` : null)
+        s.everReached && s.failures >= this.host.limit('rule-switch-down', 'polls') ? `${sw.name} (${sw.host}) has not answered ${s.failures} polls in a row: ${s.error ?? 'no reply'}` : null)
       if (!sw.reachable) continue
       for (const p of sw.ports) {
         if (!p.peer?.nodeId) continue
@@ -255,7 +256,7 @@ export class NetworkManager {
           seen.add(key)
           if (!this.slowSince.has(key)) this.slowSince.set(key, t)
         }
-        const held = slow && t - (this.slowSince.get(key) ?? t) >= SLOW_HOLD_MS
+        const held = slow && t - (this.slowSince.get(key) ?? t) >= slowHoldMs
         const title = `${p.peer.nodeId} link slow on ${sw.name} port ${p.label}`
         if (held) this.slowOpen.set(key, title)
         if (held || this.slowOpen.has(key)) this.host.incident('rule-switch-port', key, this.slowOpen.get(key) ?? title, held ? `${p.name}: ${p.problem}` : null)

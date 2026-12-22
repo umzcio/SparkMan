@@ -23,7 +23,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   getUsage: 'usage',
   listKeys: 'keys', createKey: 'keys', updateKey: 'keys', revokeKey: 'keys',
   queryLogs: 'logs', queryLogFacets: 'logs', queryLogPatterns: 'logs', getLogFields: 'logs', listSavedLogSearches: 'logs', setSavedLogSearches: 'logs',
-  listIncidents: 'alerts', resolveIncident: 'alerts', listAlertRules: 'alerts', setAlertRuleEnabled: 'alerts',
+  listIncidents: 'alerts', resolveIncident: 'alerts', listAlertRules: 'alerts', setAlertRuleEnabled: 'alerts', setAlertRuleLimits: 'alerts',
   listNodeUpdates: 'updates', listRollouts: 'updates', startRollout: 'updates', approveRollout: 'updates', cancelRollout: 'updates',
   listBenchRuns: 'benchmarks', getBenchRun: 'benchmarks', startBench: 'benchmarks', cancelBench: 'benchmarks', deleteBenchRun: 'benchmarks',
   getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling', setRackFan: 'cooling',
@@ -194,6 +194,10 @@ export class LiveClient implements SparkManClient {
 
   async setAlertRuleEnabled(id: string, enabled: boolean): Promise<void> {
     await call('POST', `/api/fleet/rules/${enc(id)}`, { enabled })
+  }
+
+  async setAlertRuleLimits(id: string, limits: Record<string, number>): Promise<void> {
+    await call('POST', `/api/fleet/rules/${enc(id)}`, { limits })
   }
 
   // ---------- network ----------

@@ -126,6 +126,7 @@ export class FleetService {
     this.now = opts.now ?? Date.now
     this.alerts = new AlertEngine(db, () => {
       this.changed('incidents')
+      this.changed('rules')
       this.changed('activity')
     }, this.now)
     this.alerts.muted = (id) => this.inMaintenance(id)
@@ -150,6 +151,7 @@ export class FleetService {
             this.changed('activity')
           },
           incident: (ruleId, key, title, detail) => this.alerts.report(ruleId, key, title, detail),
+          limit: (ruleId, key) => this.alerts.limit(ruleId, key),
           changed: () => this.changed('cooling'),
         }, db, { now: this.now })
       : null
@@ -163,6 +165,7 @@ export class FleetService {
             }
           }),
           incident: (ruleId, key, title, detail) => this.alerts.report(ruleId, key, title, detail),
+          limit: (ruleId, key) => this.alerts.limit(ruleId, key),
           changed: () => this.changed('network'),
         }, cfg.switches, { now: this.now, db })
       : null
@@ -584,7 +587,7 @@ export class FleetService {
     }
     if (!rt.last || now - rt.lastSeen > STALE_MS) return 'offline'
     const live = this.live(rt)
-    if (live && (live.throttling || live.gpuTempC > 85)) return 'degraded'
+    if (live && (live.throttling || live.gpuTempC >= this.alerts.limit('rule-gpu-temp', 'temp'))) return 'degraded'
     return 'online'
   }
 

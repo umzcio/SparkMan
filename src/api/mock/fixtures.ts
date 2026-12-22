@@ -1,5 +1,5 @@
 import type {
-  AlertRule, CatalogModel, Engine, IncidentSeverity, NodeModel, OsInfo, Replica, UpdateRing, ActivityKind, FirmwareUpdate,
+  AlertLimit, AlertRule, CatalogModel, Engine, IncidentSeverity, NodeModel, OsInfo, Replica, UpdateRing, ActivityKind, FirmwareUpdate,
 } from '../types'
 
 export const SIM_SEED = 1729
@@ -135,17 +135,20 @@ export const KEY_SPECS: KeySpec[] = [
   { id: 'key-old', name: 'old-vscode', prefix: 'sk-spark-x0Ld', rateLimitRpm: 60, createdAgoMs: 90 * DAY, revokedAgoMs: 30 * DAY, share: 0 },
 ]
 
+const limit = (key: string, label: string, unit: AlertLimit['unit'], value: number, min: number, max: number, step = 1): AlertLimit => ({ key, label, unit, value, default: value, min, max, step })
+
 export const ALERT_RULES: AlertRule[] = [
-  { id: 'rule-offline', name: 'Node offline', condition: 'no heartbeat for 60 s', severity: 'critical', enabled: true },
-  { id: 'rule-gpu-temp', name: 'GPU temperature high', condition: 'gpu_temp > 80 °C for 5 min', severity: 'warning', enabled: true },
-  { id: 'rule-xid', name: 'GPU Xid error', condition: 'kernel log matches NVRM: Xid', severity: 'critical', enabled: true },
-  { id: 'rule-disk', name: 'Disk almost full', condition: 'disk_used > 90 %', severity: 'warning', enabled: true },
-  { id: 'rule-5xx', name: 'Gateway error rate', condition: '5xx rate > 2 % for 2 min', severity: 'critical', enabled: true },
-  { id: 'rule-update', name: 'Update failed', condition: 'spark_updatectl postcheck != ok', severity: 'warning', enabled: false },
-  { id: 'rule-cooling-link', name: 'Cooling controller offline', condition: 'no Pico heartbeat for 10 s', severity: 'critical', enabled: true },
-  { id: 'rule-switch-down', name: 'Switch unreachable', condition: 'a switch misses 2 polls in a row (30 s)', severity: 'critical', enabled: true },
-  { id: 'rule-switch-port', name: 'Node link below speed', condition: "a node's switch port runs below its expected speed for 60 s", severity: 'warning', enabled: true },
-  { id: 'rule-fan-stall', name: 'Fan stalled', condition: 'fan rpm ≈ 0 while duty ≥ 20 % for 5 s', severity: 'critical', enabled: true },
+  { id: 'rule-offline', name: 'Node offline', condition: 'no heartbeat for {hold}', severity: 'critical', enabled: true, limits: [limit('hold', 'For at least', 's', 60, 0, 3600)] },
+  { id: 'rule-gpu-temp', name: 'GPU temperature high', condition: 'gpu_temp ≥ {temp} for {hold}', severity: 'warning', enabled: true, limits: [limit('temp', 'GPU at or above', '°C', 80, 50, 105), limit('hold', 'For at least', 'min', 5, 0, 60, 0.5)], note: 'A node also shows as degraded from this temperature on.' },
+  { id: 'rule-xid', name: 'GPU Xid error', condition: 'kernel log matches NVRM: Xid', severity: 'critical', enabled: true, limits: [] },
+  { id: 'rule-disk', name: 'Disk almost full', condition: 'disk_used ≥ {used}', severity: 'warning', enabled: true, limits: [limit('used', 'Root disk used', '%', 90, 50, 99)] },
+  { id: 'rule-memory', name: 'Unified memory exhausted', condition: 'MemAvailable < {free} for {hold}', severity: 'warning', enabled: true, limits: [limit('free', 'Available memory below', 'GB', 2, 0.1, 64, 0.1), limit('hold', 'For at least', 'min', 5, 0, 60, 0.5)] },
+  { id: 'rule-5xx', name: 'Gateway error rate', condition: '5xx rate > {rate} for {hold}', severity: 'critical', enabled: true, limits: [limit('rate', 'Errors above', '%', 2, 1, 50), limit('hold', 'For at least', 'min', 2, 0, 60, 0.5)] },
+  { id: 'rule-update', name: 'Update failed', condition: 'spark_updatectl postcheck != ok', severity: 'warning', enabled: false, limits: [] },
+  { id: 'rule-cooling-link', name: 'Cooling controller offline', condition: 'no Pico heartbeat for {hold}', severity: 'critical', enabled: true, limits: [limit('hold', 'For at least', 's', 10, 5, 600)] },
+  { id: 'rule-switch-down', name: 'Switch unreachable', condition: 'a switch misses {polls} in a row (one every 15 s)', severity: 'critical', enabled: true, limits: [limit('polls', 'Missed in a row', 'polls', 2, 1, 40)] },
+  { id: 'rule-switch-port', name: 'Node link below speed', condition: "a node's switch port runs below its expected speed for {hold}", severity: 'warning', enabled: true, limits: [limit('hold', 'For at least', 's', 60, 0, 3600)] },
+  { id: 'rule-fan-stall', name: 'Fan stalled', condition: 'a fan driven at ≥ {duty} reads ~0 RPM for {hold}', severity: 'critical', enabled: true, limits: [limit('duty', 'Driven at or above', '%', 20, 10, 90), limit('hold', 'For at least', 's', 5, 1, 300)] },
 ]
 
 export interface IncidentSpec {

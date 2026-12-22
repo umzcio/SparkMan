@@ -78,6 +78,7 @@ export class MockClient implements SparkManClient {
   resolveIncident(id: string) { return this.run(() => this.sim.resolveIncident(id)) }
   listAlertRules() { return this.run(() => this.sim.getRules()) }
   setAlertRuleEnabled(id: string, enabled: boolean) { return this.run(() => this.sim.setRuleEnabled(id, enabled)) }
+  setAlertRuleLimits(id: string, limits: Record<string, number>) { return this.run(() => this.sim.setRuleLimits(id, limits)) }
   listNodeUpdates() { return this.run(() => this.sim.getUpdates()) }
   listRollouts() { return this.run(() => this.sim.getRollouts()) }
   startRollout(input: StartRolloutInput) { return this.run(() => this.sim.startRollout(input)) }

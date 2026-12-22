@@ -71,6 +71,8 @@ export interface SparkManClient {
   resolveIncident(id: string): Promise<void>
   listAlertRules(): Promise<AlertRule[]>
   setAlertRuleEnabled(id: string, enabled: boolean): Promise<void>
+  /** the limits to change, by key (temperatures in °C); the others keep their value */
+  setAlertRuleLimits(id: string, limits: Record<string, number>): Promise<void>
   listNodeUpdates(): Promise<NodeUpdateStatus[]>
   listRollouts(): Promise<Rollout[]>
   startRollout(input: StartRolloutInput): Promise<Rollout>

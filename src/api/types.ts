@@ -407,12 +407,31 @@ export interface Incident {
   timeline: { ts: number; text: string }[]
 }
 
+/** A number in an alert rule that the operator can change. */
+export interface AlertLimit {
+  /** where it goes in the rule's condition: `{key}` */
+  key: string
+  label: string
+  /** temperatures are always °C here; the page shows them in the operator's unit */
+  unit: '°C' | '%' | 'GB' | 's' | 'min' | 'polls' | 'errors'
+  value: number
+  default: number
+  min: number
+  max: number
+  /** it must be a multiple of this (temperatures excepted) */
+  step: number
+}
+
 export interface AlertRule {
   id: string
   name: string
+  /** what opens an incident, with `{key}` where a limit's value goes */
   condition: string
   severity: IncidentSeverity
   enabled: boolean
+  limits: AlertLimit[]
+  /** what changing the limits does or doesn't affect besides the alert */
+  note?: string
 }
 
 export type UpdateRing = 'canary' | 'ring1' | 'ring2'

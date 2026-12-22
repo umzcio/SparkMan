@@ -86,6 +86,7 @@ export class NullClient implements SparkManClient {
   resolveIncident(): Promise<void> { return notConnected('Alerts') }
   async listAlertRules(): Promise<AlertRule[]> { return [] }
   setAlertRuleEnabled(): Promise<void> { return notConnected('Alerts') }
+  setAlertRuleLimits(): Promise<void> { return notConnected('Alerts') }
   async listNodeUpdates(): Promise<NodeUpdateStatus[]> { return [] }
   async listRollouts(): Promise<Rollout[]> { return [] }
   startRollout(): Promise<Rollout> { return notConnected('Updates') }

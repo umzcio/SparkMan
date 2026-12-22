@@ -20,6 +20,12 @@ match, and the commit is tagged `v<version>`.
   metrics (vLLM, SGLang and TensorFold), read every 15 s and kept for 30 days from this version on, so traffic that
   skips the gateway counts too; a value an engine doesn't report shows a dash or no chart, not 0. API:
   `GET /api/fleet/deployments/:id/metrics?range=`.
+- Alerts: the numbers in every rule can be changed with **Edit** on its row (temperatures in °C or °F, whichever you use):
+  the GPU, NVMe, disk and memory limits, how long a condition must last, missed switch polls, fan stall duty and the
+  quiet time that clears an Xid. A changed rule shows its default beside it, open incidents and the activity feed
+  record the change, and **Use defaults** puts it back. A node shows as degraded from the GPU rule's temperature on.
+  The limits time alerts only: how the fans react to heat, a lost probe or a silent controller stays as it was. API:
+  `POST /api/fleet/rules/:id` also takes `limits`.
 - Deployments: **Queue** (requests running and waiting) and **KV** (share of the KV cache they hold) columns.
 - Benchmarks: **Showcase**, a live demo of one model under load. It streams up to 32 prompts at once (prose,
   structured output, code, a mix, or your own) and shows each in its own card as it arrives, with that stream's tok/s,
@@ -145,6 +151,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Alerts: ongoing incidents list first, then the latest resolved ones, 10 rows in all, with **Show all** for the rest, so
+  the rules are no longer below hundreds of old incidents. An incident that isn't about one node (a fan, a switch) has a
+  dash for its node instead of "gateway".
 - Node charts: each line is an average, and a band behind it now runs from the lowest to the highest reading in that
   step, with both in the tooltip, so a short peak no longer disappears on the longer ranges. Minutes keep their lowest
   and highest reading from this version on (the last day's are redone at the first start); older minutes have only
@@ -182,6 +191,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Alerts: turning a rule on or off moves its switch right away; the page kept showing the old state until it was
+  reloaded. On phones the switches no longer draw their knob outside the track.
 - Launchers: on a laptop-width screen the table no longer runs past its card, which hid when a launcher was last started
   and its Start, Stop and menu buttons.
 - Deployments: a drained node's engine is still read, so its tokens per second and queue can be watched running out.

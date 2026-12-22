@@ -1,4 +1,5 @@
-import type { AlertRule, Incident, IncidentSeverity, LogIncidentBand, LogLine, NodeLiveStats, NodeStatus } from '../../src/api/types.ts'
+import type { AlertLimit, AlertRule, Incident, IncidentSeverity, LogIncidentBand, LogLine, NodeLiveStats, NodeStatus } from '../../src/api/types.ts'
+import { formatLimit, limitProblem } from '../../src/lib/alert-limits.ts'
 import type { FleetDb } from './db.ts'
 import type { RawSample } from './sample.ts'
 
@@ -10,12 +11,16 @@ export interface NodeState {
   sample: RawSample | null
 }
 
-interface RuleDef extends Omit<AlertRule, 'enabled'> {
+type LimitDef = Omit<AlertLimit, 'value'>
+/** a rule's limits as set, by key, each in its own unit */
+type Limits = Record<string, number>
+
+interface RuleDef extends Omit<AlertRule, 'enabled' | 'limits'> {
   defaultEnabled: boolean
-  /** seconds the condition must hold before an incident opens */
-  holdS: number
+  /** one called `hold` is how long the condition must last before an incident opens */
+  limits: LimitDef[]
   /** per-node check: a detail string while the condition holds, null otherwise */
-  check?: (n: NodeState, ctx: RuleContext) => string | null
+  check?: (n: NodeState, ctx: RuleContext, limits: Limits) => string | null
   title: (nodeId: string) => string
 }
 
@@ -24,28 +29,33 @@ interface RuleContext {
   everUp: Set<string>
 }
 
+const hold = (value: number, unit: 's' | 'min', min = 0, max = unit === 's' ? 3600 : 60): LimitDef => ({ key: 'hold', label: 'For at least', unit, default: value, min, max, step: unit === 's' ? 1 : 0.5 })
+
 export const RULES: RuleDef[] = [
   {
-    id: 'rule-offline', name: 'Node offline', condition: 'no sample for 60 s (not during a requested reboot)', severity: 'critical', defaultEnabled: true, holdS: 60,
+    id: 'rule-offline', name: 'Node offline', condition: 'offline (no telemetry for 10 s) for {hold}, except during a requested reboot', severity: 'critical', defaultEnabled: true, limits: [hold(60, 's')],
     check: (n) => (n.status === 'offline' ? 'No telemetry over SSH' : null),
     title: (id) => `${id} offline`,
   },
   {
-    id: 'rule-gpu-temp', name: 'GPU temperature high', condition: 'gpu_temp ≥ 85 °C for 2 min', severity: 'warning', defaultEnabled: true, holdS: 120,
-    check: (n) => (n.live && n.live.gpuTempC >= 85 ? `GPU ${Math.round(n.live.gpuTempC)} °C` : null),
+    id: 'rule-gpu-temp', name: 'GPU temperature high', condition: 'gpu_temp ≥ {temp} for {hold}', severity: 'warning', defaultEnabled: true,
+    limits: [{ key: 'temp', label: 'GPU at or above', unit: '°C', default: 85, min: 50, max: 105, step: 1 }, hold(2, 'min')],
+    note: 'A node also shows as degraded from this temperature on.',
+    check: (n, _ctx, l) => (n.live && n.live.gpuTempC >= l.temp ? `GPU ${Math.round(n.live.gpuTempC)} °C` : null),
     title: (id) => `${id} GPU running hot`,
   },
   {
-    id: 'rule-throttle', name: 'GPU clocks throttled', condition: 'thermal or hardware slowdown for 2 min', severity: 'warning', defaultEnabled: true, holdS: 120,
+    id: 'rule-throttle', name: 'GPU clocks throttled', condition: 'thermal or hardware slowdown for {hold}', severity: 'warning', defaultEnabled: true, limits: [hold(2, 'min')],
     check: (n) => (n.live?.throttling ? `Clocks throttled at GPU ${Math.round(n.live.gpuTempC)} °C` : null),
     title: (id) => `${id} thermal throttling`,
   },
   {
-    id: 'rule-xid', name: 'GPU Xid error', condition: 'kernel log matches NVRM: Xid (clears after 30 min without one)', severity: 'critical', defaultEnabled: true, holdS: 0,
+    id: 'rule-xid', name: 'GPU Xid error', condition: 'kernel log matches NVRM: Xid (clears after {quiet} without one)', severity: 'critical', defaultEnabled: true,
+    limits: [{ key: 'quiet', label: 'Clears after', unit: 'min', default: 30, min: 1, max: 1440, step: 1 }],
     title: (id) => `${id} GPU Xid error`,
   },
   {
-    id: 'rule-cx7', name: 'ConnectX-7 link down', condition: 'a QSFP link that was up goes down for 30 s', severity: 'critical', defaultEnabled: true, holdS: 30,
+    id: 'rule-cx7', name: 'ConnectX-7 link down', condition: 'a QSFP link that was up goes down for {hold}', severity: 'critical', defaultEnabled: true, limits: [hold(30, 's')],
     check: (n, ctx) => {
       const links = n.sample?.links
       if (!links || n.status === 'offline' || n.status === 'rebooting') return null
@@ -55,54 +65,68 @@ export const RULES: RuleDef[] = [
     title: (id) => `${id} ConnectX-7 link down`,
   },
   {
-    id: 'rule-disk', name: 'Disk almost full', condition: 'disk_used ≥ 90 %', severity: 'warning', defaultEnabled: true, holdS: 60,
-    check: (n) => (n.live && n.live.diskUsedPct >= 90 ? `Root disk ${Math.round(n.live.diskUsedPct)}% used` : null),
+    id: 'rule-disk', name: 'Disk almost full', condition: 'disk_used ≥ {used} for {hold}', severity: 'warning', defaultEnabled: true,
+    limits: [{ key: 'used', label: 'Root disk used', unit: '%', default: 90, min: 50, max: 99, step: 1 }, hold(60, 's')],
+    check: (n, _ctx, l) => (n.live && n.live.diskUsedPct >= l.used ? `Root disk ${Math.round(n.live.diskUsedPct)}% used` : null),
     title: (id) => `${id} disk almost full`,
   },
   {
-    id: 'rule-memory', name: 'Unified memory exhausted', condition: 'MemAvailable < 2 GB for 5 min', severity: 'warning', defaultEnabled: true, holdS: 300,
-    check: (n) => {
+    id: 'rule-memory', name: 'Unified memory exhausted', condition: 'MemAvailable < {free} for {hold}', severity: 'warning', defaultEnabled: true,
+    limits: [{ key: 'free', label: 'Available memory below', unit: 'GB', default: 2, min: 0.1, max: 64, step: 0.1 }, hold(5, 'min')],
+    check: (n, _ctx, l) => {
       const m = n.sample?.mem
       if (!m?.MemAvailable || n.status === 'offline') return null
       const availGB = (m.MemAvailable * 1024) / 1e9
-      return availGB < 2 ? `${availGB.toFixed(1)} GB available` : null
+      return availGB < l.free ? `${availGB.toFixed(1)} GB available` : null
     },
     title: (id) => `${id} out of unified memory`,
   },
   {
-    id: 'rule-nvme-temp', name: 'NVMe temperature high', condition: 'nvme ≥ 75 °C for 5 min', severity: 'warning', defaultEnabled: true, holdS: 300,
-    check: (n) => {
+    id: 'rule-nvme-temp', name: 'NVMe temperature high', condition: 'nvme ≥ {temp} for {hold}', severity: 'warning', defaultEnabled: true,
+    limits: [{ key: 'temp', label: 'NVMe at or above', unit: '°C', default: 75, min: 40, max: 100, step: 1 }, hold(5, 'min')],
+    check: (n, _ctx, l) => {
       const t = n.sample?.hwmon.nvme ?? []
       const c = t.length ? Math.max(...t) / 1000 : 0
-      return c >= 75 ? `NVMe ${Math.round(c)} °C` : null
+      return c >= l.temp ? `NVMe ${Math.round(c)} °C` : null
     },
     title: (id) => `${id} NVMe running hot`,
   },
-  // fleet-level: the cooling loop reports these (CoolingManager)
+  // fleet-level: the cooling loop reports these (CoolingManager), reading their limits through limit()
   {
-    id: 'rule-cooling-link', name: 'Cooling controller offline', condition: 'no report from the fan Pico for 30 s', severity: 'critical', defaultEnabled: true, holdS: 0,
+    id: 'rule-cooling-link', name: 'Cooling controller offline', condition: 'no report from the fan Pico for {hold}', severity: 'critical', defaultEnabled: true, limits: [hold(30, 's', 5, 600)],
+    note: 'Only the alert waits this long: the Pico runs every fan at 100% by itself once it has heard nothing for 10 s.',
     title: () => 'Cooling controller offline',
   },
   {
-    id: 'rule-fan-stall', name: 'Fan stalled', condition: 'a fan driven at ≥ 20 % reads ~0 RPM for 15 s', severity: 'critical', defaultEnabled: true, holdS: 0,
+    id: 'rule-fan-stall', name: 'Fan stalled', condition: 'a fan driven at ≥ {duty} reads ~0 RPM for {hold}', severity: 'critical', defaultEnabled: true,
+    limits: [{ key: 'duty', label: 'Driven at or above', unit: '%', default: 20, min: 10, max: 90, step: 1 }, hold(15, 's', 10, 300)],
+    note: 'The Stalled badge on the Cooling page follows these too. A stopped fan takes 6 to 8 s to spin up, so the shortest time is 10 s.',
     title: (id) => `${id} stalled`,
   },
   {
-    id: 'rule-rack-probe', name: 'Rack probe lost', condition: 'the rack-air probe, once seen, gives no reading for 10 s (in temp mode the rack fan then runs 100 %)', severity: 'warning', defaultEnabled: true, holdS: 0,
+    id: 'rule-rack-probe', name: 'Rack probe lost', condition: 'the rack-air probe, once seen, gives no reading for {hold}', severity: 'warning', defaultEnabled: true, limits: [hold(10, 's', 10)],
+    note: 'Only the alert waits this long: in temp mode the rack fan goes to 100% after 10 s without a reading.',
     title: () => 'Rack probe lost',
   },
   // fleet-level: the network page's switch poller reports these (NetworkManager)
   {
-    id: 'rule-switch-down', name: 'Switch unreachable', condition: 'a switch misses 2 polls in a row (30 s)', severity: 'critical', defaultEnabled: true, holdS: 0,
+    id: 'rule-switch-down', name: 'Switch unreachable', condition: 'a switch misses {polls} in a row (one every 15 s)', severity: 'critical', defaultEnabled: true,
+    limits: [{ key: 'polls', label: 'Missed in a row', unit: 'polls', default: 2, min: 1, max: 40, step: 1 }],
     title: (id) => `${id} unreachable`,
   },
   {
-    id: 'rule-switch-port', name: 'Node link below speed', condition: "a node's switch port runs below its expected speed for 60 s", severity: 'warning', defaultEnabled: true, holdS: 0,
+    id: 'rule-switch-port', name: 'Node link below speed', condition: "a node's switch port runs below its expected speed for {hold}", severity: 'warning', defaultEnabled: true, limits: [hold(60, 's')],
     title: (id) => `${id} link slow`,
   },
 ]
 
-const XID_QUIET_MS = 30 * 60_000
+const defOf = (id: string): RuleDef => {
+  const r = RULES.find((x) => x.id === id)
+  if (!r) throw new Error(`Unknown rule ${id}`)
+  return r
+}
+const ms = (l: LimitDef, value: number): number => value * (l.unit === 'min' ? 60_000 : 1000)
+
 const KEEP_INCIDENTS = 500
 
 /** Built-in rules over live telemetry and the kernel log; incidents persist in SQLite. */
@@ -112,6 +136,8 @@ export class AlertEngine {
   private since = new Map<string, number>()
   private everUp = new Map<string, Set<string>>()
   private lastXid = new Map<string, number>()
+  /** every rule's limits: the operator's, else the defaults */
+  private limits = new Map<string, Limits>()
   private onChange: () => void
   /** nodes in maintenance: no new incidents, open ones close */
   muted: (nodeId: string) => boolean = () => false
@@ -121,10 +147,63 @@ export class AlertEngine {
     this.onChange = onChange
     this.now = now
     db.db.exec('CREATE TABLE IF NOT EXISTS incidents (id TEXT PRIMARY KEY, started INTEGER NOT NULL, open INTEGER NOT NULL, data TEXT NOT NULL)')
+    for (const r of RULES) this.limits.set(r.id, this.loadLimits(r))
   }
 
   rules(): AlertRule[] {
-    return RULES.map((r) => ({ id: r.id, name: r.name, condition: r.condition, severity: r.severity, enabled: this.enabled(r.id) }))
+    return RULES.map(({ id, name, condition, severity, note, limits }) => ({
+      id, name, condition, severity, enabled: this.enabled(id), limits: limits.map((l) => ({ ...l, value: this.limits.get(id)![l.key] })), ...(note && { note }),
+    }))
+  }
+
+  /** Stored limits over the defaults; one a later version no longer has, or no longer allows, is left out. */
+  private loadLimits(rule: RuleDef): Limits {
+    let saved: Record<string, unknown> = {}
+    try {
+      saved = (JSON.parse(this.db.get(`rule-limits:${rule.id}`) ?? '{}') as Record<string, unknown> | null) ?? {}
+    } catch {
+      // unreadable: the defaults
+    }
+    return Object.fromEntries(rule.limits.map((l) => [l.key, limitProblem(l, saved[l.key]) === null ? (saved[l.key] as number) : l.default]))
+  }
+
+  /** One of a rule's limits, in its own unit. */
+  limit(ruleId: string, key: string): number {
+    const v = this.limits.get(ruleId)?.[key]
+    if (v === undefined) throw new Error(`Rule ${ruleId} has no limit ${key}`)
+    return v
+  }
+
+  /** How long a rule's condition must last before it counts. */
+  private holdMs(rule: RuleDef): number {
+    const l = rule.limits.find((x) => x.key === 'hold')
+    return l ? ms(l, this.limit(rule.id, 'hold')) : 0
+  }
+
+  /** Change some of a rule's limits; the others stay as they are. Throws, changing nothing, if one is out of range. */
+  setLimits(id: string, input: Record<string, unknown>): void {
+    const rule = defOf(id)
+    const before = this.limits.get(id)!
+    const next = { ...before }
+    for (const [key, v] of Object.entries(input)) {
+      const l = rule.limits.find((x) => x.key === key)
+      if (!l) throw new Error(`${rule.name} has no limit called ${key}`)
+      const problem = limitProblem(l, v)
+      if (problem) throw new Error(`${l.label}: ${problem}`)
+      next[key] = Math.round((v as number) * 100) / 100
+    }
+    const changes = rule.limits.filter((l) => next[l.key] !== before[l.key]).map((l) => `${l.label.toLowerCase()} ${formatLimit(l, before[l.key])} → ${formatLimit(l, next[l.key])}`)
+    if (!changes.length) return
+    this.limits.set(id, next)
+    // only what differs from the defaults, so a default that changes in a later version still reaches the rest
+    this.db.set(`rule-limits:${id}`, JSON.stringify(Object.fromEntries(rule.limits.filter((l) => next[l.key] !== l.default).map((l) => [l.key, next[l.key]]))))
+    // an open incident may close because of this, not because the node recovered: its timeline says so
+    for (const inc of this.open().filter((i) => i.ruleId === id)) {
+      inc.timeline.push({ ts: this.now(), text: `Limit changed: ${changes.join(', ')}` })
+      this.save(inc)
+    }
+    this.db.addActivity('alert', `Limit changed for ${rule.name}: ${changes.join(', ')}`, null)
+    this.onChange()
   }
 
   private enabled(id: string): boolean {
@@ -133,7 +212,7 @@ export class AlertEngine {
   }
 
   setEnabled(id: string, enabled: boolean): void {
-    if (!RULES.some((r) => r.id === id)) throw new Error(`Unknown rule ${id}`)
+    defOf(id)
     this.db.set(`rule:${id}`, enabled ? '1' : '0')
     // a disabled rule's open incidents close with it
     if (!enabled) for (const inc of this.open().filter((i) => i.ruleId === id)) this.resolve(inc, 'Rule disabled')
@@ -210,12 +289,12 @@ export class AlertEngine {
       for (const rule of RULES) {
         if (!rule.check || !this.enabled(rule.id)) continue
         const key = `${rule.id}|${n.id}`
-        const detail = rule.check(n, { everUp: up })
+        const detail = rule.check(n, { everUp: up }, this.limits.get(rule.id)!)
         const current = open.find((i) => i.ruleId === rule.id && i.nodeId === n.id)
         if (detail) {
           const t0 = this.since.get(key) ?? now
           this.since.set(key, t0)
-          if (!current && now - t0 >= rule.holdS * 1000) {
+          if (!current && now - t0 >= this.holdMs(rule)) {
             this.openIncident(rule.id, rule.severity, n.id, rule.title(n.id), detail)
             changed = true
           }
@@ -228,9 +307,10 @@ export class AlertEngine {
         }
       }
     }
+    const quietMin = this.limit('rule-xid', 'quiet')
     for (const inc of open.filter((i) => i.ruleId === 'rule-xid')) {
-      if (now - (this.lastXid.get(inc.nodeId ?? '') ?? inc.startedAt) > XID_QUIET_MS) {
-        this.resolve(inc, 'No Xid for 30 min')
+      if (now - (this.lastXid.get(inc.nodeId ?? '') ?? inc.startedAt) > quietMin * 60_000) {
+        this.resolve(inc, `No Xid for ${quietMin} min`)
         changed = true
       }
     }
@@ -247,7 +327,7 @@ export class AlertEngine {
     if (this.external.get(k) === on) return
     this.external.set(k, on)
     const current = this.open().find((i) => i.ruleId === ruleId && i.nodeId === null && i.title === title)
-    if (on && !current) this.openIncident(ruleId, RULES.find((r) => r.id === ruleId)?.severity ?? 'warning', null, title, detail)
+    if (on && !current) this.openIncident(ruleId, defOf(ruleId).severity, null, title, detail)
     else if (!on && current) {
       this.resolve(current, 'Condition cleared')
       this.onChange()
@@ -258,7 +338,7 @@ export class AlertEngine {
   onLog(l: LogLine): void {
     if (l.source !== 'kernel' || !l.attributes.xid || !this.enabled('rule-xid') || this.muted(l.host)) return
     // backfilled history doesn't open incidents
-    if (this.now() - l.ts > XID_QUIET_MS) return
+    if (this.now() - l.ts > this.limit('rule-xid', 'quiet') * 60_000) return
     this.lastXid.set(l.host, l.ts)
     const current = this.open().find((i) => i.ruleId === 'rule-xid' && i.nodeId === l.host)
     if (current) {

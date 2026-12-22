@@ -144,13 +144,19 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
   }))
   app.get(`${base}/rules`, wrap(() => fleet.alerts.rules()))
   app.post(`${base}/rules/:id`, wrap(async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown }
-    if (typeof body.enabled !== 'boolean') return c.json({ error: 'enabled must be true or false' }, 400)
-    try {
-      fleet.alerts.setEnabled(nid(c), body.enabled)
-    } catch (e) {
-      throw new FleetError('not-found', e instanceof Error ? e.message : String(e))
+    const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; limits?: unknown }
+    const id = nid(c)
+    if (!fleet.alerts.rules().some((r) => r.id === id)) throw new FleetError('not-found', `Unknown rule ${id}`)
+    const limits = typeof body.limits === 'object' && body.limits !== null && !Array.isArray(body.limits) ? (body.limits as Record<string, unknown>) : null
+    if (typeof body.enabled !== 'boolean' && !limits) return c.json({ error: 'give enabled (true or false) or limits ({ key: number })' }, 400)
+    if (limits) {
+      try {
+        fleet.alerts.setLimits(id, limits)
+      } catch (e) {
+        return c.json({ error: e instanceof Error ? e.message : String(e) }, 400)
+      }
     }
+    if (typeof body.enabled === 'boolean') fleet.alerts.setEnabled(id, body.enabled)
     return { ok: true }
   }))
   const asConflict = (fn: () => unknown) => {

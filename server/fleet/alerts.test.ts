@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { LogLine, NodeLiveStats } from '../../src/api/types.ts'
-import { AlertEngine, type NodeState } from './alerts.ts'
+import { limitProblem } from '../../src/lib/alert-limits.ts'
+import { AlertEngine, RULES, type NodeState } from './alerts.ts'
 import { FleetDb } from './db.ts'
 import type { RawSample } from './sample.ts'
 
@@ -12,11 +13,11 @@ const sample = (links: Record<string, string> = {}): RawSample => ({
   t: 0, cpu: [], mem: { MemTotal: 128_000_000, MemAvailable: 100_000_000 }, gpu: null, acpi: [], hwmon: {}, net: {}, disk: {}, fs: [1, 0], links, up: 1,
 })
 
-function setup() {
+function setup(db = new FleetDb(':memory:')) {
   let t = 1_000_000_000
   let changes = 0
-  const engine = new AlertEngine(new FleetDb(':memory:'), () => changes++, () => t)
-  return { engine, advance: (s: number) => (t += s * 1000), now: () => t, changes: () => changes }
+  const engine = new AlertEngine(db, () => changes++, () => t)
+  return { engine, db, advance: (s: number) => (t += s * 1000), now: () => t, changes: () => changes }
 }
 
 describe('AlertEngine', () => {
@@ -106,5 +107,59 @@ describe('AlertEngine', () => {
     engine.resolveById(engine.list()[0].id)
     expect(engine.list()[0].timeline.at(-1)?.text).toBe('Resolved by operator')
     expect(() => engine.resolveById('nope')).toThrow()
+  })
+
+  it('uses the limits an operator set, keeps them across a restart, and goes back to the defaults', () => {
+    const { engine, db, advance, changes } = setup()
+    const freeGB = (gb: number): NodeState => ({ id: 'spark-06', status: 'online', live: live(), sample: { ...sample(), mem: { MemTotal: 128_000_000, MemAvailable: (gb * 1e9) / 1024 } } })
+    const memory = (e: AlertEngine) => Object.fromEntries(e.rules().find((r) => r.id === 'rule-memory')!.limits.map((l) => [l.key, l.value]))
+    engine.evaluate([freeGB(1.5)])
+    advance(301)
+    engine.evaluate([freeGB(1.5)])
+    expect(engine.activeCount()).toBe(1)
+    const before = changes()
+    engine.setLimits('rule-memory', { free: 1 })
+    expect(changes()).toBe(before + 1)
+    expect(memory(engine)).toEqual({ free: 1, hold: 5 })
+    // the incident closes, and its timeline says the limit moved, not the memory
+    engine.evaluate([freeGB(1.5)])
+    expect(engine.activeCount()).toBe(0)
+    expect(engine.list()[0].timeline.map((e) => e.text)).toEqual(['1.5 GB available', 'Limit changed: available memory below 2 GB → 1 GB', 'Condition cleared'])
+    expect(db.activity().map((a) => a.text)).toContain('Limit changed for Unified memory exhausted: available memory below 2 GB → 1 GB')
+    // a shorter hold counts from when the condition began
+    engine.setLimits('rule-memory', { hold: 0.5 })
+    engine.evaluate([freeGB(0.8)])
+    advance(31)
+    engine.evaluate([freeGB(0.8)])
+    expect(engine.activeCount()).toBe(1)
+
+    expect(memory(new AlertEngine(db, () => {}))).toEqual({ free: 1, hold: 0.5 })
+    engine.setLimits('rule-memory', { free: 2, hold: 5 })
+    expect(db.get('rule-limits:rule-memory')).toBe('{}')
+  })
+
+  it('refuses a limit that is unknown, not a number or out of range, and changes nothing', () => {
+    const { engine, db } = setup()
+    for (const bad of [{ free: 0 }, { free: 65 }, { free: '3' }, { free: NaN }, { free: 0.15 }, { hold: 61 }, { free: 3, hold: -1 }, { nope: 1 }]) {
+      expect(() => engine.setLimits('rule-memory', bad as Record<string, unknown>), JSON.stringify(bad)).toThrow()
+    }
+    expect(() => engine.setLimits('nope', {})).toThrow('Unknown rule')
+    expect(db.get('rule-limits:rule-memory')).toBeNull()
+    expect(engine.limit('rule-memory', 'free')).toBe(2)
+  })
+
+  it('falls back to the default for a stored limit it can no longer read or allow', () => {
+    const db = new FleetDb(':memory:')
+    db.set('rule-limits:rule-disk', JSON.stringify({ used: 12, hold: 120, gone: 3 }))
+    db.set('rule-limits:rule-gpu-temp', 'not json')
+    const { engine } = setup(db)
+    expect([engine.limit('rule-disk', 'used'), engine.limit('rule-disk', 'hold'), engine.limit('rule-gpu-temp', 'temp')]).toEqual([90, 120, 85])
+  })
+
+  it('names every limit in its rule’s condition, with a default inside its range', () => {
+    for (const r of RULES) {
+      expect([...r.condition.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), r.id).toEqual(r.limits.map((l) => l.key).sort())
+      for (const l of r.limits) expect(limitProblem(l, l.default), `${r.id} ${l.key}`).toBeNull()
+    }
   })
 })

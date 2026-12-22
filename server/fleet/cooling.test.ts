@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { AlertEngine } from './alerts.ts'
 import { CoolingManager, CoolingError, PROBE_LOST_MS, parseReport, type PicoLink, type PicoReport } from './cooling.ts'
 import { FleetDb } from './db.ts'
 
@@ -10,6 +11,7 @@ function setup(db = new FleetDb(':memory:')) {
   const commands: Record<string, unknown>[] = []
   const incidents = new Map<string, string | null>()
   const activity: string[] = []
+  const alerts = new AlertEngine(db, () => {})
   const link: PicoLink = {
     port: '/dev/fake',
     poll() {},
@@ -28,6 +30,7 @@ function setup(db = new FleetDb(':memory:')) {
     away: () => false,
     activity: (text) => activity.push(text),
     incident: (ruleId, key, _title, detail) => incidents.set(`${ruleId}|${key}`, detail),
+    limit: (ruleId, key) => alerts.limit(ruleId, key),
     changed: () => {},
   }, db, { now: () => t, link })
   /** one Pico report then one control step, `n` times a second apart */
@@ -43,7 +46,7 @@ function setup(db = new FleetDb(':memory:')) {
   }
   /** a 0.2 report's rack fields: spinning, with an optional probe reading (tick fills in the duty) */
   const rack = (tempC: number | null = null, rpm = 1300): PicoReport['rack'] => ({ rpm, duty: 0, tempC, probe: tempC === null ? null : '28ff00000000aa01' })
-  return { m, db, sent, commands, incidents, activity, tick, rack, advance: (ms: number) => (t += ms) }
+  return { m, db, sent, commands, incidents, activity, alerts, tick, rack, advance: (ms: number) => (t += ms) }
 }
 
 describe('parseReport', () => {
@@ -154,6 +157,34 @@ describe('CoolingManager: the rack fan', () => {
     expect(incidents.get('rule-fan-stall|rack')).toMatch(/0 RPM at 40%/)
     tick(rack(null, 1281), 1)
     expect(incidents.get('rule-fan-stall|rack')).toBeNull()
+  })
+
+  it('waits as long as the stall alert’s limits say, and drops the badge with them', () => {
+    const { m, incidents, alerts, tick, rack } = setup()
+    alerts.setLimits('rule-fan-stall', { hold: 60 })
+    tick(rack(null, 0), 40)
+    expect(m.state().rack.stalled).toBe(false)
+    expect(incidents.get('rule-fan-stall|rack')).toBeNull()
+    tick(rack(null, 0), 25)
+    expect(m.state().rack.stalled).toBe(true)
+    expect(incidents.get('rule-fan-stall|rack')).toMatch(/0 RPM/)
+    // it is driven at 40 %, so a limit above that leaves it alone
+    alerts.setLimits('rule-fan-stall', { duty: 50 })
+    tick(rack(null, 0), 1)
+    expect(m.state().rack.stalled).toBe(false)
+  })
+
+  it('a longer probe alert never delays the rack fan’s own 100 %', () => {
+    const { m, sent, incidents, alerts, tick, rack } = setup()
+    alerts.setLimits('rule-rack-probe', { hold: 120 })
+    tick(rack(25), 3)
+    m.setRack({ mode: 'temp' })
+    tick(rack(25), 3)
+    tick(rack(null), PROBE_LOST_MS / 1000 + 5)
+    expect(sent.at(-1)!.rack).toBe(100)
+    expect(incidents.get('rule-rack-probe|rack')).toBeNull()
+    tick(rack(null), 120)
+    expect(incidents.get('rule-rack-probe|rack')).toMatch(/runs at 100 %/)
   })
 
   it('does not call a fan set below 20 % stalled', () => {
