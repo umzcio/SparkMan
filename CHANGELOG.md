@@ -168,6 +168,11 @@ match, and the commit is tagged `v<version>`.
   with two numbers may carry a unit on either ("109 dollars, 31 dollars"), and LaTeX `\(...\)` or `\[...\]` around an
   answer no longer fails it, so a model can score higher than the same replies did before. Each run keeps its scoring
   version, and results name it.
+- Updated `hono` (4.13.28) and `@hono/node-server` (2.1.13), which serve the console and the gateway, to releases with
+  published security fixes. Two of the problems reached the console, for someone signed in: a `HEAD` request to a live
+  stream left it running on the server, and a message sent in very small pieces took far more memory than its size. A
+  request whose path holds a raw backslash or an encoded `..` now gets a 400. The console takes the update at its next
+  restart, the gateway at its own.
 - Updated `body-parser`, `qs` and `undici` to releases with published security fixes. They come with the `shadcn` tool and
   the Claude Agent SDK; SparkMan's own servers don't load them. Run `pnpm install` when you update.
 - Alerts: ongoing incidents list first, then the latest resolved ones, 10 rows in all, with **Show all** for the rest, so
