@@ -4,7 +4,7 @@
  * added up per 30 s slot and deployment; usageReport() subtracts what the gateway logged for the same deployment.
  */
 import type { DatabaseSync } from 'node:sqlite'
-import { first, parseMetrics } from './engine-metrics.ts'
+import { first, parseMetrics, type Metrics } from './engine-metrics.ts'
 
 export interface EngineCounts {
   /** all prompt tokens, cached ones included */
@@ -30,8 +30,8 @@ const NAMES: Record<keyof EngineCounts, string[][]> = {
 }
 
 /** An engine's lifetime counts from a /metrics body, or null when it exposes none of them. */
-export function engineCounts(text: string): EngineCounts | null {
-  const m = parseMetrics(text)
+export function engineCounts(metrics: string | Metrics): EngineCounts | null {
+  const m = typeof metrics === 'string' ? parseMetrics(metrics) : metrics
   let seen = false
   const read = (names: string[][]) =>
     names.reduce((sum, aliases) => {

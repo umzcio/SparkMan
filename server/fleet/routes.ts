@@ -234,6 +234,10 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       return RANGES.has(r) ? r : null
     }
     app.get(`${base}/deployments`, wrap(() => deps.list()))
+    app.get(`${base}/deployments/:id/metrics`, wrap((c) => {
+      const r = range(c)
+      return r ? deps.history(nid(c), r) : c.json({ error: 'Unknown range' }, 400)
+    }))
     app.post(`${base}/deployments/:id/stop`, wrap(async (c) => {
       try {
         await deps.stopDeployment(nid(c))

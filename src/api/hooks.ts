@@ -19,6 +19,8 @@ export const qk = {
   // under deployments so a deployments change refreshes them
   launchers: ['deployments', 'launchers'] as const,
   library: ['deployments', 'library'] as const,
+  // refreshed with the deployments, which change after each reading of the engines
+  deploymentHistory: (id: string, range: TimeRange) => ['deployments', 'history', id, range] as const,
   launcherLog: (id: string) => ['deployments', 'launchers', id, 'log'] as const,
   gatewayInfo: ['gateway', 'info'] as const,
   gatewaySeries: (range: TimeRange) => ['gateway', 'series', range] as const,
@@ -124,6 +126,10 @@ export function useFleetConfig() {
 export function useDeployments() {
   const c = useClient()
   return useQuery({ queryKey: qk.deployments, queryFn: () => c.listDeployments(), meta: LIVE })
+}
+export function useDeploymentHistory(id: string, range: TimeRange) {
+  const c = useClient()
+  return useQuery({ queryKey: qk.deploymentHistory(id, range), queryFn: () => c.getDeploymentHistory(id, range), placeholderData: keepPreviousData })
 }
 export function useLaunchers() {
   const c = useClient()

@@ -65,12 +65,27 @@ describe('DeploymentManager', () => {
     expect(Object.keys(gw.routes().models).sort()).toEqual(['nomic-embed-text:latest', 'qwen3:8b'])
   })
 
+  it('keeps reading a drained node’s engine, so its queue can be watched running out', async () => {
+    const node = { id: 'spark-01', ip: '10.0.0.11', status: 'online', drained: true, memoryGB: 128, memUsedGB: 110 }
+    const host: DeployHost = { nodes: () => [node], groups: () => [], sh: vi.fn(), activity: vi.fn(), changed: vi.fn() }
+    const fetchMock = async (url: string) => {
+      if (url === 'http://10.0.0.11:8000/v1/models') return json({ data: [{ id: 'qwen' }] })
+      if (url === 'http://10.0.0.11:8000/metrics') return new Response('vllm:num_requests_running 1\nvllm:num_requests_waiting 5\n')
+      throw new Error('ECONNREFUSED')
+    }
+    const gw = new GatewayDb(':memory:')
+    const m = new DeploymentManager(host, new FleetDb(':memory:'), gw, { fetch: fetchMock as unknown as typeof fetch })
+    await m.refresh()
+    expect(gw.routes().models).toEqual({})
+    expect(m.list()[0]).toMatchObject({ model: 'qwen', running: 1, waiting: 5 })
+  })
+
   it('takes tok/s from the engine’s own counter, falls back to the gateway, and reports single-request speed', async () => {
     let t = 1_000_000
     let generated = 5000
     const fetchMock = vi.fn(async (url: string) => {
       if (url === 'http://10.0.0.11:8000/v1/models') return json({ data: [{ id: 'qwen', max_model_len: 262144 }] })
-      if (url === 'http://10.0.0.11:8000/metrics') return new Response(`vllm:generation_tokens_total{engine="0",model_name="qwen"} ${generated}\n`)
+      if (url === 'http://10.0.0.11:8000/metrics') return new Response(`vllm:generation_tokens_total{engine="0",model_name="qwen"} ${generated}\nvllm:num_requests_running 3\nvllm:num_requests_waiting 2\nvllm:kv_cache_usage_perc 0.4\n`)
       if (url === 'http://10.0.0.13:11434/api/tags') return json({ models: [{ name: 'qwen3:8b', digest: 'abc' }] })
       if (url === 'http://10.0.0.13:11434/api/show') return json({ capabilities: ['completion'], model_info: {} })
       throw new Error('ECONNREFUSED')
@@ -96,6 +111,10 @@ describe('DeploymentManager', () => {
     generated += 900
     await m.refresh()
     expect(qwen()).toMatchObject({ tokensPerSec: 60, tokensPerSecFrom: 'engine' })
+    // the same reading fills the queue columns and the deployment's history
+    expect(qwen()).toMatchObject({ running: 3, waiting: 2, kvPct: 40 })
+    expect(m.history('vllm-spark-01-qwen', '1h').points.filter((p) => p.running !== null).at(-1)).toMatchObject({ running: 3, tokensPerSec: 60 })
+    expect(m.list().find((d) => d.engine === 'Ollama')).toMatchObject({ running: null, waiting: null, kvPct: null })
     // Ollama keeps no counter: gateway traffic it is
     expect(m.list().find((d) => d.engine === 'Ollama')).toMatchObject({ tokensPerSec: 2, tokensPerSecFrom: 'gateway', decodeTokensPerSec: null })
   })

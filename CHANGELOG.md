@@ -13,6 +13,14 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Deployments: a page for each deployment, opened from its name (or a launcher's, running or not) and from the node page.
+  Tiles and charts over 1 h, 6 h, 24 h and 7 d for tokens per second, requests running and waiting, KV cache in use,
+  prompt cache hits, drafts kept (speculative decoding) and time to first token, and a list of failures: requests
+  failed, refused, dropped by the client and preempted, with when they happened. It comes from the engine's own
+  metrics (vLLM, SGLang and TensorFold), read every 15 s and kept for 30 days from this version on, so traffic that
+  skips the gateway counts too; a value an engine doesn't report shows a dash or no chart, not 0. API:
+  `GET /api/fleet/deployments/:id/metrics?range=`.
+- Deployments: **Queue** (requests running and waiting) and **KV** (share of the KV cache they hold) columns.
 - Benchmarks: **Showcase**, a live demo of one model under load. It streams up to 32 prompts at once (prose,
   structured output, code, a mix, or your own) and shows each in its own card as it arrives, with that stream's tok/s,
   token count and time to first token. Above the cards: all streams' tok/s now and over the run, the peak, total
@@ -174,6 +182,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Launchers: on a laptop-width screen the table no longer runs past its card, which hid when a launcher was last started
+  and its Start, Stop and menu buttons.
+- Deployments: a drained node's engine is still read, so its tokens per second and queue can be watched running out.
+- Charts: a step with no neighbors shows as a dot; it used to draw nothing.
 - Usage: prompt tokens TensorFold served from its prompt cache are counted. SparkMan read them under a name current
   builds don't publish, so their whole prompt showed as prefill, the cache-hit rate read too low and the cloud
   equivalent too high. Usage already stored keeps its old split, so ranges that reach back before this version still

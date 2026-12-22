@@ -92,8 +92,52 @@ export interface Deployment {
   requestsPerSec: number
   /** how fast one request generates, from its recent streamed gateway requests; null before there are any */
   decodeTokensPerSec?: number | null
+  /** requests its engine is working on, and holding until there is room; null when the engine doesn't say */
+  running?: number | null
+  waiting?: number | null
+  /** share of the KV cache that requests hold, 0–100; null when the engine doesn't say */
+  kvPct?: number | null
   /** set when the user's launch scripts run it */
   launcherId?: string
+}
+
+/** what a deployment's engine reports over time */
+export type EngineKey =
+  | 'tokensPerSec' | 'running' | 'waiting' | 'kvPct' | 'cacheHitPct' | 'draftAcceptPct' | 'ttftSec'
+  | 'failed' | 'refused' | 'clientLeft' | 'preempted'
+/** the ones averaged over a chart step, which also carry its lowest and highest reading */
+export type EngineBandKey = 'tokensPerSec' | 'running' | 'waiting' | 'kvPct'
+/** a chart step; null where the deployment wasn't serving, had no traffic to take a share of, or doesn't report the value */
+export type EnginePoint = { t: number } & Record<EngineKey, number | null> & Partial<Record<`${EngineBandKey}Lo` | `${EngineBandKey}Hi`, number | null>>
+
+/** a range's sums; null where the engine doesn't report the count (or there is no history in the range) */
+export interface EngineTotals {
+  /** finished requests */
+  requests: number | null
+  /** cached ones included */
+  promptTokens: number | null
+  cachedTokens: number | null
+  generatedTokens: number | null
+  /** prompt tokens served from the prompt cache, 0–100 */
+  cacheHitPct: number | null
+  /** speculative decoding: tokens drafted, and the share the model kept (0–100) */
+  draftedTokens: number | null
+  draftAcceptPct: number | null
+  /** average time to the first token, time in the queue included */
+  ttftSec: number | null
+  failed: number | null
+  refused: number | null
+  clientLeft: number | null
+  /** requests that gave their place up to another and went back to waiting */
+  preempted: number | null
+}
+
+export interface DeploymentHistory {
+  deploymentId: string
+  /** when its history starts; null when there is none */
+  since: number | null
+  points: EnginePoint[]
+  totals: EngineTotals
 }
 
 /**

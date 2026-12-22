@@ -1,7 +1,9 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Cable, ChevronRight, HardDriveDownload, KeyRound, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, ShieldCheck, Square, Trash2 } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, HardDriveDownload, KeyRound, Loader, MoreHorizontal, Pencil, Play, Plus, ScrollText, ShieldCheck, Square, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useArchiveLauncher, useDeleteLauncher, useDeployLauncherModel, useLauncherLog, useLaunchers, useLibrary, useNodes, useRotateLauncherKey, useSaveLauncher, useStartLauncher, useStopLauncher } from '@/api/hooks'
 import type { Launcher, LauncherInput, LauncherState, LibraryEntry, ModelCap, ModelDeploy } from '@/api/types'
+import { NodesChain } from '@/components/nodes-chain'
 import { EmptyState, QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -31,19 +33,6 @@ const STATE_CLASS: Record<LauncherState, string> = {
 const canEdit = (l: Launcher) => l.state === 'idle' || l.state === 'failed'
 const subtitle = (l: Launcher) => (l.models.length ? `${l.models.join(', ')} · ${l.engine}` : l.notes || `:${l.port}`)
 
-function NodesChain({ ids }: { ids: string[] }) {
-  return (
-    <span className={cn('inline-flex flex-wrap items-center gap-1 rounded-md', ids.length > 1 && 'border border-brand/30 bg-brand/5 px-1 py-0.5')}>
-      {ids.map((id, i) => (
-        <Fragment key={id}>
-          {i > 0 && <Cable className="size-3 text-brand" aria-label="ConnectX-7 link" />}
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{id}</span>
-        </Fragment>
-      ))}
-    </span>
-  )
-}
-
 /** decimal units, as the server's deploy messages and the library index count them */
 const gb = (b: number) => `${(b / 1e9).toFixed(1)} GB`
 const mbps = (r: number | null) => (r ? `${Math.round(r / 1e6)} MB/s` : '')
@@ -61,8 +50,8 @@ function DeployLine({ d, state }: { d: ModelDeploy; state: LauncherState }) {
   if (state !== 'deploying') {
     if (d.phase !== 'verified') return null
     return (
-      <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground" data-testid="launcher-deploy">
-        <ShieldCheck className="size-3 text-brand" />
+      <div className="mt-0.5 flex max-w-60 items-start gap-1 text-xs whitespace-normal text-muted-foreground" data-testid="launcher-deploy">
+        <ShieldCheck className="mt-0.5 size-3 shrink-0 text-brand" />
         Model checked on {d.verified.join(', ')}
       </div>
     )
@@ -227,8 +216,11 @@ export function LaunchersCard() {
                 <TableBody>
                   {rows.map((l) => (
                     <TableRow key={l.id} data-testid="launcher-row" className={cn(dim && 'text-muted-foreground')}>
-                      <TableCell>
-                        <div className="font-medium">{l.name}</div>
+                      {/* these wrap, so the row keeps its last columns and buttons on screen */}
+                      <TableCell className="min-w-52 whitespace-normal">
+                        <Link to="/deployments/$deploymentId" params={{ deploymentId: l.id }} className="font-medium hover:underline">
+                          {l.name}
+                        </Link>
                         {/* one line, cut to the column; the whole text on hover */}
                         <div className="max-w-xs truncate font-mono text-xs text-muted-foreground" title={subtitle(l)}>
                           {subtitle(l)}
@@ -237,7 +229,7 @@ export function LaunchersCard() {
                       <TableCell>
                         <NodesChain ids={l.nodeIds} />
                       </TableCell>
-                      <TableCell className="font-mono text-xs break-all">
+                      <TableCell className="min-w-44 font-mono text-xs break-all whitespace-normal">
                         {/* one block, so the phone card layout keeps the lines together */}
                         <div className="min-w-0">
                         {l.sudo && <span className="mr-1 font-sans text-level-warn">root</span>}
@@ -651,7 +643,8 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   )
 }
 
-function LauncherLogSheet({ launcher, onClose }: { launcher: Launcher | null; onClose: () => void }) {
+/** what a launcher's scripts printed on the head, polled while open */
+export function LauncherLogSheet({ launcher, onClose }: { launcher: Launcher | null; onClose: () => void }) {
   const log = useLauncherLog(launcher?.id ?? null)
   const pre = useRef<HTMLPreElement>(null)
   // follow the tail unless the reader scrolled up

@@ -48,6 +48,7 @@ export class MockClient implements SparkManClient {
     return this.run(() => ({ sshUser: FLEET_CONFIG.sshUser, sshKeyPath: FLEET_CONFIG.sshKeyPath, hosts: NODE_SPECS.map((n) => ({ id: n.id, ip: n.ip })) }))
   }
   listDeployments() { return this.run(() => this.sim.getDeployments()) }
+  getDeploymentHistory(id: string, range: TimeRange) { return this.run(() => this.sim.getDeploymentHistory(id, range)) }
   stopDeployment(id: string) { return this.run(() => this.sim.stopDeployment(id)) }
   listLaunchers() { return this.run(() => this.sim.getLaunchers()) }
   createLauncher(input: LauncherInput) { return this.run(() => this.sim.createLauncher(input)) }

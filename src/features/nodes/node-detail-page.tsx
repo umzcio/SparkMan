@@ -88,7 +88,15 @@ export function NodeDetailPage({ nodeId, tab, range, onTab, onRange }: { nodeId:
               description={
                 <span className="font-mono text-xs">
                   {n.model} · DGX OS {n.os.dgxOs} · driver {n.os.driver} · CUDA {n.os.cuda} · up {formatDuration(now - n.bootedAt)} · last seen {formatRelative(n.lastSeen, now)}
-                  {dep ? ` · serving ${dep.model} (${dep.engine})` : ''}
+                  {dep && (
+                    <>
+                      {' · serving '}
+                      <Link to="/deployments/$deploymentId" params={{ deploymentId: dep.id }} className="underline-offset-2 hover:underline">
+                        {dep.model}
+                      </Link>
+                      {` (${dep.engine})`}
+                    </>
+                  )}
                 </span>
               }
               actions={

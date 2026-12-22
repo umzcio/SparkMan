@@ -3,7 +3,7 @@ import { logQueryWindow, parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
 import type {
   BenchResultRecord,
-  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentStatus, FailureInjection,
+  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentHistory, DeploymentStatus, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LibraryEntry, LogFacetKey, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, SavedLogSearch, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
@@ -18,7 +18,7 @@ import {
 } from './fixtures'
 import { logHistogram, queryLogs, type LogWindow, type LogWorld } from './logs'
 import {
-  RANGE_MS, deploymentLoad, gatewayPoint, gatewaySeries, isOffline, nodeSeries, sampleNode, usageReport,
+  RANGE_MS, deploymentHistory, deploymentLoad, engineSample, gatewayPoint, gatewaySeries, isOffline, nodeSeries, sampleNode, usageReport,
   type MetricWorld, type Outage,
 } from './metrics'
 import { hash, mulberry32, noise } from './rng'
@@ -482,6 +482,14 @@ export class Simulator {
 
   getDeployments(): Deployment[] {
     return this.deployments.filter((d) => d.status !== 'stopped').map((d) => this.toDeployment(d))
+  }
+
+  /** a stopped one keeps no history here: the simulator works its past out from what is running */
+  getDeploymentHistory(id: string, range: TimeRange): DeploymentHistory {
+    const d = this.deployments.find((x) => x.id === id && x.status !== 'stopped')
+    if (d) return deploymentHistory(this.seed, d, range, d.status === 'serving' ? d.createdAt : this.now(), this.now())
+    const none = deploymentHistory(this.seed, { ...DEPLOYMENT_SPECS[0], id, engine: 'Ollama' }, range, this.now(), this.now())
+    return { ...none, deploymentId: id }
   }
 
   getGatewayInfo(): GatewayInfo {
@@ -1211,6 +1219,7 @@ export class Simulator {
     })
     const status: DeploymentStatus = d.status === 'serving' && anyDown ? 'degraded' : d.status
     const load = status === 'serving' ? deploymentLoad(this.seed, d, this.now()) : 0
+    const engine = status === 'serving' ? engineSample(this.seed, d, this.now()) : null
     return {
       id: d.id,
       model: d.model,
@@ -1225,6 +1234,9 @@ export class Simulator {
       createdAt: d.createdAt,
       tokensPerSec: load * d.peakTokensPerSec * d.replicas.length,
       requestsPerSec: load * d.peakRps,
+      running: engine?.running ?? null,
+      waiting: engine?.waiting ?? null,
+      kvPct: engine?.kvPct ?? null,
       ...(d.launcherId ? { launcherId: d.launcherId } : {}),
     }
   }

@@ -1,4 +1,4 @@
-import type { GatewayPoint, MetricPoint, ModelTokenTotals, TimeRange, UsageReport } from '../types'
+import type { DeploymentHistory, EngineBandKey, EnginePoint, GatewayPoint, MetricPoint, ModelTokenTotals, TimeRange, UsageReport } from '../types'
 import { BAND_KEYS } from '@/lib/node-metrics'
 import { CACHE_HIT_BASE, CLOUD_PRICE_PER_M, DEFAULT_CACHE_HIT, INPUT_TOKEN_SHARE, type DeploymentSpec, type KeySpec, type NodeSpec } from './fixtures'
 import { clamp, noise, smoothNoise } from './rng'
@@ -213,5 +213,71 @@ export function usageReport(world: MetricWorld, deps: DeploymentSpec[], keys: Ke
     models: [...new Set(deps.map((d) => d.model))],
     modelTotals: totals,
     keys: active.map((k) => ({ id: k.id, name: k.name })),
+  }
+}
+
+/** what an engine's /metrics says at time t; Ollama has none, and only TensorFold here drafts */
+export function engineSample(seed: number, dep: DeploymentSpec, t: number): Pick<EnginePoint, EngineBandKey> | null {
+  if (dep.engine === 'Ollama') return null
+  const load = deploymentLoad(seed, dep, t)
+  const busy = load * dep.peakRps * 5
+  const over = Math.max(0, load - 0.72) * 60 * noise(seed, dep.id, 'q', Math.floor(t / 15_000))
+  return { tokensPerSec: load * dep.peakTokensPerSec * dep.replicas.length, running: Math.round(busy), waiting: Math.round(over), kvPct: clamp(6 + load * 58 + over, 0, 100) }
+}
+
+const BANDED: EngineBandKey[] = ['tokensPerSec', 'running', 'waiting', 'kvPct']
+
+/** A deployment's history as the server would tell it; `since` is when it started serving. */
+export function deploymentHistory(seed: number, dep: DeploymentSpec, range: TimeRange, since: number, now: number): DeploymentHistory {
+  const step = RANGE_MS[range] / SERIES_POINTS
+  const drafts = dep.engine === 'TensorFold'
+  const sum = { requests: 0, prompt: 0, cached: 0, generated: 0, drafted: 0, accepted: 0, ttft: 0, failed: 0, refused: 0, clientLeft: 0, preempted: 0 }
+  const points = seriesTimes(range, now).map((t): EnginePoint => {
+    const all = [0, 1, 2, 3].map((i) => (t + step > since ? engineSample(seed, dep, t + (i * step) / 4) : null)).filter((x) => x !== null)
+    const p = { t, tokensPerSec: null, running: null, waiting: null, kvPct: null, cacheHitPct: null, draftAcceptPct: null, ttftSec: null, failed: null, refused: null, clientLeft: null, preempted: null } as EnginePoint
+    if (all.length === 0) return p
+    for (const k of BANDED) {
+      const v = all.map((x) => x[k]!)
+      p[k] = v.reduce((a, b) => a + b, 0) / v.length
+      p[`${k}Lo`] = Math.min(...v)
+      p[`${k}Hi`] = Math.max(...v)
+    }
+    const secs = step / 1000
+    const requests = (p.tokensPerSec! / Math.max(1, dep.peakTokensPerSec)) * dep.peakRps * secs
+    const generated = p.tokensPerSec! * secs * (1 - INPUT_TOKEN_SHARE)
+    const prompt = p.tokensPerSec! * secs * INPUT_TOKEN_SHARE
+    p.cacheHitPct = cacheHitRate(seed, dep, t) * 100
+    p.draftAcceptPct = drafts ? 58 + 14 * smoothNoise(20 * 60_000, t, seed, dep.id, 'draft') : null
+    p.ttftSec = 0.25 + p.kvPct! * 0.008 + p.waiting! * 0.35
+    const rare = (k: string, odds: number) => (noise(seed, dep.id, k, t) < odds ? 1 + Math.floor(noise(seed, dep.id, k, 'n', t) * 3) : 0)
+    p.failed = 0
+    p.refused = 0
+    p.clientLeft = rare('left', 0.08)
+    p.preempted = p.waiting! > 4 ? rare('pre', 0.3) : 0
+    sum.requests += requests
+    sum.prompt += prompt
+    sum.cached += (prompt * p.cacheHitPct) / 100
+    sum.generated += generated
+    if (drafts) {
+      sum.drafted += generated * 1.4
+      sum.accepted += (generated * 1.4 * p.draftAcceptPct!) / 100
+    }
+    sum.ttft += p.ttftSec * requests
+    for (const k of ['failed', 'refused', 'clientLeft', 'preempted'] as const) sum[k] += p[k]!
+    return p
+  })
+  const none = dep.engine === 'Ollama'
+  const n = (v: number) => (none ? null : v)
+  return {
+    deploymentId: dep.id,
+    since: none ? null : Math.max(since, now - 30 * 86_400_000),
+    points,
+    totals: {
+      requests: n(Math.round(sum.requests)), promptTokens: n(sum.prompt), cachedTokens: n(sum.cached), generatedTokens: n(sum.generated),
+      cacheHitPct: sum.prompt ? (sum.cached / sum.prompt) * 100 : null,
+      draftedTokens: drafts ? sum.drafted : null, draftAcceptPct: sum.drafted ? (sum.accepted / sum.drafted) * 100 : null,
+      ttftSec: sum.requests ? sum.ttft / sum.requests : null,
+      failed: n(sum.failed), refused: n(sum.refused), clientLeft: n(sum.clientLeft), preempted: n(sum.preempted),
+    },
   }
 }

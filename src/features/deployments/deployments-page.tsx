@@ -1,8 +1,10 @@
-import { Cable, Loader, Square } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { Square } from 'lucide-react'
+import { useState } from 'react'
 import { useDeployments, useStopDeployment } from '@/api/hooks'
-import type { Deployment, DeploymentStatus } from '@/api/types'
+import type { Deployment } from '@/api/types'
 import { LiveBadge } from '@/components/live-badge'
+import { NodesChain } from '@/components/nodes-chain'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { EmptyState, QueryState } from '@/components/query-state'
 import { Badge } from '@/components/ui/badge'
@@ -10,37 +12,12 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatCompact } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { formatCompact, formatNumber, formatPercent } from '@/lib/format'
+import { DeploymentStatusText } from './deployment-status'
 import { LaunchersCard } from './launchers'
 import { stagger } from '@/lib/motion'
 import { StatusLine } from '@/components/status-line'
 import { useDeploymentsStatus } from '@/features/status/page-status'
-
-const STATUS_CLASS: Record<DeploymentStatus, string> = {
-  pending: 'text-muted-foreground',
-  loading: 'text-level-info',
-  serving: 'text-brand',
-  degraded: 'text-level-warn',
-  stopped: 'text-muted-foreground',
-}
-
-function NodeChips({ d }: { d: Deployment }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {d.replicas.map((r) => (
-        <span key={r.id} className={cn('inline-flex items-center gap-1 rounded-md', r.nodeIds.length > 1 && 'border border-brand/30 bg-brand/5 px-1 py-0.5')}>
-          {r.nodeIds.map((id, i) => (
-            <Fragment key={id}>
-              {i > 0 && <Cable className="size-3 text-brand" aria-label="ConnectX-7 link" />}
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{id}</span>
-            </Fragment>
-          ))}
-        </span>
-      ))}
-    </div>
-  )
-}
 
 export function DeploymentsPage() {
   const status = useDeploymentsStatus()
@@ -76,6 +53,12 @@ export function DeploymentsPage() {
                     <TableHead>Engine</TableHead>
                     <TableHead>Nodes</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead className="text-right" title="Requests the engine is working on, and those waiting for room">
+                      Queue
+                    </TableHead>
+                    <TableHead className="text-right" title="How much of the engine's KV cache requests hold">
+                      KV
+                    </TableHead>
                     <TableHead className="text-right" title="Tokens generated per second over the last minute, all requests together">
                       tok/s
                     </TableHead>
@@ -91,7 +74,9 @@ export function DeploymentsPage() {
                   {list.map((d, i) => (
                     <TableRow key={d.id} data-testid="deployment-row" className="enter-fade-up" style={stagger(i)}>
                       <TableCell>
-                        <div className="font-medium">{d.displayName}</div>
+                        <Link to="/deployments/$deploymentId" params={{ deploymentId: d.id }} className="font-medium hover:underline">
+                          {d.displayName}
+                        </Link>
                         <div className="font-mono text-xs text-muted-foreground">
                           {[d.model, d.quant, `:${d.port}`].filter(Boolean).join(' · ')}
                         </div>
@@ -100,13 +85,32 @@ export function DeploymentsPage() {
                         <Badge variant="secondary">{d.engine}</Badge>
                       </TableCell>
                       <TableCell>
-                        <NodeChips d={d} />
+                        <div className="flex flex-wrap gap-2">
+                          {d.replicas.map((r) => (
+                            <NodesChain key={r.id} ids={r.nodeIds} />
+                          ))}
+                        </div>
                       </TableCell>
                       <TableCell>
-                        <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium capitalize', STATUS_CLASS[d.status])}>
-                          {(d.status === 'pending' || d.status === 'loading') && <Loader className="size-3.5 motion-safe:animate-spin" />}
-                          {d.status}
-                        </span>
+                        <DeploymentStatusText status={d.status} />
+                      </TableCell>
+                      <TableCell className="text-right text-xs whitespace-nowrap" data-testid="deployment-queue">
+                        {d.running == null ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          <div>
+                            <div>
+                              <span className="font-mono text-sm tabular-nums">{formatNumber(d.running)}</span> running
+                            </div>
+                            {d.waiting != null && d.waiting > 0 && (
+                              <div className="text-level-warn">
+                                <span className="font-mono tabular-nums">{formatNumber(d.waiting)}</span> waiting
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right font-mono tabular-nums">{d.kvPct == null ? <span className="text-muted-foreground">—</span> : formatPercent(d.kvPct)}
                       </TableCell>
                       <TableCell
                         className="text-right font-mono tabular-nums"

@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.ts'
 
 const ROUTES: [string, string][] = [
-  ['/', 'Overview'], ['/nodes', 'Nodes'], ['/nodes/spark-01', 'spark-01'], ['/cooling', 'Cooling'], ['/gateway', 'Endpoint'], ['/deployments', 'Deployments'], ['/benchmarks', 'Benchmarks'],
+  ['/', 'Overview'], ['/nodes', 'Nodes'], ['/nodes/spark-01', 'spark-01'], ['/cooling', 'Cooling'], ['/gateway', 'Endpoint'], ['/deployments', 'Deployments'], ['/deployments/dep-qwen235', 'Qwen3 235B A22B Instruct'], ['/benchmarks', 'Benchmarks'],
   ['/network', 'Network'], ['/usage', 'Usage'], ['/keys', 'API Keys'], ['/logs', 'Logs'], ['/alerts', 'Alerts'], ['/updates', 'Updates'], ['/settings', 'Settings'], ['/agent', 'Claude'], ['/codex', 'Codex'],
 ]
 

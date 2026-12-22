@@ -1,9 +1,10 @@
-import type { Deployment, DeploymentStatus, Engine, Launcher, LauncherState, ModelCap } from '../../src/api/types.ts'
+import type { Deployment, DeploymentHistory, DeploymentStatus, Engine, Launcher, LauncherState, ModelCap, TimeRange } from '../../src/api/types.ts'
 import { decodeSpeeds } from '../gateway/stats.ts'
 import type { GatewayDb, RouteTable, RouteTarget } from '../gateway/store.ts'
 import type { FleetDb } from './db.ts'
 import type { EngineKeys } from './engine-keys.ts'
-import { generatedTokens, TokenCounters } from './engine-metrics.ts'
+import { generatedTokens, parseMetrics, TokenCounters } from './engine-metrics.ts'
+import { EngineStats, readEngine } from './engine-stats.ts'
 import { engineCounts, EngineUsage } from './engine-usage.ts'
 import { LauncherManager } from './launchers.ts'
 import type { ModelDeployer } from '../models/deploy.ts'
@@ -46,6 +47,8 @@ export class DeploymentManager {
   private counters = new TokenCounters()
   /** prompt / cached / generated tokens and requests per minute as the engines count them (the Usage page) */
   readonly engineUsage: EngineUsage
+  /** each engine's queue, KV cache, rates and failures over time (the deployment pages) */
+  readonly engineStats: EngineStats
   /** single-request generation speed per deployment, from recent gateway requests */
   private speeds = new Map<string, number>()
   /** models the user's own scripts start (any engine, any number of nodes) */
@@ -59,6 +62,7 @@ export class DeploymentManager {
     this.fetch = opts.fetch ?? fetch
     this.rates = opts.rates ?? (() => new Map())
     this.engineUsage = new EngineUsage(db.db)
+    this.engineStats = new EngineStats(db.db)
     this.launchers = new LauncherManager(host, db, { now: this.now, fetch: this.fetch, deployer: opts.deployer ?? null, keys: opts.keys ?? null })
   }
 
@@ -169,8 +173,8 @@ export class DeploymentManager {
     // ports a launcher answers for are its own to poll (with its engine key, if it has one)
     const held = (nodeId: string) => new Set(launched.filter((l) => l.nodeIds[0] === nodeId).map((l) => l.port))
     this.discovered = (await Promise.all(nodes.map((n) => this.probe(n, held(n.id)).then((ds) => ds.filter((d) => !ownedByLauncher(n.id, d))).catch(() => [])))).flat()
-    const routes = this.publishRoutes()
-    await this.sampleEngines(routes)
+    this.publishRoutes()
+    await this.sampleEngines()
     this.speeds = decodeSpeeds(this.gw, this.now())
     this.host.changed('deployments')
   }
@@ -195,62 +199,71 @@ export class DeploymentManager {
     return l ? this.launchers.engineKeyOf(l) : null
   }
 
-  /** Read each serving engine's token counter once (a launcher serving several models is one server). */
-  private async sampleEngines(models: RouteTable['models']): Promise<void> {
+  /** Every model being served and where, drained nodes' included. */
+  private targets(): { name: string; target: RouteTarget }[] {
+    const out = this.discovered.flatMap((d) => d.routes)
+    for (const l of this.launchers.active()) {
+      if (l.state !== 'serving') continue
+      const head = this.host.nodes().find((n) => n.id === l.nodeIds[0])
+      if (head) for (const model of l.models) out.push({ name: model, target: { deploymentId: l.id, engine: l.engine, baseUrl: `http://${head.ip}:${l.port}/v1`, nodeIds: l.nodeIds, upstreamModel: model, contextLength: l.contextLength, maxOutput: l.maxOutput, caps: l.caps, label: l.name } })
+    }
+    return out
+  }
+
+  /** Read each serving engine's /metrics once (a launcher serving several models is one server). */
+  private async sampleEngines(): Promise<void> {
     const servers = new Map<string, { url: string; model: string }>()
-    for (const [name, targets] of Object.entries(models)) {
-      for (const t of targets) {
-        // Ollama has no counter; llama-swap's would mix every model it fronts
-        if (t.engine !== 'Ollama' && t.engine !== 'llama-swap' && !servers.has(t.deploymentId)) servers.set(t.deploymentId, { url: t.baseUrl.replace(/\/v1$/, '') + '/metrics', model: name })
-      }
+    for (const { name, target: t } of this.targets()) {
+      // Ollama has no counter; llama-swap's would mix every model it fronts
+      if (t.engine !== 'Ollama' && t.engine !== 'llama-swap' && !servers.has(t.deploymentId)) servers.set(t.deploymentId, { url: t.baseUrl.replace(/\/v1$/, '') + '/metrics', model: name })
     }
     const ids = new Set(servers.keys())
     this.counters.keep(ids)
     this.engineUsage.keep(ids)
+    this.engineStats.keep(ids)
     const t = this.now()
     await Promise.all(
       [...servers].map(async ([id, { url, model }]) => {
         const res = await this.fetch(url, { headers: this.engineAuth(id), signal: AbortSignal.timeout(PROBE_MS) }).catch(() => null)
         const text = res?.ok ? await res.text().catch(() => null) : null
-        this.counters.record(id, t, text === null ? null : generatedTokens(text))
-        this.engineUsage.record(id, model, t, text === null ? null : engineCounts(text))
+        const m = text === null ? null : parseMetrics(text)
+        this.counters.record(id, t, m && generatedTokens(m))
+        this.engineUsage.record(id, model, t, m && engineCounts(m))
+        this.engineStats.record(id, t, m && readEngine(m))
       }),
     )
   }
 
-  private publishRoutes(): RouteTable['models'] {
+  private publishRoutes(): void {
     // just after SparkMan starts no node has reported yet: one that hasn't is not down, or the first table routes nothing
     const settling = this.now() - this.startedAt < STARTUP_GRACE_MS
     const drained = new Set(this.host.nodes().filter((n) => n.drained || (n.status !== 'online' && n.status !== 'degraded' && !(settling && n.reported === false))).map((n) => n.id))
     // no prototype: an engine reporting a model called `constructor` or `__proto__` is just a name
     const models: RouteTable['models'] = Object.create(null) as RouteTable['models']
-    const add = (name: string, t: RouteTarget) => {
-      if (t.nodeIds.some((id) => drained.has(id))) return
-      ;(models[name] ??= []).push(t)
-    }
-    for (const d of this.discovered) for (const r of d.routes) add(r.name, r.target)
-    for (const l of this.launchers.active()) {
-      if (l.state !== 'serving') continue
-      const head = this.host.nodes().find((n) => n.id === l.nodeIds[0])
-      if (head) for (const model of l.models) add(model, { deploymentId: l.id, engine: l.engine, baseUrl: `http://${head.ip}:${l.port}/v1`, nodeIds: l.nodeIds, upstreamModel: model, contextLength: l.contextLength, maxOutput: l.maxOutput, caps: l.caps, label: l.name })
-    }
+    for (const { name, target } of this.targets()) if (!target.nodeIds.some((id) => drained.has(id))) (models[name] ??= []).push(target)
     this.gw.setRoutes({ updatedAt: this.now(), models })
-    return models
   }
 
   list(): Deployment[] {
     const rates = this.rates()
     const withRates = (d: Deployment): Deployment => {
       const engine = this.counters.rate(d.id)
+      const now = this.engineStats.latest(d.id)
       return {
         ...d, tokensPerSec: engine ?? rates.get(d.id)?.tokensPerSec ?? 0, tokensPerSecFrom: engine === null ? 'gateway' : 'engine',
         requestsPerSec: rates.get(d.id)?.requestsPerSec ?? 0, decodeTokensPerSec: this.speeds.get(d.id) ?? null,
+        running: now?.running ?? null, waiting: now?.waiting ?? null, kvPct: now?.kv == null ? null : now.kv * 100,
       }
     }
     const mem = new Map(this.host.nodes().map((n) => [n.id, n.memUsedGB ?? 0]))
     const launched = this.launchers.active().map((l) => launcherDeployment(l, l.startedAt ?? this.now(), Math.round(mem.get(l.nodeIds[0]) ?? 0)))
     // llama-swap's unloaded models are routable but not deployments
     return [...this.discovered.map((d) => d.dep).filter((d) => d.status !== 'stopped'), ...launched].map(withRates)
+  }
+
+  /** A deployment's history as its engine reported it; an id with none (or an engine that says nothing) has empty points. */
+  history(id: string, range: TimeRange): DeploymentHistory {
+    return this.engineStats.history(id, range, this.now())
   }
 
   /** The deployment (and group) a node belongs to, for the node cards. */

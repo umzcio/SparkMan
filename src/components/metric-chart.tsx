@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis, type DotItemDotProps } from 'recharts'
 import type { TimeRange } from '@/api/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
@@ -20,6 +20,8 @@ export interface Series {
 }
 
 const band = (p: MetricLike, key: string): [number | null, number | null] => [p[`${key}Lo`] ?? null, p[`${key}Hi`] ?? null]
+
+const alone = (data: MetricLike[], key: string, i = -1) => data[i]?.[key] != null && data[i - 1]?.[key] == null && data[i + 1]?.[key] == null
 
 export function MetricChart({
   title, icon: Icon, data, series, format, range, domain, stacked = false, current, height = 160, emptyText = 'No data — node unreachable', className, style,
@@ -122,7 +124,10 @@ export function MetricChart({
                   {...anim}
                   onAnimationEnd={() => setIntro(false)}
                   connectNulls={false}
-                  dot={false}
+                  // a line can't show a point with nothing on either side of it
+                  dot={({ key, cx, cy, index }: DotItemDotProps) =>
+                    alone(data, s.key, index) && cx != null && cy != null ? <circle key={key} cx={cx} cy={cy} r={2} fill={`var(--color-${s.key})`} /> : <g key={key} />
+                  }
                 />
               ))}
             </AreaChart>
