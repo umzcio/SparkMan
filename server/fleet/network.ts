@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { hostname, networkInterfaces } from 'node:os'
-import type { NetworkState, NetworkSwitch, NodeLink, NodeNetwork, SwitchPort, SwitchPortPeer } from '../../src/api/types.ts'
+import type { NetworkState, NetworkSwitch, NodeLink, NodeNetwork, RdmaError, SwitchPort, SwitchPortPeer } from '../../src/api/types.ts'
 import type { FleetDb } from './db.ts'
 import { createReader, type SwitchConfig, type SwitchReader, type SwitchReading } from './switches.ts'
 
@@ -16,6 +16,8 @@ export interface NetworkNode {
   macs: Record<string, string>
   /** its last sample: iface → [operstate, speed Mb/s, MTU] */
   ifaces: Record<string, [string, number | null, number | null]> | null
+  /** its ConnectX-7 ports' non-zero RDMA error counters; null when it reports none */
+  rdmaErrors: RdmaError[] | null
 }
 
 export interface NetworkHost {
@@ -230,7 +232,7 @@ export class NetworkManager {
         const at = m ? landing.get(`${role}|${m}`) : undefined
         return { iface, role, up: state === 'up', speedMbps: speed !== null && speed > 0 ? speed : null, mtu, mac: m, switchId: at?.switchId ?? null, portName: at?.portName ?? null }
       }
-      return { nodeId: n.id, links: [...(n.mgmt ? [link(n.mgmt, 'fleet')] : []), ...n.cx7.map((i) => link(i, 'fabric'))] }
+      return { nodeId: n.id, links: [...(n.mgmt ? [link(n.mgmt, 'fleet')] : []), ...n.cx7.map((i) => link(i, 'fabric'))], rdmaErrors: n.rdmaErrors }
     })
     return { switches, nodes: nodeViews }
   }

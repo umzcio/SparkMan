@@ -143,6 +143,7 @@ export const ALERT_RULES: AlertRule[] = [
   { id: 'rule-xid', name: 'GPU Xid error', condition: 'kernel log matches NVRM: Xid', severity: 'critical', enabled: true, limits: [] },
   { id: 'rule-disk', name: 'Disk almost full', condition: 'disk_used ≥ {used}', severity: 'warning', enabled: true, limits: [limit('used', 'Root disk used', '%', 90, 50, 99)] },
   { id: 'rule-memory', name: 'Unified memory exhausted', condition: 'MemAvailable < {free} for {hold}', severity: 'warning', enabled: true, limits: [limit('free', 'Available memory below', 'GB', 2, 0.1, 64, 0.1), limit('hold', 'For at least', 'min', 5, 0, 60, 0.5)] },
+  { id: 'rule-roce-loss', name: 'RoCE packet loss', condition: 'RDMA loss counters of a ConnectX-7 port rise by {errors} or more within {window}', severity: 'warning', enabled: true, limits: [limit('errors', 'On one port, at least', 'errors', 10, 1, 1_000_000), limit('window', 'Within', 'min', 10, 1, 60)] },
   { id: 'rule-5xx', name: 'Gateway error rate', condition: '5xx rate > {rate} for {hold}', severity: 'critical', enabled: true, limits: [limit('rate', 'Errors above', '%', 2, 1, 50), limit('hold', 'For at least', 'min', 2, 0, 60, 0.5)] },
   { id: 'rule-update', name: 'Update failed', condition: 'spark_updatectl postcheck != ok', severity: 'warning', enabled: false, limits: [] },
   { id: 'rule-cooling-link', name: 'Cooling controller offline', condition: 'no Pico heartbeat for {hold}', severity: 'critical', enabled: true, limits: [limit('hold', 'For at least', 's', 10, 5, 600)] },

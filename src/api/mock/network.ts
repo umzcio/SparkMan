@@ -1,4 +1,4 @@
-import type { FleetNode, NetworkState, NetworkSwitch, NodeLink, SwitchPort } from '../types'
+import type { FleetNode, NetworkState, NetworkSwitch, NodeLink, NodeNetwork, SwitchPort } from '../types'
 
 const hex = (n: number) => n.toString(16).padStart(2, '0')
 const macOf = (i: number, nic: number) => `02:5a:00:${hex(nic)}:${hex(i >> 8)}:${hex(i & 255)}`
@@ -69,14 +69,18 @@ export function mockNetwork(nodes: FleetNode[], now: number): NetworkState {
   ]
   return {
     switches,
-    nodes: sorted.map((n, i): { nodeId: string; links: NodeLink[] } => {
+    nodes: sorted.map((n, i): NodeNetwork => {
       const on = fabric.includes(n)
       const lan: NodeLink = { iface: 'enP7s7', role: 'fleet', up: up(n), speedMbps: up(n) ? (n.id === slow ? 5000 : 10000) : null, mtu: 1500, mac: macOf(i, 1), switchId: 'lan-switch', portName: `ten-gigabitEthernet 1/0/${i + 2}` }
       const cx = (iface: string, nic: number): NodeLink => ({
         iface, role: 'fabric', up: up(n) && (on || iface.startsWith('enp1')), speedMbps: up(n) ? 200000 : null, mtu: on ? 9000 : 1500, mac: macOf(i, nic),
         switchId: on ? 'qsfp-switch' : null, portName: on ? `qsfp56-dd-${fabric.indexOf(n) + 1}-1` : null,
       })
-      return { nodeId: n.id, links: [lan, cx('enp1s0f0np0', 2), cx('enP2p1s0f0np0', 3)] }
+      return {
+        nodeId: n.id, links: [lan, cx('enp1s0f0np0', 2), cx('enP2p1s0f0np0', 3)],
+        // one node with a few, so the table shows what they look like
+        rdmaErrors: !up(n) ? null : i === 1 ? [{ iface: 'enp1s0f0np0', kind: 'loss', label: 'sequence errors', count: 6 }, { iface: 'enp1s0f0np0', kind: 'loss', label: 'ACK timeouts', count: 2 }] : [],
+      }
     }),
   }
 }

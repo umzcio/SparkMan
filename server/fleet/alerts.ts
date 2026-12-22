@@ -1,6 +1,7 @@
-import type { AlertLimit, AlertRule, Incident, IncidentSeverity, LogIncidentBand, LogLine, NodeLiveStats, NodeStatus } from '../../src/api/types.ts'
+import type { AlertLimit, AlertRule, Incident, IncidentSeverity, LogIncidentBand, LogLine, NodeLiveStats, NodeStatus, RdmaError } from '../../src/api/types.ts'
 import { formatLimit, limitProblem } from '../../src/lib/alert-limits.ts'
 import type { FleetDb } from './db.ts'
+import { describeErrors, RoceErrors, type RoceReading } from './roce.ts'
 import type { RawSample } from './sample.ts'
 
 /** What the engine sees of a node each tick. */
@@ -27,9 +28,23 @@ interface RuleDef extends Omit<AlertRule, 'enabled' | 'limits'> {
 interface RuleContext {
   /** ConnectX-7 netdevs seen up on this node since SparkMan started */
   everUp: Set<string>
+  /** RDMA errors of a kind on this node's ports that reach the rule's `errors` within its `window` */
+  rdma(kind: RdmaError['kind'], limits: Limits): RdmaError[]
 }
 
 const hold = (value: number, unit: 's' | 'min', min = 0, max = unit === 's' ? 3600 : 60): LimitDef => ({ key: 'hold', label: 'For at least', unit, default: value, min, max, step: unit === 's' ? 1 : 0.5 })
+
+/** RDMA errors on one port over the last few minutes; there is no hold, the window is it */
+const rdmaRule = (kind: RdmaError['kind'], errors: number): Pick<RuleDef, 'limits' | 'check'> => ({
+  limits: [
+    { key: 'errors', label: 'On one port, at least', unit: 'errors', default: errors, min: 1, max: 1_000_000, step: 1 },
+    { key: 'window', label: 'Within', unit: 'min', default: 10, min: 1, max: 60, step: 1 },
+  ],
+  check: (_n, ctx, l) => {
+    const list = ctx.rdma(kind, l)
+    return list.length ? `${describeErrors(list)} in ${l.window} min` : null
+  },
+})
 
 export const RULES: RuleDef[] = [
   {
@@ -63,6 +78,16 @@ export const RULES: RuleDef[] = [
       return down.length ? `${down.join(', ')} down` : null
     },
     title: (id) => `${id} ConnectX-7 link down`,
+  },
+  {
+    id: 'rule-roce-loss', name: 'RoCE packet loss', condition: 'RDMA loss counters of a ConnectX-7 port rise by {errors} or more within {window}', severity: 'warning', defaultEnabled: true, ...rdmaRule('loss', 10),
+    note: 'Sequence errors, skipped ACKs, ACK timeouts, bad checksums and transfers that gave up, read every 30 s. They point at a cable, a transceiver or a switch port.',
+    title: (id) => `${id} losing RDMA packets`,
+  },
+  {
+    id: 'rule-roce-pressure', name: 'RoCE receiver not ready', condition: 'RDMA receiver-not-ready counters of a ConnectX-7 port rise by {errors} or more within {window}', severity: 'warning', defaultEnabled: true, ...rdmaRule('pressure', 100),
+    note: 'Messages that arrived before a buffer was posted for them, and the sender’s retries, read every 30 s. They point at the software on the receiving node, not at the cable.',
+    title: (id) => `${id} RDMA receiver not ready`,
   },
   {
     id: 'rule-disk', name: 'Disk almost full', condition: 'disk_used ≥ {used} for {hold}', severity: 'warning', defaultEnabled: true,
@@ -136,6 +161,8 @@ export class AlertEngine {
   private since = new Map<string, number>()
   private everUp = new Map<string, Set<string>>()
   private lastXid = new Map<string, number>()
+  /** every node's RDMA error counters (the network page shows their totals) */
+  readonly roce = new RoceErrors()
   /** every rule's limits: the operator's, else the defaults */
   private limits = new Map<string, Limits>()
   private onChange: () => void
@@ -266,6 +293,8 @@ export class AlertEngine {
     if (!inc) throw new Error('No ongoing incident with that id')
     this.resolve(inc, 'Resolved by operator')
     this.since.delete(`${inc.ruleId}|${inc.nodeId}`)
+    // errors already in the window would open it again at once
+    if (inc.nodeId && inc.ruleId.startsWith('rule-roce-')) this.roce.settle(inc.nodeId)
     this.onChange()
   }
 
@@ -286,10 +315,11 @@ export class AlertEngine {
       const up = this.everUp.get(n.id) ?? new Set<string>()
       for (const [i, s] of Object.entries(n.sample?.links ?? {})) if (s === 'up') up.add(i)
       this.everUp.set(n.id, up)
+      const ctx: RuleContext = { everUp: up, rdma: (kind, l) => this.roce.risen(n.id, kind, now - l.window * 60_000, l.errors) }
       for (const rule of RULES) {
         if (!rule.check || !this.enabled(rule.id)) continue
         const key = `${rule.id}|${n.id}`
-        const detail = rule.check(n, { everUp: up }, this.limits.get(rule.id)!)
+        const detail = rule.check(n, ctx, this.limits.get(rule.id)!)
         const current = open.find((i) => i.ruleId === rule.id && i.nodeId === n.id)
         if (detail) {
           const t0 = this.since.get(key) ?? now
@@ -332,6 +362,11 @@ export class AlertEngine {
       this.resolve(current, 'Condition cleared')
       this.onChange()
     }
+  }
+
+  /** A node's RDMA error counters, every 30 s. */
+  onRoce(nodeId: string, reading: RoceReading): void {
+    this.roce.record(nodeId, this.now(), reading)
   }
 
   /** Kernel lines: an Xid opens (or extends) the node's Xid incident. */

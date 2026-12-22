@@ -162,6 +162,7 @@ export class FleetService {
             return {
               id: rt.host.id, online: status === 'online' || status === 'degraded', fleetMac: rt.host.mac,
               mgmt: rt.facts?.mgmt ?? null, cx7: rt.facts?.cx7 ?? [], macs: rt.facts?.macs ?? {}, ifaces: rt.last?.ifaces ?? null,
+              rdmaErrors: this.alerts.roce.totals(rt.host.id),
             }
           }),
           incident: (ruleId, key, title, detail) => this.alerts.report(ruleId, key, title, detail),
@@ -574,6 +575,7 @@ export class FleetService {
     rt.last = s
     rt.point = point
     rt.lastSeen = at
+    if (s.roce) this.alerts.onRoce(rt.host.id, s.roce)
     // a fresh boot (uptime shorter than the time since we asked) ends "rebooting"
     if (rt.rebootingSince !== null && s.up * 1000 < at - rt.rebootingSince + 30_000) rt.rebootingSince = null
     if (point.cpuUser !== null) this.db.addSample(rt.host.id, point)

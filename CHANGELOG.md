@@ -26,6 +26,12 @@ match, and the commit is tagged `v<version>`.
   record the change, and **Use defaults** puts it back. A node shows as degraded from the GPU rule's temperature on.
   The limits time alerts only: how the fans react to heat, a lost probe or a silent controller stays as it was. API:
   `POST /api/fleet/rules/:id` also takes `limits`.
+- Alerts: two rules for RDMA errors on the ConnectX-7 ports, which the link and traffic readings never showed. **RoCE
+  packet loss** opens when a port's loss counters (sequence errors, skipped ACKs, ACK timeouts, bad checksums, transfers
+  given up) rise by 10 within 10 min; **RoCE receiver not ready** when messages without a receive buffer and the
+  retries they cause rise by 100. The incident names the port and the counters. Read from the driver every 30 s.
+- Network: the node table has each node's **RDMA errors since boot** by port, 0 when there are none and a dash when the
+  node doesn't report the counters.
 - Deployments: **Queue** (requests running and waiting) and **KV** (share of the KV cache they hold) columns.
 - Benchmarks: **Showcase**, a live demo of one model under load. It streams up to 32 prompts at once (prose,
   structured output, code, a mix, or your own) and shows each in its own card as it arrives, with that stream's tok/s,

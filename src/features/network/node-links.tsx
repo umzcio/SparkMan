@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
-import type { NetworkState, NodeLink } from '@/api/types'
+import type { NetworkState, NodeLink, RdmaError } from '@/api/types'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatNumber } from '@/lib/format'
 import { stagger } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { formatLinkSpeed } from './format'
@@ -20,6 +21,7 @@ export function NodeLinks({ state }: { state: NetworkState }) {
             <TableHead>Node</TableHead>
             <TableHead>Fleet LAN</TableHead>
             <TableHead>Fabric (ConnectX-7)</TableHead>
+            <TableHead>RDMA errors since boot</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -41,12 +43,30 @@ export function NodeLinks({ state }: { state: NetworkState }) {
                   {fabric.length > up.length && <span className="text-xs text-muted-foreground">{fabric.length - up.length} down</span>}
                   {!fabric.length && <span className="text-muted-foreground">—</span>}
                 </TableCell>
+                <TableCell data-testid="rdma-errors">
+                  <RdmaErrors errors={n.rdmaErrors} />
+                </TableCell>
               </TableRow>
             )
           })}
         </TableBody>
       </Table>
     </Card>
+  )
+}
+
+/** a dash when the node doesn't report the counters, 0 when it does and nothing went wrong */
+function RdmaErrors({ errors }: { errors: RdmaError[] | null }) {
+  if (!errors) return <span className="text-muted-foreground">—</span>
+  if (!errors.length) return <span className="font-mono text-xs text-muted-foreground">0</span>
+  return (
+    <div className="flex flex-col max-md:w-full max-md:items-end">
+      {errors.map((e) => (
+        <span key={`${e.iface}-${e.label}`} className="font-mono text-xs leading-5 whitespace-nowrap">
+          <span className="text-level-warn">{formatNumber(e.count)}</span> {e.label} <span className="text-muted-foreground">{e.iface}</span>
+        </span>
+      ))}
+    </div>
   )
 }
 

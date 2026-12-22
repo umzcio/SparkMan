@@ -978,9 +978,20 @@ export interface NodeLink {
   portName: string | null
 }
 
+/** An RDMA error counter of one ConnectX-7 port that isn't zero. */
+export interface RdmaError {
+  iface: string
+  /** loss: packets lost or damaged on the way; pressure: the receiving software had no buffer ready */
+  kind: 'loss' | 'pressure'
+  label: string
+  count: number
+}
+
 export interface NodeNetwork {
   nodeId: string
   links: NodeLink[]
+  /** since the node booted: empty when every counter is zero, null when it reports none */
+  rdmaErrors: RdmaError[] | null
 }
 
 export interface NetworkState {

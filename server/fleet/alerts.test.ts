@@ -138,6 +138,33 @@ describe('AlertEngine', () => {
     expect(db.get('rule-limits:rule-memory')).toBe('{}')
   })
 
+  it('opens on RDMA errors that rise on one port, clears when the window is quiet, and stays closed once resolved', () => {
+    const { engine, advance } = setup()
+    const n: NodeState = { id: 'spark-07', status: 'online', live: live(), sample: sample() }
+    const read = (seq: number, buf = 0) => {
+      engine.onRoce(n.id, { enp1s0f0np0: { packet_seq_err: seq, out_of_buffer: buf } })
+      engine.evaluate([n])
+    }
+    read(700)
+    advance(30)
+    read(709)
+    expect(engine.activeCount()).toBe(0)
+    advance(30)
+    read(712)
+    expect(engine.list()[0]).toMatchObject({ ruleId: 'rule-roce-loss', title: 'spark-07 losing RDMA packets', severity: 'warning', timeline: [{ text: 'enp1s0f0np0: 12 sequence errors in 10 min' }] })
+    advance(601)
+    read(712)
+    expect(engine.activeCount()).toBe(0)
+
+    advance(30)
+    read(712, 150)
+    expect(engine.list()[0]).toMatchObject({ ruleId: 'rule-roce-pressure', status: 'ongoing', timeline: [{ text: 'enp1s0f0np0: 150 messages without a buffer in 10 min' }] })
+    engine.resolveById(engine.list()[0].id)
+    advance(30)
+    read(712, 151)
+    expect(engine.activeCount()).toBe(0)
+  })
+
   it('refuses a limit that is unknown, not a number or out of range, and changes nothing', () => {
     const { engine, db } = setup()
     for (const bad of [{ free: 0 }, { free: 65 }, { free: '3' }, { free: NaN }, { free: 0.15 }, { hold: 61 }, { free: 3, hold: -1 }, { nope: 1 }]) {

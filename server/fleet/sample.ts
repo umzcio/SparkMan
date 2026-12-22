@@ -1,4 +1,5 @@
 import type { MetricPoint, NodeLiveStats } from '../../src/api/types.ts'
+import type { RoceReading } from './roce.ts'
 
 /** First line the sampler prints: facts that don't change while it runs. */
 export interface NodeFacts {
@@ -36,6 +37,8 @@ export interface RawSample {
   links?: Record<string, string>
   /** ConnectX-7 netdev → its RDMA port's [received, sent] data in 4-byte units (RoCE traffic /proc/net/dev misses) */
   rdma?: Record<string, [number | null, number | null]>
+  /** the RDMA error counters, with every 15th sample */
+  roce?: RoceReading
   /** the fleet port and each ConnectX-7 netdev → [operstate, speed Mb/s (-1 when down), MTU] */
   ifaces?: Record<string, [string, number | null, number | null]>
   /** seconds since boot */

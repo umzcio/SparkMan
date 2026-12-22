@@ -10,7 +10,7 @@ const PLURAL = new Set<AlertLimit['unit']>(['polls', 'errors'])
 export function formatLimit({ unit }: Pick<AlertLimit, 'unit'>, value: number, temp: TempUnit = 'C'): string {
   if (unit === '°C') return formatTemp(value, temp)
   if (unit === '%') return `${value}%`
-  return `${value} ${PLURAL.has(unit) && value === 1 ? unit.slice(0, -1) : unit}`
+  return `${value.toLocaleString('en-US')} ${PLURAL.has(unit) && value === 1 ? unit.slice(0, -1) : unit}`
 }
 
 /** a rule's condition cut at its limits: text, and each limit where its value belongs */

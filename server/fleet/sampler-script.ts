@@ -1,3 +1,5 @@
+import { ROCE_COUNTERS } from './roce.ts'
+
 /**
  * Python run on each box over one long-lived SSH connection (`python3 -u -`, script on stdin).
  * Prints one JSON line of facts first, then one line of raw counters every INTERVAL seconds;
@@ -5,6 +7,8 @@
  * Only reads /proc, /sys and nvidia-smi — nothing here changes the box.
  */
 export const SAMPLER_INTERVAL_S = 2
+/** the RDMA error counters come with every 15th sample: the NIC answers each one in about 1 ms, and a box has 32 */
+const ROCE_EVERY = 15
 
 export const SAMPLER_SCRIPT = String.raw`
 import glob, json, os, re, subprocess, sys, time
@@ -64,6 +68,8 @@ def rdma_counters(iface):
     except Exception:
         return None
 RDMA = {i: p for i, p in ((i, rdma_counters(i)) for i in CX7) if p}
+ROCE = {i: p.replace('/counters/', '/hw_counters/') for i, p in RDMA.items()}
+ROCE_KEYS = '${ROCE_COUNTERS.join(' ')}'.split()
 
 zones = sorted(glob.glob('/sys/class/thermal/thermal_zone*/temp'))
 hwmon = {}
@@ -78,6 +84,7 @@ def num(p):
     except Exception:
         return None
 
+n = 0
 while True:
     s = {'t': time.time()}
     stat = (rd('/proc/stat') or '').split('\n', 1)[0].split()[1:9]
@@ -108,6 +115,9 @@ while True:
     s['fs'] = [v.f_blocks * v.f_frsize, (v.f_blocks - v.f_bfree) * v.f_frsize]
     s['links'] = {i: (rd('/sys/class/net/%s/operstate' % i) or '').strip() for i in CX7}
     s['rdma'] = {i: [num(p + 'port_rcv_data'), num(p + 'port_xmit_data')] for i, p in RDMA.items()}
+    if n % ${ROCE_EVERY} == 0:
+        s['roce'] = {i: {k: num(p + k) for k in ROCE_KEYS} for i, p in ROCE.items()}
+    n += 1
     s['ifaces'] = {i: [(rd('/sys/class/net/%s/operstate' % i) or '').strip(), num('/sys/class/net/%s/speed' % i), num('/sys/class/net/%s/mtu' % i)] for i in IFACES}
     s['up'] = float((rd('/proc/uptime') or '0').split()[0])
     print(json.dumps(s), flush=True)
