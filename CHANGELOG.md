@@ -168,6 +168,8 @@ match, and the commit is tagged `v<version>`.
   with two numbers may carry a unit on either ("109 dollars, 31 dollars"), and LaTeX `\(...\)` or `\[...\]` around an
   answer no longer fails it, so a model can score higher than the same replies did before. Each run keeps its scoring
   version, and results name it.
+- Updated `body-parser`, `qs` and `undici` to releases with published security fixes. They come with the `shadcn` tool and
+  the Claude Agent SDK; SparkMan's own servers don't load them. Run `pnpm install` when you update.
 - Alerts: ongoing incidents list first, then the latest resolved ones, 10 rows in all, with **Show all** for the rest, so
   the rules are no longer below hundreds of old incidents. An incident that isn't about one node (a fan, a switch) has a
   dash for its node instead of "gateway".
