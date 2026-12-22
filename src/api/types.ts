@@ -61,7 +61,8 @@ export type MetricKey =
   | 'gpuUtil' | 'memUsedGB' | 'gpuPowerW' | 'gpuTempC' | 'acpiTempC' | 'cpuUser' | 'cpuSystem'
   | 'netRxBps' | 'netTxBps' | 'cx7RxBps' | 'cx7TxBps' | 'diskReadBps' | 'diskWriteBps' | 'diskUsedPct'
 
-export type MetricPoint = { t: number } & Record<MetricKey, number | null>
+/** a reading, or a chart step's average with the lowest and highest reading behind it (`gpuUtilLo`, `gpuUtilHi`) where kept */
+export type MetricPoint = { t: number } & Record<MetricKey, number | null> & Partial<Record<`${MetricKey}Lo` | `${MetricKey}Hi`, number | null>>
 
 /** inference servers; llama-swap fronts other engines and swaps models on demand */
 export type Engine = 'vLLM' | 'Ollama' | 'NIM' | 'SGLang' | 'llama-swap' | 'TensorFold' | 'llama.cpp' | 'Script'

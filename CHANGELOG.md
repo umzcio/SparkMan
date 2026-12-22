@@ -137,6 +137,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Node charts: each line is an average, and a band behind it now runs from the lowest to the highest reading in that
+  step, with both in the tooltip, so a short peak no longer disappears on the longer ranges. Minutes keep their lowest
+  and highest reading from this version on (the last day's are redone at the first start); older minutes have only
+  their average, so the band is narrower that far back. CPU, which is stacked, and disk usage have no band.
 - Logs on phones: the search gets its own row and the other controls fit on one row below it (a time-range menu,
   icon buttons for Custom, List, Visualize, Saved and Filters). Tapping a line opens it full width, with the service
   moved out of the crowded header. On touch screens a row's fields open the line rather than filtering (the detail

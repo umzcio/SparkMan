@@ -1,14 +1,23 @@
 import { Cable, Cpu, Gauge, HardDrive, MemoryStick, Network, Thermometer, Zap } from 'lucide-react'
 import { useNodeMetrics } from '@/api/hooks'
-import type { FleetNode, TimeRange } from '@/api/types'
+import type { FleetNode, MetricPoint, TimeRange } from '@/api/types'
 import { MetricChart } from '@/components/metric-chart'
 import { QueryState } from '@/components/query-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatGB, formatPercent, formatRate, formatTemp, formatWatts } from '@/lib/format'
 import { Ticker } from '@/components/ticker'
 import { stagger } from '@/lib/motion'
-import { formatInUnit, toUnit } from '@/lib/temp'
+import { formatInUnit, toUnit, type TempUnit } from '@/lib/temp'
 import { useTempUnit } from '@/lib/use-temp-unit'
+
+const TEMPS = ['gpuTempC', 'gpuTempCLo', 'gpuTempCHi', 'acpiTempC', 'acpiTempCLo', 'acpiTempCHi'] as const
+
+/** a point's temperatures (and their bands) in the unit on screen */
+function inUnit(p: MetricPoint, unit: TempUnit): MetricPoint {
+  const out = { ...p }
+  for (const k of TEMPS) if (p[k] != null) out[k] = toUnit(p[k], unit)
+  return out
+}
 
 export function NodeMetricsTab({ node, range }: { node: FleetNode; range: TimeRange }) {
   const metrics = useNodeMetrics(node.id, range)
@@ -34,7 +43,7 @@ export function NodeMetricsTab({ node, range }: { node: FleetNode; range: TimeRa
             <MetricChart className="enter-fade-up" style={stagger(3)}
               title="Temperature"
               icon={Thermometer}
-              data={unit === 'C' ? data : data.map((p) => ({ ...p, gpuTempC: p.gpuTempC == null ? p.gpuTempC : toUnit(p.gpuTempC, unit), acpiTempC: p.acpiTempC == null ? p.acpiTempC : toUnit(p.acpiTempC, unit) }))}
+              data={unit === 'C' ? data : data.map((p) => inUnit(p, unit))}
               range={range}
               domain={[unit === 'C' ? 20 : 70, 'auto']}
               format={(v) => formatInUnit(v, unit)}
@@ -104,7 +113,7 @@ export function NodeMetricsTab({ node, range }: { node: FleetNode; range: TimeRa
             <MetricChart className="enter-fade-up" style={stagger(8)} title="Disk usage" icon={HardDrive} data={data} range={range} domain={[0, 100]} format={(v) => formatPercent(v)} current={<Ticker value={live?.diskUsedPct ?? null} format={(v) => formatPercent(v)} />} series={[{ key: 'diskUsedPct', label: 'used', color: 'var(--level-info)' }]} />
           </div>
           <p className="text-xs text-muted-foreground">
-            GB10 shares 128 GB between CPU and GPU, so <code className="font-mono">nvidia-smi</code> reports memory as “Not Supported”. Memory comes from <code className="font-mono">/proc/meminfo</code> (MemAvailable). Power is GPU-only draw.
+            Lines are averages; the shaded band runs from the lowest to the highest reading in each step. GB10 shares 128 GB between CPU and GPU, so <code className="font-mono">nvidia-smi</code> reports memory as “Not Supported”. Memory comes from <code className="font-mono">/proc/meminfo</code> (MemAvailable). Power is GPU-only draw.
           </p>
         </div>
       )}

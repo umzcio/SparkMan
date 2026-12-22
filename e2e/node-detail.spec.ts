@@ -18,6 +18,16 @@ test('degraded node shows status, charts and every tab', async ({ page }) => {
   await expect(page).toHaveURL(/tab=logs/)
 })
 
+test('chart tooltips give the average with the lowest and highest reading', async ({ page }) => {
+  await page.goto('/nodes/spark-01?range=24h')
+  const chart = page.getByTestId('chart-GPU utilization')
+  await expect(chart.locator('.recharts-area')).toHaveCount(2) // the band and the line
+  await chart.locator('.recharts-surface').hover({ position: { x: 220, y: 60 } })
+  await expect(chart.locator('.recharts-tooltip-wrapper')).toContainText(/GPU\d+%\d+% – \d+%/)
+  // stacked parts have no band
+  await expect(page.getByTestId('chart-CPU').locator('.recharts-area')).toHaveCount(2)
+})
+
 test('only clustered nodes show the ConnectX-7 chart', async ({ page }) => {
   await page.goto('/nodes/spark-01')
   await expect(page.getByTestId('chart-ConnectX-7 (200 GbE)')).toBeVisible()

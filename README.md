@@ -140,7 +140,7 @@ More in [`docs/screenshots`](docs/screenshots) (every page, light and dark).
 
 | Area | Where it comes from |
 |---|---|
-| Nodes, metrics | one SSH stream per box (`/proc`, `/sys`, `nvidia-smi` and the ConnectX-7 ports' RDMA counters every 2 s); history in SQLite (raw for a day, minute averages for 30 days) |
+| Nodes, metrics | one SSH stream per box (`/proc`, `/sys`, `nvidia-smi` and the ConnectX-7 ports' RDMA counters every 2 s); history in SQLite (raw for a day; averages, lows and highs per minute for 30 days) |
 | Inventory, health, reboot, diagnostics | NVIDIA's DGX Spark lifecycle tools (`spark_updatectl`, `spark_diagctl`, `firmware_reporter`, …) over SSH |
 | Logs | `journalctl -f -o json` from every box, a week hot, then gzip JSONL to an archive directory (e.g. an NFS mount) |
 | Alerts | built-in rules over live telemetry and the kernel log (offline, GPU heat or throttling, Xid, ConnectX-7 link, disk, memory, NVMe), the fan controller (Pico offline, a fan stalled) and the switches (unreachable, a node's port below speed) |

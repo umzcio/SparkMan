@@ -6,6 +6,7 @@ import type {
   ActivityEvent, FleetNode, FleetSummary, GpuProcess, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, SavedLogSearch,
   NodeInventory, NodeLiveStats, NodeStatus, SimEvent, SparkToolEnvelope, TimeRange, Topic,
 } from '../../src/api/types.ts'
+import { singleReading } from '../../src/lib/node-metrics.ts'
 import type { FleetConfigResolved, FleetHost } from './config.ts'
 import type { FleetDb } from './db.ts'
 import { ARCHIVE_MAX_DAYS, LogCollector, searchArchive, type LogStore } from './logs.ts'
@@ -638,7 +639,7 @@ export class FleetService {
     const rt = this.require(id)
     const points = this.db.series(id, range, this.now())
     // series points are step-aligned; append the newest sample so live tiles react within one tick
-    if (rt.point && rt.point.cpuUser !== null && rt.point.t > points[points.length - 1].t) points.push(rt.point)
+    if (rt.point && rt.point.cpuUser !== null && rt.point.t > points[points.length - 1].t) points.push(singleReading(rt.point))
     return points
   }
 

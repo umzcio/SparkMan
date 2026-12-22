@@ -2,11 +2,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ActivityEvent, ActivityKind, CoolingPoint, MetricKey, MetricPoint, TimeRange } from '../../src/api/types.ts'
-
-export const METRIC_KEYS: MetricKey[] = [
-  'gpuUtil', 'memUsedGB', 'gpuPowerW', 'gpuTempC', 'acpiTempC', 'cpuUser', 'cpuSystem',
-  'netRxBps', 'netTxBps', 'cx7RxBps', 'cx7TxBps', 'diskReadBps', 'diskWriteBps', 'diskUsedPct',
-]
+import { BAND_KEYS, METRIC_KEYS } from '../../src/lib/node-metrics.ts'
 
 export const SERIES_POINTS = 120
 export const RANGE_MS: Record<TimeRange, number> = {
@@ -24,8 +20,9 @@ const MINUTE = 60_000
 const RACK_ROW = 'rack'
 
 /**
- * Fleet state on the SparkMan host: metric history (raw 2 s samples for a day, minute averages for
- * 30 days), cooling history (the same), small key/value state (drained nodes) and the activity feed.
+ * Fleet state on the SparkMan host: metric history (raw 2 s samples for a day, minute averages with their lowest and
+ * highest readings for 30 days), cooling history (averages only), small key/value state (drained nodes) and the
+ * activity feed.
  */
 export class FleetDb {
   readonly db: DatabaseSync
@@ -52,6 +49,9 @@ export class FleetDb {
       CREATE TABLE IF NOT EXISTS cooling_minutes (t INTEGER NOT NULL, fan TEXT NOT NULL, duty REAL, rpm REAL, temp REAL, node TEXT, PRIMARY KEY (fan, t));
       CREATE INDEX IF NOT EXISTS cooling_minutes_t ON cooling_minutes (t);
     `)
+    // `minutes` from before the bands existed: add their columns (older minutes keep null, read as the average)
+    const have = new Set((this.db.prepare('PRAGMA table_info(minutes)').all() as { name: string }[]).map((c) => c.name))
+    for (const k of BAND_KEYS) for (const c of [`${k}_lo`, `${k}_hi`]) if (!have.has(c)) this.db.exec(`ALTER TABLE minutes ADD COLUMN ${c} REAL`)
     this.insertSample = this.db.prepare(`INSERT INTO samples (node, t, ${METRIC_KEYS.join(', ')}) VALUES (?, ?, ${METRIC_KEYS.map(() => '?').join(', ')})`)
     this.insertCooling = this.db.prepare('INSERT INTO cooling_samples (t, fan, duty, rpm, temp, node) VALUES (?, ?, ?, ?, ?, ?)')
   }
@@ -126,30 +126,36 @@ export class FleetDb {
     if (p.t - this.lastRollup >= MINUTE) this.rollup(p.t)
   }
 
-  /** Average finished minutes into `minutes`, then trim both tables. */
+  /** Average finished minutes into `minutes` (with their lowest and highest readings), then trim both tables. */
   rollup(now: number): void {
     const upTo = Math.floor(now / MINUTE) * MINUTE
     const from = Math.max(this.lastRollup, upTo - RAW_KEEP_MS)
-    const avgs = METRIC_KEYS.map((k) => `avg(${k})`).join(', ')
+    const cols = [...METRIC_KEYS, ...BAND_KEYS.flatMap((k) => [`${k}_lo`, `${k}_hi`])]
+    const values = [...METRIC_KEYS.map((k) => `avg(${k})`), ...BAND_KEYS.flatMap((k) => [`min(${k})`, `max(${k})`])]
     this.db.prepare(
-      `INSERT OR REPLACE INTO minutes (node, t, ${METRIC_KEYS.join(', ')})
-       SELECT node, (t / ${MINUTE}) * ${MINUTE} AS m, ${avgs} FROM samples WHERE t >= ? AND t < ? GROUP BY node, m`,
+      `INSERT OR REPLACE INTO minutes (node, t, ${cols.join(', ')})
+       SELECT node, (t / ${MINUTE}) * ${MINUTE} AS m, ${values.join(', ')} FROM samples WHERE t >= ? AND t < ? GROUP BY node, m`,
     ).run(from, upTo)
     this.db.prepare('DELETE FROM samples WHERE t < ?').run(now - RAW_KEEP_MS)
     this.db.prepare('DELETE FROM minutes WHERE t < ?').run(now - MINUTE_KEEP_MS)
     this.lastRollup = upTo
   }
 
-  /** SERIES_POINTS step-aligned points ending at `now`; null where the node reported nothing. */
+  /**
+   * SERIES_POINTS step-aligned points ending at `now`; null where the node reported nothing. Each value is the step's
+   * average; the BAND_KEYS also carry its lowest and highest reading.
+   */
   series(node: string, range: TimeRange, now: number): MetricPoint[] {
     const step = RANGE_MS[range] / SERIES_POINTS
     const end = Math.floor(now / step) * step
     const start = end - (SERIES_POINTS - 1) * step
-    const table = RANGE_MS[range] > RAW_KEEP_MS / 2 ? 'minutes' : 'samples'
+    const minutes = RANGE_MS[range] > RAW_KEEP_MS / 2
+    // a minute from before the bands existed has only its average to go by
+    const band = (k: MetricKey) => (minutes ? `min(coalesce(${k}_lo, ${k})) AS ${k}Lo, max(coalesce(${k}_hi, ${k})) AS ${k}Hi` : `min(${k}) AS ${k}Lo, max(${k}) AS ${k}Hi`)
     const rows = this.db
       .prepare(
-        `SELECT CAST((t - ?) / ? AS INTEGER) AS b, ${METRIC_KEYS.map((k) => `avg(${k}) AS ${k}`).join(', ')}
-         FROM ${table} WHERE node = ? AND t >= ? AND t < ? GROUP BY b`,
+        `SELECT CAST((t - ?) / ? AS INTEGER) AS b, ${METRIC_KEYS.map((k) => `avg(${k}) AS ${k}`).join(', ')}, ${BAND_KEYS.map(band).join(', ')}
+         FROM ${minutes ? 'minutes' : 'samples'} WHERE node = ? AND t >= ? AND t < ? GROUP BY b`,
       )
       .all(start, step, node, start, end + step) as Record<string, number | null>[]
     const byBucket = new Map(rows.map((r) => [Number(r.b), r]))
@@ -157,6 +163,10 @@ export class FleetDb {
       const r = byBucket.get(i)
       const p = { t: start + i * step } as MetricPoint
       for (const k of METRIC_KEYS) p[k] = r ? (r[k] ?? null) : null
+      for (const k of BAND_KEYS) {
+        p[`${k}Lo`] = r?.[`${k}Lo`] ?? null
+        p[`${k}Hi`] = r?.[`${k}Hi`] ?? null
+      }
       return p
     })
   }

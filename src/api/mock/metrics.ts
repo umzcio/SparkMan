@@ -1,4 +1,5 @@
 import type { GatewayPoint, MetricPoint, ModelTokenTotals, TimeRange, UsageReport } from '../types'
+import { BAND_KEYS } from '@/lib/node-metrics'
 import { CACHE_HIT_BASE, CLOUD_PRICE_PER_M, DEFAULT_CACHE_HIT, INPUT_TOKEN_SHARE, type DeploymentSpec, type KeySpec, type NodeSpec } from './fixtures'
 import { clamp, noise, smoothNoise } from './rng'
 
@@ -98,7 +99,20 @@ export function sampleNode(world: MetricWorld, node: NodeSpec, dep: DeploymentSp
 }
 
 export function nodeSeries(world: MetricWorld, node: NodeSpec, dep: DeploymentSpec | null, range: TimeRange, now: number): MetricPoint[] {
-  return seriesTimes(range, now).map((t) => sampleNode(world, node, dep, t))
+  const step = RANGE_MS[range] / SERIES_POINTS
+  return seriesTimes(range, now).map((t) => {
+    const p = sampleNode(world, node, dep, t)
+    // a few more readings inside the step, for its average, lowest and highest
+    const all = [p, ...[1, 2, 3].map((i) => sampleNode(world, node, dep, t - (i * step) / 4))]
+    for (const k of BAND_KEYS) {
+      const values = all.map((x) => x[k]).filter((v) => v !== null)
+      if (p[k] === null) continue
+      p[`${k}Lo`] = Math.min(...values)
+      p[`${k}Hi`] = Math.max(...values)
+      p[k] = values.reduce((a, b) => a + b, 0) / values.length
+    }
+    return p
+  })
 }
 
 export function gatewayPoint(world: MetricWorld, deps: DeploymentSpec[], t: number): GatewayPoint {
