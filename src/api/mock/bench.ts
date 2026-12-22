@@ -1,5 +1,5 @@
 import {
-  QUALITY_CATEGORIES, QUALITY_LABEL, TOOL_EVAL_CATEGORIES, fittingContextSizes, formatContextSize, toolEvalScenarioCount,
+  QUALITY_CATEGORIES, QUALITY_LABEL, TOOL_EVAL_CATEGORIES, fittingContextSizes, formatContextSize, toolEvalScenarioCount, decodeSampling,
 } from '@/lib/bench'
 import type {
   BenchConfig, BenchResult, CatalogModel, DecodeBenchConfig, DecodeLevelResult, DecodePromptType, Engine, PrefillBenchConfig, PrefillBenchResult,
@@ -102,7 +102,9 @@ function planDecode(seed: number, runKey: string, t: BenchTarget, c: DecodeBench
   const eng = DECODE_ENGINE[t.engine]
   const prompt = PROMPT[c.promptType]
   const kvSlowdown = 1 - 0.04 * (c.maxTokens / 2048)
-  const single = ((GB10_BANDWIDTH_GBS * BANDWIDTH_EFFICIENCY) / bytesPerNode / (1 + 0.3 * (n - 1))) * eng.speed * prompt.speed * kvSlowdown * envFactor(t, 0.35)
+  // drafted tokens are kept less often as sampling loosens
+  const sampled = 1 - 0.18 * Math.min(1, decodeSampling(c).temperature)
+  const single = ((GB10_BANDWIDTH_GBS * BANDWIDTH_EFFICIENCY) / bytesPerNode / (1 + 0.3 * (n - 1))) * eng.speed * prompt.speed * kvSlowdown * sampled * envFactor(t, 0.35)
   const levels: DecodeLevelResult[] = c.concurrency.map((conc) => {
     const active = Math.min(conc, eng.slots)
     const activeAgg = (single * active) / (1 + (active - 1) * eng.contention)

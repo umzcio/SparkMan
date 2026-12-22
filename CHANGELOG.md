@@ -33,6 +33,13 @@ match, and the commit is tagged `v<version>`.
 - Network: the node table has each node's **RDMA errors since boot** by port, 0 when there are none and a dash when the
   node doesn't report the counters.
 - Deployments: **Queue** (requests running and waiting) and **KV** (share of the KV cache they hold) columns.
+- Benchmarks: a second decode speed, **prose at temperature 1**, beside code at temperature 0. The speed suite measures it
+  at 1, 2 and 4 streams after everything it already ran (75 rounds instead of 66), and the leaderboard's Speed tab, a
+  build's page, Compare and the site table show it. Code at 0 is where drafted tokens are easiest to guess, so prose at 1
+  says more about chat on an engine that drafts. Ranks still go by code. Builds show a dash until their speed suite runs
+  again.
+- Benchmarks: Quick benches' Decode takes a **temperature** (0 to 2) and **thinking** on or off; both were fixed at 0 and
+  off, which stay the defaults. Results, history and the copied text name them.
 - Benchmarks: **Showcase**, a live demo of one model under load. It streams up to 32 prompts at once (prose,
   structured output, code, a mix, or your own) and shows each in its own card as it arrives, with that stream's tok/s,
   token count and time to first token. Above the cards: all streams' tok/s now and over the run, the peak, total

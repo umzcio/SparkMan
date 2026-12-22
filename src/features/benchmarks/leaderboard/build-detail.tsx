@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { stagger } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { BuildChips, HostsDetail, MeasureHover, OrgLogo, ScoreHover, SPEED_TITLE } from './cells'
-import { TESTS, type Build, type SpeedId, type TestScore, fmtDate, fmtRange, fmtSpeed, pct, rankBuilds, useBoard } from './data'
+import { TESTS, type Build, type TestScore, fmtDate, fmtRange, fmtSpeed, pct, rankBuilds, speedKeys, useBoard } from './data'
 
 const NUM = 'text-right font-mono tabular-nums'
 
@@ -26,7 +26,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
   const overallRank = rankBuilds(builds, 'overall').find((r) => r.build.id === build.id)?.rank ?? null
   const o = build.tier2.categories.overall
   const siblings = builds.filter((b) => b.baseModel === build.baseModel && b.id !== build.id)
-  const speedKeys = (['decode1', 'decode2', 'decode4', 'prefill8k', 'ttft'] as SpeedId[]).filter((k) => build.speed[k])
+  const speeds = speedKeys([build]).filter((k) => build.speed[k])
   const history = [...build.history].sort((a, b) => b.date.localeCompare(a.date))
 
   return (
@@ -161,7 +161,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
             <CardHeader className="border-b px-4 py-3">
               <CardTitle className="text-sm font-medium">Speed and quick suites</CardTitle>
             </CardHeader>
-            {speedKeys.length === 0 && !build.quick.quality && !build.quick.toolEval && !build.quick.tbench && build.extra.length === 0 ? (
+            {speeds.length === 0 && !build.quick.quality && !build.quick.toolEval && !build.quick.tbench && build.extra.length === 0 ? (
               <p className="px-4 py-6 text-sm text-muted-foreground">No speed or quick-suite figures on file for this build.</p>
             ) : (
               <Table>
@@ -175,7 +175,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
                 </TableHeader>
                 <TableBody>
                   {[
-                    ...speedKeys.map((k) => ({ label: SPEED_TITLE[k], m: build.speed[k]!, f: (v: number) => fmtSpeed(k, v) })),
+                    ...speeds.map((k) => ({ label: SPEED_TITLE[k], m: build.speed[k]!, f: (v: number) => fmtSpeed(k, v) })),
                     ...(build.quick.quality ? [{ label: 'Quick quality suite', m: build.quick.quality, f: (v: number) => v.toFixed(1) }] : []),
                     ...(build.quick.toolEval ? [{ label: 'Tool eval (quick)', m: build.quick.toolEval, f: (v: number) => v.toFixed(0) }] : []),
                     ...(build.quick.tbench ? [{ label: 'Terminal-Bench 2.1', m: build.quick.tbench, f: (v: number) => v.toFixed(1) }] : []),

@@ -87,6 +87,18 @@ describe('merge', () => {
     expect(b.results).toEqual(['r1'])
   })
 
+  it('takes prose at T=1 beside code at T=0, and an older suite result without it leaves it empty', () => {
+    const at = (temperature: number, workload: string, streams: number, tokS: number) => ({ temperature, workload, streams, tokS, perStream: tokS / streams, reps: [tokS, tokS, tokS] })
+    const r = record()
+    const decode = [at(0, 'code', 1, 90), at(0, 'prose', 1, 53), at(0.7, 'prose', 1, 49), at(1, 'prose', 1, 44.444), at(1, 'prose', 4, 120)]
+    const [b] = mergeResults([seedBuild('model-a-1x')], [{ ...r, id: 'r1', result: { ...r.result, decode } }])
+    expect([b.speed.decode1?.value, b.speed.prose1?.value, b.speed.prose2?.value, b.speed.prose4?.value]).toEqual([90, 44.44, undefined, 120])
+    expect(b.speed.prose1?.settings).toMatch(/^1 stream, prose workload, total, T=1, median of 3\./)
+    expect(b.hosts?.speed?.prose1?.hosts).toEqual(['node-1'])
+    const [old] = mergeResults([seedBuild('model-a-1x')], [{ ...record(), id: 'r1' }])
+    expect(Object.keys(old.speed).filter((k) => k.startsWith('prose'))).toEqual([])
+  })
+
   it('makes a new row for a build the seed lacks, and the newest result of a part wins', () => {
     const older = { ...record({ build: { ...record().build, id: 'new-build' } }), id: 'r1' }
     const newer = { ...older, id: 'r2', finishedAt: older.finishedAt + 86_400_000, result: { ...older.result, decode: [{ temperature: 0, workload: 'code', streams: 1, tokS: 60, perStream: 60, reps: [60] }] } }

@@ -18,7 +18,7 @@ import { rankBuilds, useBoard, type Build } from './data'
 import { stageLeft, suiteEta } from './suite-eta'
 
 const OPTIONAL: { id: SuiteStageId; label: string; hint: string }[] = [
-  { id: 'speed', label: 'Speed suite', hint: 'decode 1/2/4 streams × T 0/0.7 × prose/code/count, cold prefill 2K/8K/32K' },
+  { id: 'speed', label: 'Speed suite', hint: 'decode 1/2/4 streams × T 0/0.7 × prose/code/count and prose at T 1, cold prefill 2K/8K/32K' },
   { id: 'gates', label: 'Gates', hint: 'exact, reuse, needle at the window; a failed gate stops the ZR Eval Suite' },
   { id: 'quality', label: 'Quick quality', hint: 'the sparkDash suite, 8 categories' },
   { id: 'tool-eval', label: 'Tool eval', hint: 'tool-eval-bench, every scenario' },

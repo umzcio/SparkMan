@@ -650,6 +650,10 @@ export interface DecodeBenchConfig {
   concurrency: number[]
   maxTokens: number
   promptType: DecodePromptType
+  /** 0–2; absent = 0, as every run was before it could be set */
+  temperature?: number
+  /** absent = off, as every run was before it could be set */
+  thinking?: boolean
 }
 
 export interface PrefillBenchConfig {
@@ -1054,7 +1058,8 @@ export interface JobStreamHandlers {
 
 export type LbTestId = 'gpqa' | 'mmlu_pro' | 'aime2025' | 'ifeval' | 'livebench_coding' | 'bfcl_live' | 'bfcl_multi_turn' | 'ruler'
 export type LbCatId = 'overall' | 'reasoning' | 'coding' | 'tools'
-export type LbSpeedId = 'decode1' | 'decode2' | 'decode4' | 'prefill8k' | 'ttft'
+/** decodeN: code at temperature 0 with N streams, what builds are ranked by. proseN: prose at temperature 1. */
+export type LbSpeedId = 'decode1' | 'decode2' | 'decode4' | 'prose1' | 'prose2' | 'prose4' | 'prefill8k' | 'ttft'
 export type LbQuickId = 'quality' | 'toolEval' | 'tbench'
 
 /** Where a number comes from: a file (and line) for imported numbers, a stored result for SparkMan's own. */

@@ -4,7 +4,8 @@ import { median, type StreamResult } from './client.ts'
 
 /**
  * The standard speed suite: a line-for-line port of the engine playbook's `api_gates.py bench`, so SparkMan's
- * numbers and the script's are the same measurement.
+ * numbers and the script's are the same measurement, then one more decode: prose at temperature 1. Code at
+ * temperature 0 is where drafted tokens are easiest to guess; prose at 1 is closer to chat.
  *
  * - Coherence: the greedy reply's sha256 (first 12 hex) per workload.
  * - Decode: for each temperature, workload and stream count, `reps` rounds of `streams` concurrent requests (prompt
@@ -26,7 +27,10 @@ export type Workload = keyof typeof WORKLOADS
 
 export interface SpeedSuiteOptions {
   streams: number[]
+  /** each is run with every workload */
   temperatures: number[]
+  /** prose alone is also decoded at this temperature, after the rest; null leaves it out (then this is the script's bench) */
+  proseTemperature: number | null
   tokens: number
   reps: number
   /** prompt sizes in tokens; sizes that don't fit the window are skipped */
@@ -35,8 +39,9 @@ export interface SpeedSuiteOptions {
   contextLength: number
 }
 
-export const SPEED_DEFAULTS: SpeedSuiteOptions = { streams: [1, 2, 4], temperatures: [0, 0.7], tokens: 256, reps: 3, prefill: [2048, 8192, 32768], contextLength: 0 }
-export const SPEED_CLIENT = 'SparkMan speed suite 1 (port of api_gates.py bench)'
+export const SPEED_DEFAULTS: SpeedSuiteOptions = { streams: [1, 2, 4], temperatures: [0, 0.7], proseTemperature: 1, tokens: 256, reps: 3, prefill: [2048, 8192, 32768], contextLength: 0 }
+/** Suite 1 was the script's bench alone; its figures and suite 2's are the same measurement. */
+export const SPEED_CLIENT = 'SparkMan speed suite 2 (port of api_gates.py bench, plus prose at T=1)'
 
 /** One streamed chat request with the given body (model is added by the caller). */
 export type ChatFn = (body: Record<string, unknown>) => Promise<StreamResult>
@@ -69,9 +74,15 @@ export interface SpeedProgress {
   stage: string
 }
 
+/** Temperature and workload of each decode, in the order they run. */
+function decodes(o: SpeedSuiteOptions): { temperature: number; workload: Workload }[] {
+  const all = o.temperatures.flatMap((temperature) => (Object.keys(WORKLOADS) as Workload[]).map((workload) => ({ temperature, workload })))
+  return o.proseTemperature === null ? all : [...all, { temperature: o.proseTemperature, workload: 'prose' }]
+}
+
 export function speedSteps(o: SpeedSuiteOptions): number {
   const fit = o.prefill.filter((s) => !o.contextLength || s + 64 <= o.contextLength)
-  return Object.keys(WORKLOADS).length * (1 + o.temperatures.length * o.streams.length * o.reps) + fit.length * o.reps
+  return Object.keys(WORKLOADS).length + (decodes(o).length * o.streams.length + fit.length) * o.reps
 }
 
 export async function runSpeedSuite(
@@ -101,19 +112,17 @@ export async function runSpeedSuite(
   }
 
   const decode: SpeedSuiteResult['decode'] = []
-  for (const temperature of o.temperatures) {
-    for (const [w, p] of Object.entries(WORKLOADS)) {
-      for (const s of o.streams) {
-        const reps: number[] = []
-        for (let rep = 0; rep < o.reps; rep++) {
-          const rs = await Promise.all(Array.from({ length: s }, (_, i) => chat(body(`${p} (variant ${i})`, o.tokens, temperature, 100 * rep + i))))
-          rs.forEach((r) => check(r, `decode T=${temperature} ${w} x${s}`))
-          reps.push(rs.reduce((a, r) => a + streamRate(r), 0))
-          step(`Decode T=${temperature} · ${w} · ${s} stream${s > 1 ? 's' : ''} · rep ${rep + 1} of ${o.reps}`)
-        }
-        const tokS = median(reps)
-        decode.push({ temperature, workload: w, streams: s, tokS, perStream: tokS / s, reps })
+  for (const { temperature, workload: w } of decodes(o)) {
+    for (const s of o.streams) {
+      const reps: number[] = []
+      for (let rep = 0; rep < o.reps; rep++) {
+        const rs = await Promise.all(Array.from({ length: s }, (_, i) => chat(body(`${WORKLOADS[w]} (variant ${i})`, o.tokens, temperature, 100 * rep + i))))
+        rs.forEach((r) => check(r, `decode T=${temperature} ${w} x${s}`))
+        reps.push(rs.reduce((a, r) => a + streamRate(r), 0))
+        step(`Decode T=${temperature} · ${w} · ${s} stream${s > 1 ? 's' : ''} · rep ${rep + 1} of ${o.reps}`)
       }
+      const tokS = median(reps)
+      decode.push({ temperature, workload: w, streams: s, tokS, perStream: tokS / s, reps })
     }
   }
 
@@ -137,5 +146,5 @@ export async function runSpeedSuite(
 
 /** The settings line stored with the result. */
 export function speedWorkload(o: SpeedSuiteOptions): string {
-  return `decode ${o.streams.join('/')} streams x T ${o.temperatures.join('/')} x prose/code/count, ${o.tokens} tokens, distinct prompts, median of ${o.reps}; cold prefill ${o.prefill.map((s) => `${Math.round(s / 1024)}K`).join('/')} with a nonce, 16 tokens, median of ${o.reps}`
+  return `decode ${o.streams.join('/')} streams x T ${o.temperatures.join('/')} x prose/code/count${o.proseTemperature === null ? '' : ` and T ${o.proseTemperature} x prose`}, ${o.tokens} tokens, distinct prompts, the server's default thinking, median of ${o.reps}; cold prefill ${o.prefill.map((s) => `${Math.round(s / 1024)}K`).join('/')} with a nonce, 16 tokens, median of ${o.reps}`
 }

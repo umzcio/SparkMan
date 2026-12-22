@@ -68,7 +68,8 @@ const OPTIONAL: SuiteStageId[] = ['speed', 'gates', 'quality', 'tool-eval', 'loa
 /** Minutes each stage took last time we measured it by hand (INVENTORY), by Spark count, for runs with no history. */
 const DEFAULT_MIN: Record<SuiteStageId, (sparks: number, replicas: number) => number> = {
   prepare: (s) => (s >= 4 ? 12 : s >= 2 ? 6 : 2),
-  speed: (s) => (s >= 4 ? 20 : 11),
+  // measured before prose at T=1 joined (11 and 20 min for 66 rounds), scaled to its 75
+  speed: (s) => (s >= 4 ? 23 : 13),
   gates: () => 15,
   quality: () => 25,
   'tool-eval': () => 21,
@@ -371,8 +372,8 @@ export class SuiteManager {
         const opts = { ...SPEED_DEFAULTS, contextLength: this.target(p0).contextLength }
         const r = await runSpeedSuite(this.chat(p0, signal), opts, signal, (p) => this.stage(id, 'speed', { progress: p.done / p.total, detail: p.stage }))
         await this.store(this.get(id)!, 'speed', 'speed', p0, t0, speedWorkload(opts), SPEED_CLIENT, r as unknown as Record<string, unknown>)
-        const d1 = r.decode.find((d) => d.temperature === 0 && d.workload === 'code' && d.streams === 1)
-        return `decode 1 stream ${d1?.tokS.toFixed(1) ?? '?'} tok/s (T=0, code)`
+        const one = (temperature: number, workload: string) => r.decode.find((d) => d.temperature === temperature && d.workload === workload && d.streams === 1)?.tokS.toFixed(1) ?? '?'
+        return `decode 1 stream ${one(0, 'code')} tok/s (T=0, code), ${one(1, 'prose')} (T=1, prose)`
       })
 
       let gatesFailed = false

@@ -39,7 +39,7 @@ library model is set (`model-install.md` §7), so SparkMan can copy and check th
 3. Give the per-request field that turns drafting off (for example `draft`), or the exact gate can only say that
    concurrent replies match and that drafting was not checked.
 4. Start it and watch the run view: copy, check and start; the speed suite (the engine playbook's
-   `api_gates.py bench`, ported); the exact, reuse and needle gates (a failed gate keeps Tier 2 from starting);
+   `api_gates.py bench`, ported, then prose decode at temperature 1); the exact, reuse and needle gates (a failed gate keeps Tier 2 from starting);
    quick quality; tool eval; the AIPerf load sweep; Tier 2 spread over the replicas; then everything the run started
    is stopped. The run is also on the Jobs page.
 5. Results land on the leaderboard with their settings; check the build page, then report as in §4.

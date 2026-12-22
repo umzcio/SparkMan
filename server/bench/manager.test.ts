@@ -48,6 +48,20 @@ describe('BenchManager', () => {
     expect(r.levels[0].aggregateTokS).toBeGreaterThan(0)
   })
 
+  it('decodes at the temperature and thinking asked for, 0 and off when the config has neither', async () => {
+    const sent: Record<string, unknown>[] = []
+    fakeServer((b) => (sent.push(b), 'OK'))
+    const m = setup()
+    const decode = { kind: 'decode' as const, concurrency: [1], maxTokens: 64, promptType: 'prose' as const }
+    for (const extra of [{}, { temperature: 1, thinking: true }]) await waitDone(m, m.start({ nodeId: 'spark-01', deploymentId: 'd1', config: { ...decode, ...extra } }).id)
+    const measured = sent.filter((b) => b.max_tokens === 64)
+    expect(measured.map((b) => [b.temperature, (b.chat_template_kwargs as Record<string, unknown>).enable_thinking])).toEqual([[0, false], [1, true]])
+    for (const temperature of [2.5, -1, Number.NaN, '1' as unknown as number]) {
+      expect(() => m.start({ nodeId: 'spark-01', deploymentId: 'd1', config: { ...decode, temperature } })).toThrow('Temperature must be 0–2')
+    }
+    expect(m.list()).toHaveLength(2)
+  })
+
   it('skips prefill sizes beyond the context and salts every prompt', async () => {
     const prompts: string[] = []
     fakeServer((b) => {

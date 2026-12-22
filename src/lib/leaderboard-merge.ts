@@ -43,7 +43,10 @@ export function categories(tests: Partial<Record<LbTestId, LbTestScore>>): Parti
   return out
 }
 
-/** The speed suite's figures the leaderboard shows: T=0, code workload, distinct prompts, totals over streams. */
+/** Every speed figure the leaderboard shows, in the order it shows them. */
+export const SPEED_IDS: LbSpeedId[] = ['decode1', 'decode2', 'decode4', 'prose1', 'prose2', 'prose4', 'prefill8k', 'ttft']
+
+/** What the speed suite stores. The leaderboard shows code at T=0 and prose at T=1, totals over streams. */
 export interface SpeedSuiteResult {
   decode: { temperature: number; workload: string; streams: number; tokS: number; perStream: number; reps: number[] }[]
   prefill: { size: number; tokS: number; ttftS: number; prompt: number; cached: number }[]
@@ -82,13 +85,13 @@ export function mergeResults(seedBuilds: LbBuild[], results: BenchResultRecord[]
     let result: string | undefined
     if (r.kind === 'speed') {
       const s = r.result as unknown as SpeedSuiteResult
-      const dec = (n: number) => s.decode.find((d) => d.temperature === 0 && d.workload === 'code' && d.streams === n)
+      const dec = (n: number, workload = 'code', temperature = 0) => s.decode.find((d) => d.temperature === temperature && d.workload === workload && d.streams === n)
       const set = (k: LbSpeedId, m: LbMeasure | null) => {
         if (m) b.speed[k] = m
       }
-      for (const [k, n] of [['decode1', 1], ['decode2', 2], ['decode4', 4]] as const) {
-        const d = dec(n)
-        set(k, d ? { value: round2(d.tokS), unit: 'tok/s', date, source: src, settings: settingsLine(r, `${n} stream${n > 1 ? 's' : ''}, code workload, total, T=0, median of ${d.reps.length}`) } : null)
+      for (const [k, n, workload, t] of [['decode1', 1, 'code', 0], ['decode2', 2, 'code', 0], ['decode4', 4, 'code', 0], ['prose1', 1, 'prose', 1], ['prose2', 2, 'prose', 1], ['prose4', 4, 'prose', 1]] as const) {
+        const d = dec(n, workload, t)
+        set(k, d ? { value: round2(d.tokS), unit: 'tok/s', date, source: src, settings: settingsLine(r, `${n} stream${n > 1 ? 's' : ''}, ${workload} workload, total, T=${t}, median of ${d.reps.length}`) } : null)
       }
       const p8 = s.prefill.find((p) => p.size === 8192)
       set('prefill8k', p8 ? { value: round2(p8.tokS), unit: 'tok/s', date, source: src, settings: settingsLine(r, `cold prefill, ${p8.prompt} prompt tokens, nonce first`) } : null)
@@ -138,7 +141,7 @@ export function mergeResults(seedBuilds: LbBuild[], results: BenchResultRecord[]
       h.tier2 = { ...(h.tier2 ?? {}), [test]: { hosts: r.settings.hosts, sources: [src.file], complete: true } }
     }
     if (r.kind === 'speed') {
-      h.speed = Object.fromEntries((['decode1', 'decode2', 'decode4', 'prefill8k', 'ttft'] as LbSpeedId[]).filter((k) => b.speed[k]?.source.file === src.file).map((k) => [k, { hosts: r.settings.hosts, source: src.file }]))
+      h.speed = Object.fromEntries(SPEED_IDS.filter((k) => b.speed[k]?.source.file === src.file).map((k) => [k, { hosts: r.settings.hosts, source: src.file }]))
     }
     b.hosts = h
   }

@@ -141,6 +141,7 @@ describe('full suite', () => {
     expect(row.gates?.exact?.status).toBe('pass')
     expect(row.tier2.categories.overall?.mean).toBe(0.8)
     expect(row.speed.decode1).toBeDefined()
+    expect(row.speed.prose1?.settings).toContain('prose workload, total, T=1')
     expect(row.quick.toolEval?.value).toBe(100)
   })
 
@@ -201,10 +202,10 @@ describe('full suite', () => {
   it('estimates a stage from past runs of builds with as many Sparks, else from the measured defaults', async () => {
     fakeServers()
     const { m } = setup([launcher('a', ['n1'])])
-    expect(m.estimate('speed', 1, 1)).toBe(11 * 60_000)
+    expect(m.estimate('speed', 1, 1)).toBe(13 * 60_000)
     await finish(m, m.start({ launcherId: 'a', build, options: { stages: ['speed'] } }).id)
     expect(m.estimate('speed', 1, 1)).toBeLessThan(60_000)
-    expect(m.estimate('speed', 4, 1)).toBe(20 * 60_000)
+    expect(m.estimate('speed', 4, 1)).toBe(23 * 60_000)
   })
 })
 

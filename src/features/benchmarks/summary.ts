@@ -1,5 +1,5 @@
 import type { BenchRun } from '@/api/types'
-import { BENCH_KIND_LABEL, PROMPT_TYPES, QUALITY_LABEL, TOOL_EVAL_LABEL, formatContextSize } from '@/lib/bench'
+import { BENCH_KIND_LABEL, PROMPT_TYPES, QUALITY_LABEL, TOOL_EVAL_LABEL, decodeSampling, formatContextSize } from '@/lib/bench'
 import { formatDateTime, formatDuration, formatNumber } from '@/lib/format'
 
 /** One-line headline for history rows and the copy summary. */
@@ -26,8 +26,10 @@ export function headline(run: BenchRun): string | null {
 export function configSummary(run: BenchRun): string {
   const c = run.config
   switch (c.kind) {
-    case 'decode':
-      return `${c.concurrency.join('/')} streams · ${c.maxTokens} tok · ${PROMPT_TYPES.find((p) => p.id === c.promptType)?.label ?? c.promptType}`
+    case 'decode': {
+      const { temperature, thinking } = decodeSampling(c)
+      return `${c.concurrency.join('/')} ${c.concurrency.join() === '1' ? 'stream' : 'streams'} · ${c.maxTokens} tok · ${PROMPT_TYPES.find((p) => p.id === c.promptType)?.label ?? c.promptType} · T ${temperature}${thinking ? ' · thinking' : ''}`
+    }
     case 'prefill':
       return c.contextSizes.map(formatContextSize).join(' · ')
     case 'quality':

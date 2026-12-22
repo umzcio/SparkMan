@@ -186,13 +186,14 @@ export class MockSuites {
     if (id === 'cleanup') return { status: 'done', detail: `stopped ${r.run.replicas.map((x) => x.name).join(', ')}`, resultIds: [] }
     if (id === 'speed') {
       if (first) {
-        const decode = [0, 0.7].flatMap((temperature) => ['prose', 'code', 'count'].flatMap((workload) => [1, 2, 4].map((streams) => {
-          const tokS = d.tokS * [1, 1.7, 2.8][[1, 2, 4].indexOf(streams)] * (temperature ? 0.85 : 1) * jitter(`${temperature}${workload}${streams}`)
+        const grid = [...[0, 0.7].flatMap((temperature) => ['prose', 'code', 'count'].map((workload) => ({ temperature, workload }))), { temperature: 1, workload: 'prose' }]
+        const decode = grid.flatMap(({ temperature, workload }) => [1, 2, 4].map((streams) => {
+          const tokS = d.tokS * [1, 1.7, 2.8][[1, 2, 4].indexOf(streams)] * (temperature === 1 ? 0.62 : temperature ? 0.85 : 1) * jitter(`${temperature}${workload}${streams}`)
           return { temperature, workload, streams, tokS, perStream: tokS / streams, reps: [tokS, tokS, tokS] }
-        })))
+        }))
         ids.push(this.store(r, 'speed', id, at, { decode, prefill: [2048, 8192, 32768].map((size) => ({ size, tokS: d.tokS * 40 * jitter(`p${size}`), ttftS: size / (d.tokS * 40), prompt: size + 20, cached: 0 })) }))
       }
-      return { status: 'done', detail: `decode 1 stream ${(d.tokS * jitter('0code1')).toFixed(1)} tok/s (T=0, code)`, resultIds: ids }
+      return { status: 'done', detail: `decode 1 stream ${(d.tokS * jitter('0code1')).toFixed(1)} tok/s (T=0, code), ${(d.tokS * 0.62 * jitter('1prose1')).toFixed(1)} (T=1, prose)`, resultIds: ids }
     }
     if (id === 'gates') {
       const g = (gate: string, status: string, detail: string) => first && ids.push(this.store(r, 'gate', id, at, { gate, status, detail }))

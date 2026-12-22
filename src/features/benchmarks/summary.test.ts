@@ -27,7 +27,9 @@ describe('bench summaries', () => {
       ] },
     }
     expect(headline(run)).toBe('peak 172 tok/s @ 4×')
-    expect(configSummary(run)).toBe('1/4 streams · 500 tok · Code')
+    // from before temperature and thinking could be set: they were 0 and off
+    expect(configSummary(run)).toBe('1/4 streams · 500 tok · Code · T 0')
+    expect(configSummary({ ...run, config: { kind: 'decode', concurrency: [1], maxTokens: 400, promptType: 'prose', temperature: 1, thinking: true } })).toBe('1 stream · 400 tok · Prose · T 1 · thinking')
     const text = benchSummaryText(run)
     expect(text).toContain('SparkMan Decode bench — gpt-oss-120b (vLLM, MXFP4) on spark-03')
     expect(text).toContain('completed in 6.0 s')

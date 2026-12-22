@@ -1,4 +1,4 @@
-import type { BenchKind, DecodePromptType, QualityBenchResult, QualityCategory, ToolEvalBenchConfig, ToolEvalCategory } from '../api/types.ts'
+import type { BenchKind, DecodeBenchConfig, DecodePromptType, QualityBenchResult, QualityCategory, ToolEvalBenchConfig, ToolEvalCategory } from '../api/types.ts'
 
 /** Shared bench vocabulary: option lists, suite sizes and labels used by the UI and the simulator alike. */
 
@@ -14,6 +14,19 @@ export const BENCH_KIND_LABEL: Record<BenchKind, string> = { decode: 'Decode', p
 export const CONCURRENCY_OPTIONS = [1, 2, 3, 4, 6, 8, 16, 32] as const
 export const DEFAULT_CONCURRENCY = [1, 2, 3, 4, 6, 8]
 export const MAX_TOKENS_RANGE = { min: 64, max: 2048, step: 64, default: 500 } as const
+
+export const TEMPERATURE_RANGE = { min: 0, max: 2, step: 0.1 } as const
+
+type Sampling = Pick<DecodeBenchConfig, 'temperature' | 'thinking'>
+
+/** A decode run's temperature and thinking; runs from before they could be set used 0 and off. */
+export const decodeSampling = (c: Sampling) => ({ temperature: c.temperature ?? 0, thinking: c.thinking ?? false })
+
+export function samplingProblem(c: Sampling): string | null {
+  const { temperature: t, thinking } = decodeSampling(c)
+  if (!Number.isFinite(t) || t < TEMPERATURE_RANGE.min || t > TEMPERATURE_RANGE.max) return `Temperature must be ${TEMPERATURE_RANGE.min}–${TEMPERATURE_RANGE.max}`
+  return typeof thinking === 'boolean' ? null : 'Thinking is on or off'
+}
 
 export const PROMPT_TYPES: { id: DecodePromptType; label: string }[] = [
   { id: 'structured', label: 'Structured' },

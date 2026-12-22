@@ -11,6 +11,9 @@ const SPEED_ROWS: { k: SpeedId; label: string }[] = [
   { k: 'decode1', label: 'Decode, 1 stream (tok/s)' },
   { k: 'decode2', label: 'Decode, 2 streams total (tok/s)' },
   { k: 'decode4', label: 'Decode, 4 streams total (tok/s)' },
+  { k: 'prose1', label: 'Decode, prose at T=1, 1 stream (tok/s)' },
+  { k: 'prose2', label: 'Decode, prose at T=1, 2 streams total (tok/s)' },
+  { k: 'prose4', label: 'Decode, prose at T=1, 4 streams total (tok/s)' },
   { k: 'prefill8k', label: 'Prefill at 8K (tok/s)' },
   { k: 'ttft', label: 'Time to first token at 8K (ms)' },
 ]

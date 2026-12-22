@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamResult } from './client.ts'
 import { EXACT_PROMPTS, detok, exactGate, needleCode, needleGate, reuseGate, type JsonChatFn } from './gates.ts'
-import { WORKLOADS, filler, runSpeedSuite, speedSteps, streamRate, type ChatFn } from './speed-suite.ts'
+import { SPEED_DEFAULTS, WORKLOADS, filler, runSpeedSuite, speedSteps, speedWorkload, streamRate, type ChatFn } from './speed-suite.ts'
 
 function result(over: Partial<StreamResult>): StreamResult {
   return {
@@ -29,12 +29,14 @@ describe('speed suite (api_gates.py bench formula)', () => {
         return result({ startedAt: 0, firstTokenAt: 2000 + (b.seed === 7 ? 0 : 0), promptTokens: Math.round(size / 0.8), cachedTokens: 50 })
       }
       const rep = Math.floor(Number(b.seed) / 100)
-      const span = 5100 + rep * 100 + (b.temperature === 0.7 ? 1000 : 0)
+      const span = 5100 + rep * 100 + (b.temperature === 0.7 ? 1000 : b.temperature === 1 ? 3000 : 0)
       return result({ firstTokenAt: 0, lastTokenAt: span, text: c })
     }
     const steps: number[] = []
     const r = await runSpeedSuite(chat, { prefill: [2048, 8192], streams: [1, 4] }, undefined, (p) => steps.push(p.done))
-    expect(steps.at(-1)).toBe(speedSteps({ streams: [1, 4], temperatures: [0, 0.7], tokens: 256, reps: 3, prefill: [2048, 8192], contextLength: 0 }))
+    expect(steps.at(-1)).toBe(speedSteps({ streams: [1, 4], temperatures: [0, 0.7], proseTemperature: 1, tokens: 256, reps: 3, prefill: [2048, 8192], contextLength: 0 }))
+    // 3 coherence replies, 7 decodes (T 0 and 0.7 x three workloads, then prose at 1) x 2 stream counts x 3 reps, 2 prompt sizes x 3
+    expect(steps.at(-1)).toBe(3 + 7 * 2 * 3 + 2 * 3)
     const d1 = r.decode.find((d) => d.temperature === 0 && d.workload === 'code' && d.streams === 1)!
     // reps: 255/5.1, 255/5.2, 255/5.3 → median 255/5.2
     expect(d1.tokS).toBeCloseTo(255 / 5.2, 4)
@@ -42,7 +44,10 @@ describe('speed suite (api_gates.py bench formula)', () => {
     expect(d4.tokS).toBeCloseTo((4 * 255) / 5.2, 4)
     expect(d4.perStream).toBeCloseTo(255 / 5.2, 4)
     expect(r.decode.find((d) => d.temperature === 0.7 && d.streams === 1)!.tokS).toBeCloseTo(255 / 6.2, 4)
-    expect(r.decode).toHaveLength(2 * 3 * 2)
+    // prose at T=1 comes after everything the script measures, and only prose
+    expect(r.decode.slice(12).map((d) => [d.temperature, d.workload, d.streams])).toEqual([[1, 'prose', 1], [1, 'prose', 4]])
+    expect(r.decode[12].tokS).toBeCloseTo(255 / 8.2, 4)
+    expect(r.decode).toHaveLength(2 * 3 * 2 + 2)
     const p8 = r.prefill.find((p) => p.size === 8192)!
     expect(p8.ttftS).toBe(2)
     expect(p8.tokS).toBeCloseTo((Math.round(Math.floor(8192 * 0.8 + 7) / 0.8) - 50) / 2, 0)
@@ -55,6 +60,20 @@ describe('speed suite (api_gates.py bench formula)', () => {
     expect(pre.every((b) => /^\[[0-9a-f]{16}\] /.test(contentOf(b)))).toBe(true)
     expect(new Set(pre.map((b) => contentOf(b).slice(0, 19))).size).toBe(pre.length)
     expect(Object.keys(r.coherence ?? {})).toEqual(['prose', 'code', 'count'])
+  })
+
+  it("without prose at T=1 it is the script's bench, request for request", async () => {
+    const run = async (proseTemperature: number | null) => {
+      const sent: unknown[] = []
+      const r = await runSpeedSuite(async (b) => { sent.push([b.temperature, b.seed, b.max_tokens, contentOf(b).slice(0, 40)]); return result({}) }, { proseTemperature, prefill: [] })
+      return { sent, decode: r.decode }
+    }
+    const [script, suite] = [await run(null), await run(1)]
+    expect(script.decode).toHaveLength(2 * 3 * 3)
+    expect(suite.sent.slice(0, script.sent.length)).toEqual(script.sent)
+    expect(suite.sent.slice(script.sent.length)).toHaveLength((1 + 2 + 4) * 3)
+    expect(speedWorkload({ ...SPEED_DEFAULTS, proseTemperature: null })).toContain('x prose/code/count, 256 tokens')
+    expect(speedWorkload(SPEED_DEFAULTS)).toContain('T 0/0.7 x prose/code/count and T 1 x prose, 256 tokens')
   })
 
   it('skips prefill sizes over the window and stops on a failed request', async () => {

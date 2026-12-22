@@ -46,7 +46,7 @@ export function BenchHistory({ runs, selectedId, onSelect }: { runs: BenchRun[];
                       <span className="tabular-nums">{formatDateTime(run.startedAt)}</span>
                       <span className={cn('ml-auto text-xs capitalize', STATUS_CLASS[run.status])}>{run.status}</span>
                     </span>
-                    <span className="truncate pl-4 font-mono text-xs text-muted-foreground">
+                    <span className="pl-4 font-mono text-xs text-muted-foreground">
                       {line ?? '—'} · {configSummary(run)}
                     </span>
                   </button>

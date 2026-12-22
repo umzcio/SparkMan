@@ -3,9 +3,10 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
-  CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, PROMPT_TYPES, QUALITY_CATEGORIES, TOOL_EVAL_CATEGORIES, fittingContextSizes, formatContextSize, toolEvalScenarioCount,
+  CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, PROMPT_TYPES, QUALITY_CATEGORIES, TEMPERATURE_RANGE, TOOL_EVAL_CATEGORIES, decodeSampling, fittingContextSizes, formatContextSize, toolEvalScenarioCount,
 } from '@/lib/bench'
 import { formatNumber } from '@/lib/format'
 import type { BenchConfigs } from './config'
@@ -16,6 +17,7 @@ const ON = 'data-[state=on]:bg-brand/15 data-[state=on]:text-brand data-[state=o
 const LEGEND = 'mb-2 text-sm font-medium'
 
 function DecodeForm({ value, onChange }: { value: DecodeBenchConfig; onChange: (c: DecodeBenchConfig) => void }) {
+  const { temperature, thinking } = decodeSampling(value)
   return (
     <>
       <fieldset className={SECTION}>
@@ -38,19 +40,35 @@ function DecodeForm({ value, onChange }: { value: DecodeBenchConfig; onChange: (
         </ToggleGroup>
         <p className="text-xs text-muted-foreground">One level per step; aggregate tok/s should rise until the engine saturates.</p>
       </fieldset>
-      <div className={SECTION}>
-        <Label htmlFor="bench-max-tokens">Max tokens per stream</Label>
-        <Input
-          id="bench-max-tokens"
-          type="number"
-          inputMode="numeric"
-          min={MAX_TOKENS_RANGE.min}
-          max={MAX_TOKENS_RANGE.max}
-          step={MAX_TOKENS_RANGE.step}
-          value={Number.isNaN(value.maxTokens) ? '' : value.maxTokens}
-          onChange={(e) => onChange({ ...value, maxTokens: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
-          className="font-mono tabular-nums"
-        />
+      <div className="grid grid-cols-2 gap-3">
+        <div className={SECTION}>
+          <Label htmlFor="bench-max-tokens">Max tokens per stream</Label>
+          <Input
+            id="bench-max-tokens"
+            type="number"
+            inputMode="numeric"
+            min={MAX_TOKENS_RANGE.min}
+            max={MAX_TOKENS_RANGE.max}
+            step={MAX_TOKENS_RANGE.step}
+            value={Number.isNaN(value.maxTokens) ? '' : value.maxTokens}
+            onChange={(e) => onChange({ ...value, maxTokens: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
+            className="font-mono tabular-nums"
+          />
+        </div>
+        <div className={SECTION}>
+          <Label htmlFor="bench-temperature">Temperature</Label>
+          <Input
+            id="bench-temperature"
+            type="number"
+            inputMode="decimal"
+            min={TEMPERATURE_RANGE.min}
+            max={TEMPERATURE_RANGE.max}
+            step={TEMPERATURE_RANGE.step}
+            value={Number.isNaN(temperature) ? '' : temperature}
+            onChange={(e) => onChange({ ...value, temperature: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
+            className="font-mono tabular-nums"
+          />
+        </div>
       </div>
       <fieldset className={SECTION}>
         <legend className={LEGEND}>Prompt type</legend>
@@ -70,8 +88,17 @@ function DecodeForm({ value, onChange }: { value: DecodeBenchConfig; onChange: (
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <p className="text-xs text-muted-foreground">Temperature 0, thinking off. Code gives each stream a different task.</p>
+        <p className="text-xs text-muted-foreground">Every stream gets the same prompt with its own variant number.</p>
       </fieldset>
+      <div className={SECTION}>
+        <label className="flex w-fit items-center gap-2 text-sm">
+          <Switch checked={thinking} onCheckedChange={(on) => onChange({ ...value, thinking: on })} aria-label="Thinking" />
+          Thinking
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Earlier runs used temperature 0 with thinking off. sparkDash’s default is prose at temperature 1, thinking on, 400 tokens.
+        </p>
+      </div>
     </>
   )
 }

@@ -119,6 +119,24 @@ test('the gateway benches every copy of a model and breaks the result down per c
   await expect(breakdown).toContainText('spark-06')
 })
 
+test('a decode bench runs at the temperature and thinking picked, and the results say so', async ({ page }) => {
+  await page.goto('/benchmarks?node=spark-03&kind=decode')
+  const levels = page.getByRole('toolbar', { name: 'Concurrency levels' })
+  for (const off of ['2', '3', '4', '6', '8']) await levels.getByRole('button', { name: `${off} concurrent`, exact: true }).click()
+  const temperature = page.getByLabel('Temperature')
+  await expect(temperature).toHaveValue('0')
+  await temperature.fill('3')
+  await expect(page.getByText('Temperature must be 0–2')).toBeVisible()
+  await expect(page.getByTestId('bench-run-button')).toBeDisabled()
+  await temperature.fill('1')
+  await page.getByRole('switch', { name: 'Thinking' }).click()
+  await page.getByRole('radio', { name: 'Prose' }).click()
+  await page.getByTestId('bench-run-button').click()
+  await expect(page.getByTestId('bench-run')).toHaveAttribute('data-status', 'completed', { timeout: 15_000 })
+  await expect(page.getByTestId('bench-run')).toContainText('1 stream · 500 tok · Prose · T 1 · thinking')
+  await expect(page.getByTestId('bench-history-row')).toContainText('T 1 · thinking')
+})
+
 test('leaderboard: ranked builds, detail, compare and the site-table export', async ({ page }) => {
   await page.goto('/benchmarks')
   const board = page.getByTestId('leaderboard')
@@ -128,6 +146,10 @@ test('leaderboard: ranked builds, detail, compare and the site-table export', as
   // a tab ranks by its own measure; builds without it sit unranked at the bottom
   await page.getByTestId('lb-tab-speed').click()
   await expect(page).toHaveURL(/cat=speed/)
+  // prose at T=1 sits beside code at T=0; a build measured before it existed shows a dash there, not a zero
+  await expect(board.getByRole('columnheader', { name: 'Prose at T=1 (tok/s)' })).toBeVisible()
+  await expect(board.locator('tr[data-testid=lb-row]', { hasText: 'gpt-oss 120B 2×' })).toContainText('44.5')
+  await expect(board.locator('tr[data-testid=lb-row]', { hasText: 'gpt-oss 120B 1×' }).getByRole('cell').nth(5)).toHaveText('—')
   await page.getByTestId('lb-tab-overall').click()
   // detail
   await board.locator('tr[data-testid=lb-row]').first().getByRole('button').first().click()
@@ -162,7 +184,10 @@ test('run full suite (simulated): stages advance, results land on the leaderboar
   await expect(live.getByTestId('stage-tier2')).toHaveAttribute('data-status', 'done')
   // its row is on the leaderboard with no hand step
   await page.getByTestId('view-board').click()
-  await expect(page.getByTestId('leaderboard').locator('tr[data-testid=lb-row]', { hasText: 'gpt-oss 120B demo run' })).toBeVisible()
+  const row = page.getByTestId('leaderboard').locator('tr[data-testid=lb-row]', { hasText: 'gpt-oss 120B demo run' })
+  await expect(row).toBeVisible()
+  await page.getByTestId('lb-tab-speed').click()
+  for (const i of [2, 5]) await expect(row.getByRole('cell').nth(i)).toHaveText(/^\d/)
 
   // negative control: the broken demo build fails the exact gate and Tier 2 never starts
   await page.getByTestId('view-run').click()

@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { cn } from '@/lib/utils'
 import { BuildChips, OrgLogo } from './cells'
 import { compareTable } from './export'
-import { fmtRange, P_BEST, SPEED_LEAD, TESTS, type Build, type ColKey, type SpeedId, fmtP, fmtSpeed, interval, lowerIsBetter, pct, useBoard } from './data'
+import { fmtRange, P_BEST, SPEED_LEAD, TESTS, type Build, type ColKey, type SpeedId, fmtP, fmtSpeed, interval, lowerIsBetter, pct, speedKeys, useBoard } from './data'
 
 const NUM = 'text-right font-mono tabular-nums'
 
@@ -180,9 +180,12 @@ export function CompareView({ ids, onIds, onOpen }: { ids: string[]; onIds: (ids
                   t.id,
                 ),
               )}
-              {(['decode1', 'decode2', 'decode4', 'prefill8k', 'ttft'] as SpeedId[]).map((k) =>
+              {speedKeys(builds).map((k) =>
                 row(
-                  { decode1: 'Decode 1 stream (tok/s)', decode2: 'Decode 2 streams (tok/s)', decode4: 'Decode 4 streams (tok/s)', prefill8k: 'Prefill 8K (tok/s)', ttft: 'TTFT' }[k],
+                  {
+                    decode1: 'Decode 1 stream (tok/s)', decode2: 'Decode 2 streams (tok/s)', decode4: 'Decode 4 streams (tok/s)',
+                    prose1: 'Prose at T=1, 1 stream (tok/s)', prose2: 'Prose at T=1, 2 streams (tok/s)', prose4: 'Prose at T=1, 4 streams (tok/s)', prefill8k: 'Prefill 8K (tok/s)', ttft: 'TTFT',
+                  }[k],
                   builds.map((b) => fmtSpeed(k, b.speed[k]?.value)),
                   others.map((b) => <SpeedDelta key={b.id} a={base} b={b} k={k} />),
                   k,

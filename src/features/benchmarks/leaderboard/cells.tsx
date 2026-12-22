@@ -318,6 +318,9 @@ export const SPEED_TITLE: Record<SpeedId, string> = {
   decode1: 'Decode, 1 stream',
   decode2: 'Decode, 2 streams (total)',
   decode4: 'Decode, 4 streams (total)',
+  prose1: 'Decode, prose at T=1, 1 stream',
+  prose2: 'Decode, prose at T=1, 2 streams (total)',
+  prose4: 'Decode, prose at T=1, 4 streams (total)',
   prefill8k: 'Prefill at 8K',
   ttft: 'Time to first token, ~8K prompt',
 }

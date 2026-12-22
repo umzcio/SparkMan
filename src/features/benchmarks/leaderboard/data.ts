@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type {
   LbBuild, LbCatId, LbHosts, LbInterval, LbMeasure, LbOrg, LbPairTest, LbQuickId, LbSource, LbSpeedId, LbTestId, LbTestInfo, LbTestScore, Leaderboard,
 } from '@/api/types'
-import { TIER2_TESTS } from '@/lib/leaderboard-merge'
+import { SPEED_IDS, TIER2_TESTS } from '@/lib/leaderboard-merge'
 
 /**
  * The leaderboard's data layer. Everything comes from GET /fleet/leaderboard (the site's seed of historic builds
@@ -83,14 +83,18 @@ export const TABS: { id: Tab; label: string; blurb: string }[] = [
   { id: 'coding', label: 'Coding', blurb: 'LiveBench coding (128 problems, unit tests); Terminal-Bench 2.1 where we ran it' },
   { id: 'reasoning', label: 'Reasoning', blurb: 'Mean of GPQA Diamond, MMLU-Pro (700) and AIME 2025' },
   { id: 'tools', label: 'Tool use', blurb: 'Mean of BFCL live multiple and BFCL multi-turn' },
-  { id: 'speed', label: 'Speed', blurb: 'Decode tok/s at 1 stream; a lead under 3% is a tie' },
+  { id: 'speed', label: 'Speed', blurb: 'Ranked by decode tok/s at 1 stream, on code at temperature 0 unless a figure’s own settings say otherwise; a lead under 3% is a tie' },
 ]
 
 /** The column each tab ranks by. */
 export type ColKey = TestId | CatId | SpeedId | QuickId
 export const RANK_KEY: Record<Tab, ColKey> = { overall: 'overall', coding: 'livebench_coding', reasoning: 'reasoning', tools: 'tools', speed: 'decode1' }
 
-export const SPEED_LABEL: Record<SpeedId, string> = { decode1: 'Decode 1×', decode2: 'Decode 2×', decode4: 'Decode 4×', prefill8k: 'Prefill 8K', ttft: 'TTFT' }
+export const SPEED_LABEL: Record<SpeedId, string> = {
+  decode1: 'Decode 1×', decode2: 'Decode 2×', decode4: 'Decode 4×', prose1: 'Prose 1×', prose2: 'Prose 2×', prose4: 'Prose 4×', prefill8k: 'Prefill 8K', ttft: 'TTFT',
+}
+/** Speed figures worth a line for these builds: prose at T=1 came later, so it is listed only where one of them has it. */
+export const speedKeys = (builds: Build[]): SpeedId[] => SPEED_IDS.filter((k) => !k.startsWith('prose') || builds.some((b) => b.speed[k]))
 export const QUICK_LABEL: Record<QuickId, string> = { quality: 'Quick quality', toolEval: 'Tool eval', tbench: 'Terminal-Bench 2.1 (Terminus 2, 6×)' }
 export const CAT_LABEL: Record<CatId, string> = { overall: 'ZR Eval overall', reasoning: 'Reasoning', coding: 'Coding', tools: 'Tool use' }
 

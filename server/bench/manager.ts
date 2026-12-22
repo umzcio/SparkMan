@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type {
-  BenchConfig, BenchResult, BenchRun, BenchRunFilter, DecodeLevelResult, DecodePromptType, Engine, PrefillSizeResult, QualityCategory,
+  BenchConfig, BenchResult, BenchRun, BenchRunFilter, DecodeBenchConfig, DecodeLevelResult, DecodePromptType, Engine, PrefillSizeResult, QualityCategory,
   QualityBenchResult, QualityCategoryResult, StartBenchInput, ToolEvalScenarioResult,
 } from '../../src/api/types.ts'
+import { decodeSampling, samplingProblem } from '../../src/lib/bench.ts'
 import type { FleetDb } from '../fleet/db.ts'
 import { median, streamChat, thinkingFlags, type BenchTarget, type StreamResult } from './client.ts'
 import {
@@ -94,6 +95,8 @@ export class BenchManager {
     const busy = this.all().find((r) => r.status === 'running' && r.nodeIds.some((n) => t.nodeIds.includes(n)))
     if (busy) throw new Error(`A ${busy.kind} bench is already running on ${busy.nodeIds.join(', ')}`)
     const config = input.config
+    const problem = config.kind === 'decode' ? samplingProblem(config) : null
+    if (problem) throw new Error(problem)
     const empty: BenchResult =
       config.kind === 'decode' ? { kind: 'decode', levels: [] }
         : config.kind === 'prefill' ? { kind: 'prefill', sizes: [], skipped: [] }
@@ -147,7 +150,7 @@ export class BenchManager {
         if (signal.aborted) return
         if (!w.ok) throw new Error(`Warm-up request failed: ${w.error}`)
       }
-      if (cfg.kind === 'decode') await this.decode(run.id, t, cfg.concurrency, cfg.maxTokens, cfg.promptType, signal)
+      if (cfg.kind === 'decode') await this.decode(run.id, t, cfg, signal)
       else if (cfg.kind === 'prefill') await this.prefill(run.id, t, cfg.contextSizes, signal)
       else if (cfg.kind === 'quality') await this.quality(run.id, t, cfg.categories, signal)
       else await this.toolEval(run.id, t, cfg.suite, signal)
@@ -159,13 +162,14 @@ export class BenchManager {
     }
   }
 
-  private async decode(id: string, t: ResolvedTarget, levels: number[], maxTokens: number, type: DecodePromptType, signal: AbortSignal): Promise<void> {
+  private async decode(id: string, t: ResolvedTarget, cfg: DecodeBenchConfig, signal: AbortSignal): Promise<void> {
     const results: DecodeLevelResult[] = []
-    const sorted = [...levels].sort((a, b) => a - b)
+    const sorted = [...cfg.concurrency].sort((a, b) => a - b)
+    const { temperature, thinking } = decodeSampling(cfg)
     for (const [i, c] of sorted.entries()) {
       this.update(id, { stage: `Concurrency ${c} · ${i + 1} of ${sorted.length}`, progress: i / sorted.length })
       const streams = await Promise.all(Array.from({ length: c }, (_, k) =>
-        streamChat(t, { messages: [{ role: 'user', content: `${PROMPTS[type]} (variant ${k + 1})` }], max_tokens: maxTokens, temperature: 0, ...thinkingFlags(false) }, signal, this.now)))
+        streamChat(t, { messages: [{ role: 'user', content: `${PROMPTS[cfg.promptType]} (variant ${k + 1})` }], max_tokens: cfg.maxTokens, temperature, ...thinkingFlags(thinking) }, signal, this.now)))
       if (signal.aborted) return
       const ok = streams.filter((s) => s.ok && s.firstTokenAt !== null)
       if (!ok.length) throw new Error(`No stream produced tokens at concurrency ${c}: ${streams.find((s) => s.error)?.error ?? 'empty replies'}`)

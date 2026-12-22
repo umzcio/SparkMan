@@ -82,8 +82,12 @@ function build(s: Spec): LbBuild {
   const ids = s.tests ?? (Object.keys(N) as LbTestId[])
   const tests = Object.fromEntries(ids.map((t) => [t, score(s, t)])) as Partial<Record<LbTestId, LbTestScore>>
   const src = { file: `demo/speed/${s.id}.txt`, where: 'speed suite' }
-  const settings = `T=0, code workload, distinct prompts, 256 tokens, median of 3; ${s.engine} on ${s.sparks} Spark${s.sparks > 1 ? 's' : ''}`
-  const decode = (k: number, f: number) => ({ value: Math.round(s.tokS * f * 10) / 10, unit: 'tok/s', date: s.date, source: src, settings: `${k} stream${k > 1 ? 's' : ''}, total. ${settings}` })
+  const decode = (k: number, f: number, how = 'T=0, code') => ({
+    value: Math.round(s.tokS * f * 10) / 10, unit: 'tok/s', date: s.date, source: src,
+    settings: `${k} stream${k > 1 ? 's' : ''}, total. ${how} workload, distinct prompts, 256 tokens, median of 3; ${s.engine} on ${s.sparks} Spark${s.sparks > 1 ? 's' : ''}`,
+  })
+  // builds measured before the speed suite had prose at T=1 lack it, as on a real fleet
+  const prose = s.date >= '2026-12-09' ? { prose1: decode(1, 0.62, 'T=1, prose'), prose2: decode(2, 1.09, 'T=1, prose'), prose4: decode(4, 1.8, 'T=1, prose') } : {}
   const hosts: LbHosts = {
     hosts: s.hosts,
     groups: Object.entries(MOCK_GROUPS).filter(([, ns]) => ns.some((n) => s.hosts.includes(n))).map(([g]) => g),
@@ -96,7 +100,7 @@ function build(s: Spec): LbBuild {
     measured: s.date, firstMeasured: s.date,
     tier2: { tests, categories: cats(tests) },
     speed: {
-      decode1: decode(1, 1), decode2: decode(2, 1.72), decode4: decode(4, 2.9),
+      decode1: decode(1, 1), decode2: decode(2, 1.72), decode4: decode(4, 2.9), ...prose,
       prefill8k: { value: Math.round(s.tokS * 41), unit: 'tok/s', date: s.date, source: src, settings: `cold prefill, 8192 prompt tokens, nonce first; ${s.engine}` },
       ttft: { value: Math.round(8192 / (s.tokS * 41) * 1000), unit: 'ms', date: s.date, source: src, settings: 'time to first token at 8K, cold' },
     },

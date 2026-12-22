@@ -1,7 +1,7 @@
 import { limitProblem } from '@/lib/alert-limits'
 import { validatePolicy, validateRackPolicy, type CoolingPolicy, type RackPolicy, type Thermal } from '@/lib/cooling'
 import { logQueryWindow, parseLogQuery } from '@/lib/log-query'
-import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes } from '@/lib/bench'
+import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes, samplingProblem } from '@/lib/bench'
 import type {
   BenchResultRecord,
   ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentHistory, DeploymentStatus, FailureInjection,
@@ -1409,6 +1409,8 @@ function validateBenchConfig(config: BenchConfig, contextLength: number): BenchC
       if (!Number.isInteger(config.maxTokens) || config.maxTokens < MAX_TOKENS_RANGE.min || config.maxTokens > MAX_TOKENS_RANGE.max) {
         throw new SimError('invalid', `Max tokens must be ${MAX_TOKENS_RANGE.min}–${MAX_TOKENS_RANGE.max}`)
       }
+      const sampling = samplingProblem(config)
+      if (sampling) throw new SimError('invalid', sampling)
       return { ...config, concurrency }
     }
     case 'prefill': {

@@ -11,8 +11,8 @@ import { stagger } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { BuildCell, HostsCell, QuickCell, RanCell, ScoreCell, SpeedCell } from './cells'
 import {
-  P_BEST, RANK_KEY, TABS, TESTS, bestOf, fmtSpeed, interval, lowerIsBetter, pct, rankBuilds, useBoard, valueOf,
-  type Best, type Build, type ColKey, type Tab, type TestId,
+  P_BEST, RANK_KEY, SPEED_LABEL, TABS, TESTS, bestOf, fmtSpeed, interval, isSpeed, lowerIsBetter, pct, rankBuilds, useBoard, valueOf,
+  type Best, type Build, type ColKey, type SpeedId, type Tab, type TestId,
 } from './data'
 import { applyFilters, type Filters } from './filters'
 import { QualitySpeedScatter } from './scatter'
@@ -21,7 +21,7 @@ interface Col {
   key: ColKey | 'measured' | 'sparks' | 'hosts'
   label: string
   title: string
-  group: 'ZR Eval Suite (%)' | 'Quick suites' | 'Agentic' | 'Speed (tok/s)' | ''
+  group: 'ZR Eval Suite (%)' | 'Quick suites' | 'Agentic' | 'Speed (tok/s)' | 'Decode (tok/s)' | 'Prose at T=1 (tok/s)' | '8K prompt' | ''
   render: (b: Build, best: boolean) => ReactNode
 }
 
@@ -36,11 +36,11 @@ const catCol = (k: 'overall' | 'reasoning' | 'tools', label: string, ci = true):
   group: 'ZR Eval Suite (%)',
   render: (b, best) => <ScoreCell build={b} score={interval(b, k)} title={k === 'overall' ? 'ZR Eval overall' : label} best={best} withCi={ci} testId={`score-${k}`} />,
 })
-const speedCol = (k: 'decode1' | 'decode2' | 'decode4' | 'prefill8k' | 'ttft', label: string, title: string): Col => ({
+const speedCol = (k: SpeedId, label: string, title: string, group: Col['group'] = 'Speed (tok/s)'): Col => ({
   key: k,
   label,
   title,
-  group: 'Speed (tok/s)',
+  group,
   render: (b, best) => <SpeedCell build={b} k={k} best={best} />,
 })
 const quickCol = (k: 'quality' | 'toolEval' | 'tbench', label: string, title: string): Col => ({ key: k, label, title, group: k === 'tbench' ? 'Agentic' : 'Quick suites', render: (b) => <QuickCell build={b} k={k} title={title} /> })
@@ -59,9 +59,12 @@ const hostsCol: Col = {
   render: (b) => <HostsCell build={b} />,
 }
 
+/** older figures weren't all measured alike, so the cell has the last word */
+const CODE = 'Code at temperature 0, unless a figure’s own settings say otherwise.'
+const PROSE = 'Prose at temperature 1, with the server’s default thinking: closer to chat, and harder for a draft model to guess than code at 0.'
 const SPEED_COLS = [
-  speedCol('decode1', '1×', 'Decode tok/s, 1 stream'),
-  speedCol('decode4', '4×', 'Decode tok/s, 4 streams in total'),
+  speedCol('decode1', '1×', `Decode tok/s, 1 stream. ${CODE}`),
+  speedCol('decode4', '4×', `Decode tok/s, 4 streams in total. ${CODE}`),
   speedCol('prefill8k', 'Pre 8K', 'Prefill tok/s at an 8K prompt'),
   speedCol('ttft', 'TTFT 8K', 'Time to first token at an ~8K prompt, cold'),
 ]
@@ -78,11 +81,14 @@ const COLUMNS: Record<Tab, Col[]> = {
   coding: [{ ...testCol('livebench_coding'), label: 'LiveBench', render: (b, best) => <ScoreCell build={b} score={b.tier2.tests.livebench_coding} title="LiveBench coding" best={best} withCi /> }, quickCol('tbench', 'T-Bench', 'Terminal-Bench 2.1, Terminus 2 agent, 6× limits (% of 89 tasks)'), quickCol('quality', 'Qual', 'SparkMan quick quality suite (%)'), catCol('overall', 'Overall', false), SPEED_COLS[0], ranCol, hostsCol],
   tools: [catCol('tools', 'Tool use'), testCol('bfcl_live'), testCol('bfcl_multi_turn'), quickCol('toolEval', 'Tool eval', 'SparkMan tool-eval quick suite (score)'), catCol('overall', 'Overall', false), SPEED_COLS[0], ranCol, hostsCol],
   speed: [
-    speedCol('decode1', '1×', 'Decode tok/s, 1 stream'),
-    speedCol('decode2', '2×', 'Decode tok/s, 2 streams in total'),
-    speedCol('decode4', '4×', 'Decode tok/s, 4 streams in total'),
-    speedCol('prefill8k', 'Pre 8K', 'Prefill tok/s at an 8K prompt'),
-    speedCol('ttft', 'TTFT 8K', 'Time to first token at an ~8K prompt, cold'),
+    speedCol('decode1', '1×', `Decode tok/s, 1 stream. ${CODE}`, 'Decode (tok/s)'),
+    speedCol('decode2', '2×', `Decode tok/s, 2 streams in total. ${CODE}`, 'Decode (tok/s)'),
+    speedCol('decode4', '4×', `Decode tok/s, 4 streams in total. ${CODE}`, 'Decode (tok/s)'),
+    speedCol('prose1', '1×', `Decode tok/s, 1 stream. ${PROSE}`, 'Prose at T=1 (tok/s)'),
+    speedCol('prose2', '2×', `Decode tok/s, 2 streams in total. ${PROSE}`, 'Prose at T=1 (tok/s)'),
+    speedCol('prose4', '4×', `Decode tok/s, 4 streams in total. ${PROSE}`, 'Prose at T=1 (tok/s)'),
+    speedCol('prefill8k', 'Prefill', 'Prefill tok/s at an 8K prompt', '8K prompt'),
+    speedCol('ttft', 'TTFT', 'Time to first token at an ~8K prompt, cold', '8K prompt'),
     catCol('overall', 'Overall', false),
     ranCol,
     hostsCol,
@@ -242,9 +248,9 @@ export function LeaderboardView({ tab, onTab, filters, onFilters, onOpen }: { ta
                 <div className="shrink-0 text-right text-base">{cols[0].render(build, bests[cols[0].key]?.id === build.id)}</div>
               </div>
               <dl className="ml-9 grid grid-cols-4 gap-x-2 gap-y-1 text-[11px]">
-                {cols.slice(1).filter((c) => c.key !== 'measured' && c.key !== 'hosts').map((c) => (
+                {cols.slice(1).filter((c) => c.key !== 'measured' && c.key !== 'hosts' && !(c.group === 'Prose at T=1 (tok/s)' && valueOf(build, c.key as ColKey) === null)).map((c) => (
                   <div key={c.key} className="flex flex-col">
-                    <dt className="text-muted-foreground">{/^\d×$/.test(c.label) ? `Decode ${c.label}` : c.label}</dt>
+                    <dt className="text-muted-foreground">{isSpeed(c.key as ColKey) ? SPEED_LABEL[c.key as SpeedId] : c.label}</dt>
                     <dd className="text-[12px] [&>span]:justify-start [&>span]:px-0">{c.render(build, bests[c.key]?.id === build.id)}</dd>
                   </div>
                 ))}
@@ -330,6 +336,10 @@ function MethodNote() {
         <p>
           <span className="font-medium">Intervals</span>: normal 95% intervals from item-level results (AIME's 4 samples per problem averaged first). Speed numbers come from different harnesses; each cell's hover
           names its settings and file.
+        </p>
+        <p>
+          <span className="font-medium">Two decode figures.</span> Builds are ranked on code at temperature 0. The speed suite also decodes prose at temperature 1, as sparkDash's decode bench does by default. That bench has its own
+          prompt, turns thinking on and writes 400 tokens where this one writes 256, so the two are not the same test.
         </p>
       </HoverCardContent>
     </HoverCard>
