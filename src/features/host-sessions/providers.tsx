@@ -1,6 +1,6 @@
 import { createContext, useContext, type ComponentType } from 'react'
 import { claudeApi, codexApi, type SessionApi } from '@/host-sessions/session-api'
-import { CLAUDE_MODES, CODEX_MODES, type HostMode } from '@/host-sessions/protocol'
+import { CLAUDE_MODES, CODEX_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
 
@@ -14,7 +14,7 @@ export interface AgentProvider {
   /** the button that sends, once there is something to send */
   accent: string
   api: SessionApi
-  modes: { value: HostMode; label: string; hint: string }[]
+  modes: ModeOption[]
   /** the no-guardrails mode, only offered when the host opts in */
   optInMode: HostMode
   optInConfirm: { title: string; body: string; action: string }

@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { ClaudeMode, Effort, EventEnvelope, SubagentInfo, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
-import { Pane, type PaneScreen, type Tmux } from './pane.ts'
+import { NotOfferedError, Pane, type PaneScreen, type Tmux } from './pane.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import { TranscriptFeed } from './transcript.ts'
 
@@ -187,6 +187,8 @@ const stillStarting = (to: TmuxWindow) => `Claude Code hasn’t started in tmux 
 export class Terminals {
   private readonly opts: TerminalsOptions
   private readonly host: TerminalHost
+  /** permission modes that turned out not to be offered in a session's window */
+  private readonly lacks = new Map<string, ClaudeMode[]>()
   private readonly folders = new Map<string, string>()
   private readonly feeds = new Map<string, TranscriptFeed>()
   private readonly agents = new Map<string, { stamp: string; info: Omit<SubagentInfo, 'state'>; finished: boolean; last: ReturnType<typeof lastWord> }>()
@@ -431,7 +433,8 @@ export class Terminals {
   /** What the window of a session in tmux shows: its message box, or a question. */
   async screen(id: string): Promise<TerminalScreen> {
     try {
-      return await this.inWindow(id, async (pane) => toScreen(await pane.screen()))
+      const lacks = this.lacks.get(id)
+      return { ...(await this.inWindow(id, async (pane) => toScreen(await pane.screen()))), ...(lacks ? { lacks } : {}) }
     } catch (err) {
       if (err instanceof BusyError) return { ready: false, id: '', lines: [], options: [], blocked: err.message }
       throw err
@@ -451,9 +454,21 @@ export class Terminals {
   /** Another model or effort for a session in tmux, from Claude's next answer on; new sessions aren't affected. */
   async pick(id: string, want: { model?: string; effort?: Effort }): Promise<void> {
     const got = await this.inWindow(id, (pane) => pane.pick(want))
+    // another model can have others
+    if (want.model) this.lacks.delete(id)
     const feed = this.feed(id)
     await feed?.all()
     feed?.picked(got)
+  }
+
+  /** Another permission mode for a session in tmux, from now on; says what the window shows then. */
+  async setMode(id: string, mode: ClaudeMode): Promise<TerminalScreen> {
+    try {
+      return toScreen(await this.inWindow(id, (pane) => pane.setMode(mode)))
+    } catch (err) {
+      if (err instanceof NotOfferedError) this.lacks.set(id, [...new Set([...(this.lacks.get(id) ?? []), mode])])
+      throw err
+    }
   }
 
   /** Stops what Claude is doing in the window, as Escape does there. */

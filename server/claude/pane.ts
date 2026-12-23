@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import { EFFORTS, type ClaudeMode, type Effort, type TerminalKey, type TerminalOption, type TerminalScreen } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 
+/** A permission mode that a window doesn't go through: which ones it does depends on the model, and on how wide it was at its start. */
+export class NotOfferedError extends BusyError {}
+
 export type Tmux = (args: string[], input?: string) => Promise<string>
 
 interface Line {
@@ -96,6 +99,10 @@ function optionsOf(lines: string[], width: number): { options: TerminalOption[];
 /** What Claude Code calls its permission modes below the message box: `⏵⏵ accept edits on (shift+tab to cycle)`. */
 const MODES: Record<string, ClaudeMode> = { 'manual mode': 'default', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'don’t ask': 'dontAsk', 'bypass permissions': 'bypassPermissions' }
 const MODE = new RegExp(`^\\s*[^\\w\\s]+\\s+(${Object.keys(MODES).join('|')}) on\\b`)
+
+const nameOf = (mode: ClaudeMode): string => Object.keys(MODES).find((k) => MODES[k] === mode) ?? mode
+/** tmux's own search in a window, for the first answer of a question with the mark on it */
+const ASKED = '#{C/r:^ ❯ 1\\. }'
 
 function modeOf(lines: Line[]): ClaudeMode | undefined {
   for (const l of lines) {
@@ -267,6 +274,45 @@ export class Pane {
       }
       throw err
     }
+  }
+
+  /** Goes through the permission modes with the window's own key until `mode` is on, or back to the one it had when that isn't among them. */
+  async setMode(mode: ClaudeMode): Promise<PaneScreen> {
+    // a note can stand in its place for a moment
+    let screen = (await this.until((s) => !s.ready || s.mode !== undefined)).screen
+    if (!screen.ready) throw this.notReady()
+    const start = screen.mode
+    if (start === mode) return screen
+    const next = async (): Promise<ClaudeMode> => {
+      const before = screen.mode
+      await this.nextMode()
+      const after = await this.until((s) => !s.ready || (s.mode !== undefined && s.mode !== before), 20)
+      if (!after.screen.ready) throw new BusyError(`${this.name} asks something now. ${before && before !== start ? `It is in ${nameOf(before)} until you change that again.` : 'Its permission mode wasn’t changed.'} Answer that first.`)
+      if (!after.ok) throw new BusyError(`The permission mode couldn’t be changed: ${this.name} didn’t react.`)
+      screen = after.screen
+      return screen.mode!
+    }
+    const passed: ClaudeMode[] = []
+    for (;;) {
+      const now = await next()
+      if (now === mode) return screen
+      if (now === start || passed.includes(now)) break
+      passed.push(now)
+    }
+    // all the way around: the one it had is the last before the first
+    const back = start ?? passed.at(-1)
+    for (let i = 0; i < passed.length && screen.mode !== back; i++) await next()
+    throw new NotOfferedError(`Nothing was changed: ${this.name} doesn’t offer ${nameOf(mode)}.${mode === 'plan' ? ' Start your message with /plan instead.' : ''}`)
+  }
+
+  /**
+   * Shift+Tab. When an edit is asked about, the same key approves it and all others: tmux looks once more in the moment
+   * it would press it, and doesn't when an answer to something is marked.
+   */
+  private async nextMode(): Promise<void> {
+    if (this.scrolled) await this.tmux(['send-keys', '-t', this.pane, '-X', 'cancel'])
+    this.scrolled = false
+    await this.tmux(['if-shell', '-F', '-t', this.pane, ASKED, '', `send-keys -t ${this.pane} BTab`])
   }
 
   /** The list is open or about to be. Every key is only pressed on what it is meant for: Enter would send a message elsewhere. */

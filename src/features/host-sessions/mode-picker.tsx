@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import type { HostMode } from '@/host-sessions/protocol'
+import type { HostMode, ModeOption } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 import { useProvider } from './providers'
 import { barSelect } from './session-controls'
 
-export function ModePicker({ mode, disabled, allowBypass, onChange }: { mode: HostMode; disabled?: boolean; allowBypass: boolean; onChange: (mode: HostMode) => void }) {
-  const { modes, optInMode, optInConfirm } = useProvider()
+export function ModePicker({ mode, modes: only, title, disabled, allowBypass, onChange }: { mode: HostMode; /** instead of all the agent has */ modes?: ModeOption[]; title?: string; disabled?: boolean; allowBypass: boolean; onChange: (mode: HostMode) => void }) {
+  const { modes: all, optInMode, optInConfirm } = useProvider()
+  const modes = only ?? all
+  const label = modes.find((m) => m.value === mode)?.label ?? mode
   const [confirmOptIn, setConfirmOptIn] = useState(false)
   return (
     <>
@@ -19,10 +22,15 @@ export function ModePicker({ mode, disabled, allowBypass, onChange }: { mode: Ho
           else onChange(v as HostMode)
         }}
       >
-        <SelectTrigger size="sm" className={barSelect} aria-label="Permission mode">
-          <SelectValue>{modes.find((m) => m.value === mode)?.label}</SelectValue>
+        <SelectTrigger size="sm" className={cn(barSelect, 'min-w-0 shrink max-sm:px-1.5 max-sm:[&>svg:last-child]:hidden')} aria-label="Permission mode" title={title}>
+          <SelectValue>
+            <span className="truncate">
+              {label.replace(/ mode$/, '')}
+              {label.endsWith(' mode') && <span className="hidden sm:inline"> mode</span>}
+            </span>
+          </SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent position="popper" side="top" align="start" collisionPadding={12}>
           {modes.filter((m) => allowBypass || m.value !== optInMode || mode === optInMode).map((m) => (
             <SelectItem key={m.value} value={m.value}>
               <span className="flex flex-col">

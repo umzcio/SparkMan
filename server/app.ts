@@ -10,6 +10,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, type AuthStore } from './auth.ts'
 import {
   EFFORTS,
+  TERMINAL_MODES,
   MAX_ATTACHMENTS,
   MAX_FILE_BYTES,
   MAX_IMAGE_BASE64,
@@ -40,6 +41,7 @@ import {
   type SessionDetail,
   type SessionSummary,
   type SetModeBody,
+  type ClaudeMode,
   type SetEffortBody,
   type SetModelBody,
   type SetProfileBody,
@@ -609,6 +611,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           if (effort !== undefined && !EFFORTS.includes(effort)) return c.json({ error: 'Unknown effort level' }, 400)
           await terminals.pick(c.req.param('id'), { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
           return c.json({ ok: true })
+        }),
+      )
+
+      app.post(`${base}/terminals/:id/mode`, (c) =>
+        attempt(c, async () => {
+          const { mode } = await readBody<SetModeBody>(c)
+          if (!TERMINAL_MODES.some((m) => m === mode)) return c.json({ error: 'That mode can’t be set from here' }, 400)
+          return c.json<TerminalScreen>(await terminals.setMode(c.req.param('id'), mode as ClaudeMode))
         }),
       )
 

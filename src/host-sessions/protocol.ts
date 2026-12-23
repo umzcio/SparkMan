@@ -12,6 +12,9 @@ export const CLAUDE_MODES: { value: ClaudeMode; label: string; hint: string }[] 
   { value: 'bypassPermissions', label: 'Bypass', hint: 'No permission checks at all' },
 ]
 
+/** What a session in a terminal can be switched to from here: the ones Claude Code goes through there, but never without any checks. */
+export const TERMINAL_MODES: readonly ClaudeMode[] = ['default', 'acceptEdits', 'plan', 'auto']
+
 /** Codex approval presets: a sandbox plus an approval policy (mapped in server/codex). */
 export type CodexMode = 'read-only' | 'auto' | 'untrusted' | 'full-access'
 
@@ -26,6 +29,12 @@ export const isCodexMode = (v: unknown): v is CodexMode => CODEX_MODES.some((m) 
 
 /** Either agent's permission mode. */
 export type HostMode = ClaudeMode | CodexMode
+
+export interface ModeOption {
+  value: HostMode
+  label: string
+  hint: string
+}
 
 export type SessionState = 'idle' | 'running'
 
@@ -211,6 +220,8 @@ export interface TerminalScreen {
   blocked?: string
   /** the permission mode, which stands below the message box */
   mode?: ClaudeMode
+  /** the ones somebody tried to switch to that its window doesn't offer */
+  lacks?: ClaudeMode[]
 }
 
 export interface TerminalAnswerBody {

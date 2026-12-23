@@ -247,6 +247,7 @@ export class FakeTerminals extends Terminals {
     if (args[0] === 'load-buffer') this.buffer = input
     if (args[0] === 'paste-buffer') claude?.paste(this.buffer)
     if (args[0] === 'capture-pane') return claude?.screen() ?? '$ '
+    if (args[0] === 'if-shell') claude?.unless(args)
     if (args[0] === 'send-keys' && claude) {
       claude.key(args.at(-1) ?? '')
       return ''

@@ -432,6 +432,51 @@ test.describe('sessions in terminals', () => {
     await expect(page.getByTestId('assistant-message').last()).toContainText('two thirds, then.')
   })
 
+  test('changes the permission mode of a session in tmux', async ({ page, consoleErrors }) => {
+    await page.goto('/claude')
+    await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
+    const mode = page.getByRole('combobox', { name: 'Permission mode' })
+    await expect(mode).toHaveText('Manual mode')
+    await mode.click()
+    // nothing here switches all checks off
+    await expect(page.getByRole('option')).toHaveText([/^Manual mode/, /^Accept edits/, /^Plan mode/, /^Auto mode/])
+    await page.getByRole('option', { name: /^Auto mode/ }).click()
+    await expect(mode).toHaveText('Auto mode')
+    await page.reload()
+    await expect(mode).toHaveText('Auto mode')
+    // this window doesn't have it, which only shows when it is tried
+    await mode.click()
+    await page.getByRole('option', { name: /^Plan mode/ }).click()
+    await expect(page.getByText('Start your message with /plan instead.')).toBeVisible()
+    await expect(mode).toHaveText('Auto mode')
+    expect(consoleErrors.splice(0)).toEqual([expect.stringContaining('409')])
+    await mode.click()
+    await expect(page.getByRole('option')).toHaveText([/^Manual mode/, /^Accept edits/, /^Auto mode/])
+    await page.getByRole('option', { name: /^Manual mode/ }).click()
+    await expect(mode).toHaveText('Manual mode')
+    // a question has to be answered first
+    await send(page, 'Please run the build.')
+    await expect(page.getByTestId('terminal-question')).toBeVisible()
+    await expect(mode).toBeDisabled()
+    await page.getByTestId('terminal-question').getByRole('button', { name: '3 No' }).click()
+    await expect(mode).toBeEnabled()
+  })
+
+  test('fits the row below the message box on a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 700 })
+    await page.goto('/claude')
+    await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
+    const mode = page.getByRole('combobox', { name: 'Permission mode' })
+    await expect(mode).toHaveText('Manual mode')
+    await mode.click()
+    await page.getByRole('option', { name: /^Accept edits/ }).click()
+    await expect(mode).toHaveText('Accept edits')
+    await expect(page.getByTestId('context-meter')).toContainText('%')
+    await expect(page.getByTestId('context-meter')).toBeInViewport({ ratio: 1 })
+    const bar = page.getByTestId('session-bar')
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  })
+
   test('changes model and effort of a session in tmux', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()

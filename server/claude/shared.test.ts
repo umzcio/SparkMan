@@ -129,6 +129,18 @@ describe('a session in tmux, used from here', () => {
     for (const body of [{}, { model: '' }, { model: 5 }, { effort: 'hardest' }]) expect((await call(`/terminals/${DOCS}/model`, body)).status).toBe(400)
   })
 
+  it('changes the permission mode of the one session, but never to one without checks', async () => {
+    expect(await call(`/terminals/${DOCS}/mode`, { mode: 'auto' })).toMatchObject({ status: 200, body: { ready: true, mode: 'auto' } })
+    expect((await screen(DOCS)).mode).toBe('auto')
+    expect(await call(`/terminals/${DOCS}/mode`, { mode: 'plan' })).toMatchObject({ status: 409, body: { error: expect.stringContaining('doesn’t offer plan mode') as string } })
+    expect(await screen(DOCS)).toMatchObject({ mode: 'auto', lacks: ['plan'] })
+    // another model may have it
+    await call(`/terminals/${DOCS}/model`, { model: 'Haiku 4.5' })
+    expect((await screen(DOCS)).lacks).toBe(undefined)
+    for (const mode of ['bypassPermissions', 'dontAsk', 'full-access', 5, undefined]) expect((await call(`/terminals/${DOCS}/mode`, { mode })).status).toBe(400)
+    expect((await call(`/terminals/${OUTSIDE}/mode`, { mode: 'auto' })).status).toBe(409)
+  })
+
   it('says why it can’t', async () => {
     expect(await call(`/terminals/${OUTSIDE}/messages`, { text: 'hello' })).toMatchObject({ status: 409, body: { error: expect.stringContaining('doesn’t run in tmux') } })
     expect(await call(`/terminals/11111111-2222-4333-8444-555555555555/screen`)).toMatchObject({ status: 200, body: { ready: false, blocked: expect.stringContaining('isn’t running') } })

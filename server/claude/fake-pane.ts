@@ -30,6 +30,8 @@ export class FakePane {
   model = 0
   effort = 'high'
   mode = 'manual mode'
+  /** what Shift+Tab goes through */
+  modes = ['manual mode', 'accept edits', 'auto mode']
   private menu: { at: number; effort: string; open: boolean; sure?: boolean } | null = null
   private at = 0
   private picked = new Set<number>()
@@ -110,7 +112,7 @@ export class FakePane {
       return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
     }
     const last = q.options.length - 1
-    const options = q.options.flatMap((o, i) => [`  ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
+    const options = q.options.flatMap((o, i) => [` ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
     if (q.multi) options.push(`  ${this.at === q.options.length ? '❯' : ' '}    Submit`)
     return ['● Something said before', '', RULE, ...q.lines.map((l) => `  ${l}`), '', ...options, '', '  enter to select · esc to cancel', ''].join('\n')
   }
@@ -123,6 +125,13 @@ export class FakePane {
     if (/^\/\S+\.(?:png|jpg|gif|webp)$/.test(text)) this.box += `[Image #${++this.images}]`
     else if (text.length > 800 || text.split('\n').length > 4) this.box += `[Pasted text #${++this.pasted}]`
     else this.box += text
+  }
+
+  /** `if-shell -F` with a search in the window: the second command is the one for when nothing is found. */
+  unless(args: string[]): void {
+    const wanted = /^#\{C\/r:(.*)\}$/.exec(args.at(-3) ?? '')?.[1]
+    const plain = this.screen().replace(/\u001b\[[\d;]*m/g, '')
+    if (wanted && !new RegExp(wanted, 'm').test(plain)) this.key((args.at(-1) ?? '').split(' ').at(-1)!)
   }
 
   key(key: string): void {
@@ -138,7 +147,8 @@ export class FakePane {
         this.stash = null
         this.images = 0
         this.on.send(text)
-      } else if (key === 'C-s') [this.box, this.stash] = this.box ? ['', this.box] : [this.stash ?? '', null]
+      } else if (key === 'BTab') this.mode = this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]
+      else if (key === 'C-s') [this.box, this.stash] = this.box ? ['', this.box] : [this.stash ?? '', null]
       else if (key === 'Escape') this.on.stop()
       return
     }
@@ -155,6 +165,8 @@ export class FakePane {
       } else answer([q.options[i]])
     }
     if (key === 'Escape') answer(null)
+    // the same key as for the next mode
+    else if (key === 'BTab') q.options.some((o) => /^Yes, and switch to accept edits/.test(o)) && pick(1)
     else if (key === 'Up' || key === 'Down') this.at = (this.at + (key === 'Up' ? n - 1 : 1)) % n
     else if (key === 'Tab' && q.multi) this.at = n
     else if (key === 'Enter' && this.at === n) answer([...this.picked].sort().map((i) => q.options[i]))

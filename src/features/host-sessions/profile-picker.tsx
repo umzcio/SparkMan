@@ -68,7 +68,7 @@ export function ProfilePicker({ profile, profiles, started, disabled, onChange }
           <span className="hidden truncate sm:inline">{name}</span>
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent position="popper" side="top" align="start" collisionPadding={12}>
         {profiles.map((p) => (
           <SelectItem key={p.name} value={p.name} disabled={!canMove(p)}>
             <ProfileOption profile={p} {...(canMove(p) ? {} : { note: 'Keeps its own history: start a new session' })} />

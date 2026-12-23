@@ -26,6 +26,9 @@ match, and the commit is tagged `v<version>`.
 - Claude: **change model and effort** from one menu, also while Claude works. For a session in tmux SparkMan picks them in
   the list `/model` opens in its window, for that session only: the default for new sessions stays as it is. API:
   `GET /api/claude/terminals/:id/models`, `POST /api/claude/terminals/:id/model`, `POST /api/claude/sessions/:id/effort`.
+- Claude: **change the permission mode of a session in tmux** from the row below the message box, also while Claude works:
+  Manual, Accept edits, Plan or Auto, whichever its window offers. Bypass can only be set in the terminal, and nothing is
+  changed while Claude waits for an answer. API: `POST /api/claude/terminals/:id/mode`.
 - Claude and Codex: a **new message box**, one rounded field with the attach button, Stop and Send inside. Login,
   permission mode, finished subagents, model, effort and context are in a row below it instead of a bar above the chat,
   and **Show thinking** is in the model menu. Where a session in a terminal runs, and the command that attaches to its

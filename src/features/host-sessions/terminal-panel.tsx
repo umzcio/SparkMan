@@ -3,7 +3,7 @@ import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lu
 import { useCallback, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import { modelLabel, type HostMode, type PickModelBody, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
+import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import type { SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { CopyButton } from '@/components/copy-button'
@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { ChatScroll } from './chat-scroll'
 import { Composer, SessionBar } from './composer'
+import { ModePicker } from './mode-picker'
 import { useProvider } from './providers'
 import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
 import { PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
@@ -104,6 +105,14 @@ function TmuxControls({ session, tmux, view, past, onSend }: { session: Terminal
   const stop = useMutation({ mutationFn: () => api.stopTerminal(session.id), onSuccess: refresh, onError })
   const blocked = screen.data?.blocked ?? (screen.isError ? screen.error.message : undefined)
   const pick = useMutation({ mutationFn: (body: PickModelBody) => api.pickModel(session.id, body), onSettled: refresh, onError })
+  const mode = useMutation({
+    mutationFn: (to: HostMode) => api.setTerminalMode(session.id, to),
+    onSuccess: (now) => qc.setQueryData(key, now),
+    onError: (e: Error) => {
+      onError(e)
+      void refresh()
+    },
+  })
   // the list it is picked from is on screen for a moment: that isn't a question
   const open = screen.data && !screen.data.ready && !blocked && !pick.isPending ? screen.data : null
   const working = session.state === 'working'
@@ -127,7 +136,7 @@ function TmuxControls({ session, tmux, view, past, onSend }: { session: Terminal
           attachments={attachments}
           placeholder={working ? `${name} is working. Messages wait.` : `Message ${name}`}
           blocked={wait}
-          bar={view && <TerminalBar session={session} view={view} past={past} pick={{ now: pick.isPending ? pick.variables : null, not: wait, on: pick.mutate }} />}
+          bar={view && <TerminalBar session={session} view={view} past={past} change={{ not: wait, pick: { now: pick.isPending ? pick.variables : null, on: pick.mutate }, mode: { now: mode.isPending ? mode.variables : null, on: mode.mutate } }} />}
           onSend={onSend}
           onStop={() => stop.mutate()}
         />
@@ -153,35 +162,41 @@ function TakeOver({ session, view, past, subagents }: { session: TerminalSession
   const cancel = useMutation({ mutationFn: () => api.cancelTake(session.id), onSuccess: refresh, onError })
   return (
     <div className="shrink-0 px-2 pb-1.5 md:px-4 md:pb-2">
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
-      <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
-        {session.taking
-          ? 'It moves here as soon as Claude is done.'
-          : `${session.state === 'waiting' ? 'Claude waits for an answer. Give it in the terminal, or take the session over.' : 'You’re watching. Answer it in its terminal, or take it over.'} Sessions in tmux can be written to from here.`}
-      </p>
-      {session.taking ? (
-        <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-          Don’t take over
-        </Button>
-      ) : (
-        <Button onClick={() => setAsking(true)} disabled={take.isPending}>
-          <Hand />
-          Take over
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
+        <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
+          {session.taking
+            ? 'It moves here as soon as Claude is done.'
+            : `${session.state === 'waiting' ? 'Claude waits for an answer. Give it in the terminal, or take the session over.' : 'You’re watching. Answer it in its terminal, or take it over.'} Sessions in tmux can be written to from here.`}
+        </p>
+        {session.taking ? (
+          <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+            Don’t take over
+          </Button>
+        ) : (
+          <Button onClick={() => setAsking(true)} disabled={take.isPending}>
+            <Hand />
+            Take over
+          </Button>
+        )}
+        <TakeOverDialog session={session} subagents={subagents} open={asking} taking={take.isPending} onOpenChange={setAsking} onTake={(wait) => take.mutate(wait)} />
+      </div>
+      {view && (
+        <SessionBar>
+          <TerminalBar session={session} view={view} past={past} />
+        </SessionBar>
       )}
-      <TakeOverDialog session={session} subagents={subagents} open={asking} taking={take.isPending} onOpenChange={setAsking} onTake={(wait) => take.mutate(wait)} />
-    </div>
-    {view && (
-      <SessionBar>
-        <TerminalBar session={session} view={view} past={past} />
-      </SessionBar>
-    )}
     </div>
   )
 }
 
-/** The names Claude Code has for them in its own window. */
-const MODE_NAMES: Partial<Record<HostMode, string>> = { default: 'Manual mode', acceptEdits: 'Accept edits', plan: 'Plan mode', auto: 'Auto mode', dontAsk: 'Don’t ask', bypassPermissions: 'Bypass permissions' }
+/** As Claude Code names them in its own window. */
+const MODE_NAMES: Partial<Record<HostMode, string>> = { default: 'Manual mode', plan: 'Plan mode', auto: 'Auto mode', bypassPermissions: 'Bypass permissions' }
+const MODES: ModeOption[] = CLAUDE_MODES.map((m) => ({ ...m, label: MODE_NAMES[m.value] ?? m.label }))
+
+interface Changing<T> {
+  now: T | null
+  on: (to: T) => void
+}
 
 /** Where a session runs: its window, login and folder. */
 function Place({ session: { tmux, profile, cwd } }: { session: TerminalSession }) {
@@ -221,14 +236,16 @@ function Place({ session: { tmux, profile, cwd } }: { session: TerminalSession }
 }
 
 /** What Claude Code runs as and with in a terminal, as its last answer says; the mode is the one its window shows. */
-function TerminalBar({ session, view, past, pick }: { session: TerminalSession; view: SessionView; past: ReactNode; /** only in tmux: `now` is on its way, `not` says why it can't be changed */ pick?: { now: PickModelBody | null; not?: string; on: (body: PickModelBody) => void } }) {
+function TerminalBar({ session, view, past, change }: { session: TerminalSession; view: SessionView; past: ReactNode; /** only in tmux: `now` is on its way, `not` says why nothing can be changed */ change?: { not?: string; pick: Changing<PickModelBody>; mode: Changing<HostMode> } }) {
   const { api, id } = useProvider()
-  const now = useScreen(session).data?.mode
+  const screen = useScreen(session).data
+  const now = screen?.mode
   // a question covers it
   const [mode, setMode] = useState<HostMode | undefined>(now)
   if (now && now !== mode) setMode(now)
-  const shown = now ?? mode ?? view.mode
-  const models = useQuery({ queryKey: [id, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: pick !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
+  const shown = change?.mode.now ?? now ?? mode ?? view.mode
+  const pick = change?.pick
+  const models = useQuery({ queryKey: [id, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: change !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
   // the latest word on it: what is being changed, what was picked, and else what the last answer ran with
   const model = pick?.now?.model ?? view.picked?.model
   const label = model ?? (view.model ? modelLabel(view.model) : 'Model')
@@ -242,10 +259,20 @@ function TerminalBar({ session, view, past, pick }: { session: TerminalSession; 
         <UserRound className="size-4 shrink-0" />
         <span className="truncate">{session.profile}</span>
       </span>
-      <span className="truncate px-1.5 text-[13px] text-muted-foreground sm:px-2" title="Permission mode">
-        {(MODE_NAMES[shown] ?? shown).replace(/ mode$/, '')}
-        {/ mode$/.test(MODE_NAMES[shown] ?? '') && <span className="hidden sm:inline"> mode</span>}
-      </span>
+      {change ? (
+        <ModePicker
+          mode={shown}
+          modes={MODES.filter((m) => m.value === shown || TERMINAL_MODES.some((t) => t === m.value && !screen?.lacks?.includes(t)))}
+          title={change.not ?? 'Permission mode'}
+          allowBypass={false}
+          disabled={change.not !== undefined || change.mode.now !== null || change.pick.now !== null}
+          onChange={change.mode.on}
+        />
+      ) : (
+        <span className="truncate px-1.5 text-[13px] text-muted-foreground sm:px-2" title="Permission mode">
+          {MODES.find((m) => m.value === shown)?.label ?? shown}
+        </span>
+      )}
       {past}
       <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 md:gap-1">
         {pick ? (
@@ -254,7 +281,7 @@ function TerminalBar({ session, view, past, pick }: { session: TerminalSession; 
             effort={effort}
             models={list}
             current={current}
-            disabled={pick.not}
+            disabled={change?.not}
             busy={pick.now !== null}
             hint="Only for this session. A new effort counts from your next message. After a switch to another model, the next answer takes longer."
             onModel={(m) => pick.on({ model: m.displayName })}

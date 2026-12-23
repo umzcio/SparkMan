@@ -134,6 +134,7 @@ describe('Pane', () => {
       if (args[0] === 'load-buffer') buffer = input
       if (args[0] === 'paste-buffer') window.paste(buffer)
       if (args[0] === 'send-keys' && !args.includes('-X')) window.key(args.at(-1)!)
+      if (args[0] === 'if-shell') window.unless(args)
       return args[0] === 'capture-pane' ? window.screen() : ''
     }
     return { sent, calls, window, pane: new Pane(tmux, '%1', 'tmux docs', { tickMs: 1, scrolled }) }
@@ -178,6 +179,66 @@ describe('Pane', () => {
     await pane.send('hello', [])
     expect(calls.filter((c) => c[0] === 'send-keys').map((c) => c.at(-1))).toEqual(['cancel', 'Enter'])
     expect(sent).toEqual(['hello'])
+  })
+
+  describe('changing the permission mode', () => {
+    it('goes on until it is there, and leaves what somebody left half-written', async () => {
+      const { pane, window, sent } = make()
+      window.box = 'not done yet'
+      expect(await pane.setMode('auto')).toMatchObject({ ready: true, mode: 'auto' })
+      expect(await pane.setMode('acceptEdits')).toMatchObject({ mode: 'acceptEdits' })
+      expect(window.mode).toBe('accept edits')
+      expect(window.box).toBe('not done yet')
+      expect(sent).toEqual([])
+    })
+
+    it('presses nothing when it is on already', async () => {
+      const { pane, calls } = make()
+      await pane.setMode('default')
+      expect(calls.every((c) => c[0] === 'capture-pane')).toBe(true)
+    })
+
+    it('goes back to the one it had when it isn’t offered', async () => {
+      const { pane, window } = make()
+      window.mode = 'accept edits'
+      await expect(pane.setMode('plan')).rejects.toThrow('Nothing was changed: tmux docs doesn’t offer plan mode. Start your message with /plan instead.')
+      expect(window.mode).toBe('accept edits')
+    })
+
+    it('finds its way back, too, when a note covers the one it had', async () => {
+      const { pane, window } = make()
+      window.mode = 'auto mode'
+      const drawn = window.screen.bind(window)
+      let noted = true
+      window.screen = () => (noted ? drawn().replace('⏸ auto mode on', '• Plugins changed.') : drawn())
+      const key = window.key.bind(window)
+      window.key = (k) => {
+        noted = false
+        key(k)
+      }
+      await expect(pane.setMode('plan')).rejects.toThrow('doesn’t offer')
+      expect(window.mode).toBe('auto mode')
+    })
+
+    it('never approves an edit that is asked about in that moment', async () => {
+      const { pane, window } = make()
+      const answers: unknown[] = []
+      const ask = () => window.ask({ lines: ['Do you want to create notes.md?'], options: ['Yes', 'Yes, and switch to accept edits for this session', 'No'], done: (a) => answers.push(a) })
+      ask()
+      await expect(pane.setMode('auto')).rejects.toThrow('has to be answered or closed first')
+      window.question = null
+      // it comes up right after the look at the window
+      const drawn = window.screen.bind(window)
+      window.screen = () => {
+        const before = drawn()
+        window.screen = drawn
+        ask()
+        return before
+      }
+      await expect(pane.setMode('auto')).rejects.toThrow('asks something now. Its permission mode wasn’t changed.')
+      expect(answers).toEqual([])
+      expect(window.mode).toBe('manual mode')
+    })
   })
 
   describe('picking a model', () => {
