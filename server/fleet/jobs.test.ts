@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { execFile } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { resolveJobsDir } from './config.ts'
+import { localFiles } from './files.ts'
 import { mountFleet } from './routes.ts'
 import type { FleetService } from './service.ts'
 import { completeUtf8Length, isJobId, jobFiles, JobStore, lastLineOf, logsNamedIn, newJobId, readJobTrack, writeJobRecord, writeJobTrack, type JobEvent, type JobRecord } from './jobs.ts'
@@ -18,7 +19,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 const RUNNER = 4242
 const rec = (id: string, patch: Partial<JobRecord> = {}): JobRecord => ({ id, name: 'decode benchmark', command: ['bash', 'bench.sh'], pid: 100, runnerPid: RUNNER, startedAt: 1_000, state: 'running', ...patch })
-const store = (alive: number[] = [RUNNER]) => new JobStore(dir, (pid) => alive.includes(pid))
+const store = (alive: number[] = [RUNNER]) => new JobStore(dir, (pid) => alive.includes(pid), Date.now, localFiles)
 const output = (id: string, text: string | Buffer) => appendFileSync(jobFiles(dir, id).output, text)
 
 async function collect(gen: AsyncGenerator<JobEvent>, limit = 50): Promise<JobEvent[]> {
@@ -106,19 +107,18 @@ describe('JobStore', () => {
     const file = jobFiles(dir, id).output
     const euro = Buffer.from('€')
     output(id, Buffer.concat([Buffer.from('x'), euro.subarray(0, 2)]))
-    const first = await store().readFrom(file, 0)
-    expect(first).toEqual({ data: 'x', next: 1, size: 3 })
+    expect(await store().readFrom(file, 0)).toMatchObject({ data: 'x', next: 1, size: 3 })
     output(id, euro.subarray(2))
-    expect(await store().readFrom(file, first.next)).toEqual({ data: '€', next: 4, size: 4 })
-    expect(await store().readFrom(file, 99)).toEqual({ data: '', next: 4, size: 4 })
-    expect(await store().readFrom(path.join(dir, 'missing.log'), 5)).toEqual({ data: '', next: 0, size: 0 })
+    expect(await store().readFrom(file, 1)).toMatchObject({ data: '€', next: 4, size: 4 })
+    expect(await store().readFrom(file, 99)).toMatchObject({ data: '', next: 99, size: 4 })
+    expect(await store().readFrom(path.join(dir, 'missing.log'), 5)).toBeNull()
   })
 
   it('caps how much one read returns', async () => {
     const id = 'job-a-000001'
     writeJobRecord(dir, rec(id))
     output(id, 'abcdefghij')
-    expect(await store().readFrom(jobFiles(dir, id).output, 2, 3)).toEqual({ data: 'cde', next: 5, size: 10 })
+    expect(await store().readFrom(jobFiles(dir, id).output, 2, 3)).toMatchObject({ data: 'cde', next: 5, size: 10 })
   })
 
   it('follows a running job until it ends, then sends the final record', async () => {
@@ -184,7 +184,7 @@ describe('what a job says about itself', () => {
     }
     return path.join(dir, folderName, '*', 'result.json')
   }
-  const at = (hours: number, alive = [RUNNER]) => new JobStore(dir, (pid) => alive.includes(pid), () => T0 + hours * HOUR)
+  const at = (hours: number, alive = [RUNNER]) => new JobStore(dir, (pid) => alive.includes(pid), () => T0 + hours * HOUR, localFiles)
 
   it('counts result files, tells the time left from their dates, and what a resumed run had before', async () => {
     const progress = results([-5, -4, 3, 4, 5, 6, 7, 8])
@@ -259,23 +259,129 @@ describe('what a job says about itself', () => {
     expect(await text('output')).toEqual(['state', 'ok\n', 'end'])
   })
 
-  it('keeps answering when a file never does', async () => {
+  /** what `follow` sends of the log; `then` runs one step after each event */
+  const followed = async (s: JobStore, from: number, then: (() => void)[]) => {
+    const out: string[] = []
+    let t = 0
+    for await (const e of s.follow(id, from, { aborted: () => out.length > 60, source: 'log', pollMs: 1, heartbeatMs: 3, now: () => t++ })) {
+      out.push(e.type === 'output' ? e.data : e.type === 'reset' ? `reset ${e.offset}` : e.type)
+      then.shift()?.()
+    }
+    return out.filter((e, i) => e !== out[i - 1])
+  }
+  const done = () => writeJobRecord(dir, rec(id, { startedAt: 1_000, state: 'done', exitCode: 0, endedAt: 2_000 }))
+
+  it('starts over with a log that was emptied or replaced, and waits for one that is missing', async () => {
+    const log = path.join(dir, 'suite.log')
+    writeFileSync(log, 'one\n')
+    writeFileSync(path.join(dir, 'next.log'), 'another file\n')
+    writeJobRecord(dir, rec(id))
+    writeJobTrack(dir, id, { log })
+    const steps = [
+      () => {},
+      () => writeFileSync(log, 'x\n'),
+      () => {},
+      () => renameSync(path.join(dir, 'next.log'), log),
+      () => {},
+      () => renameSync(log, `${log}.away`),
+      () => {
+        appendFileSync(`${log}.away`, 'more\n')
+        renameSync(`${log}.away`, log)
+      },
+      done,
+    ]
+    expect(await followed(store(), 0, steps)).toEqual(['state', 'one\n', 'reset 0', 'x\n', 'reset 0', 'another file\n', 'ping', 'more\n', 'end'])
+  })
+
+  it('goes on with the next log its command writes', async () => {
+    const [a, b] = ['a', 'b'].map((n) => path.join(dir, `${n}.log`))
+    let now = Date.now()
+    const written = (file: string, text: string) => {
+      writeFileSync(file, text)
+      utimesSync(file, now / 1000, now / 1000)
+    }
+    writeJobRecord(dir, rec(id, { command: ['bash', '-c', `one > ${a}; two > ${b}`] }))
+    written(a, 'one\n')
+    const s = new JobStore(dir, () => true, () => now, localFiles)
+    const next = () => {
+      now += 120_000
+      written(b, `${'-'.repeat(65_535)}\ntwo\n`)
+    }
+    const got = await followed(s, 0, [() => {}, next, () => {}, done])
+    expect(got.map((e) => e.replace(/-+/, '-'))).toEqual(['state', 'one\n', 'reset 4', '-\ntwo\n', 'end'])
+    // two that are both being written don't take turns
+    writeJobRecord(dir, rec(id, { command: ['bash', '-c', `one > ${a} & two > ${b} & wait`] }))
+    now += 10_000
+    written(a, 'one again\n')
+    expect((await s.detail(id))!.job.log).toMatchObject({ file: b })
+  })
+
+  it('waits for the log rather than going on in the output, when it doesn’t answer', async () => {
+    const far = mkdtempSync(path.join(os.tmpdir(), 'sparkman-far-'))
+    try {
+      const log = path.join(far, 'suite.log')
+      writeFileSync(log, 'one\ntwo\n')
+      writeJobRecord(dir, rec(id, { command: ['bash', '-c', `suite > ${log}`] }))
+      output(id, 'what the command printed\n')
+      let now = Date.now()
+      const files = { ...localFiles, info: (): Promise<null> => Promise.reject(new Error('no answer')) }
+      const s = new JobStore(dir, () => true, () => now, files)
+      const back = () => {
+        files.info = localFiles.info as typeof files.info
+        now += 60_000
+      }
+      expect(await followed(s, 4, [() => {}, () => {}, back, done])).toEqual(['state', 'ping', 'two\n', 'end'])
+    } finally {
+      rmSync(far, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps answering while a job’s files don’t, and says so', async () => {
     writeJobRecord(dir, rec(id, { startedAt: T0 }))
     writeJobRecord(dir, rec('job-b-000002', { startedAt: T0 + 1 }))
     writeJobTrack(dir, id, { progress: results([1, 2]) })
-    const s = at(3)
-    expect((await s.query()).running[1].progress).toMatchObject({ done: 2 })
-    // the next reading hangs, as on a network mount that went away
-    Object.assign(s, { now: () => T0 + 4 * HOUR, read: (j: { id: string }) => (j.id === id ? new Promise(() => {}) : Promise.resolve({ lastLine: 'fine' })) })
+    output('job-b-000002', 'fine\n')
+    const files = { ...localFiles }
+    let now = T0 + 3 * HOUR
+    const s = new JobStore(dir, () => true, () => now, files)
+    const jobs = async () => (await s.query()).running
+    expect((await jobs())[1].progress).toMatchObject({ done: 2 })
+    let fail: (e: Error) => void = () => {}
+    files.times = () => new Promise((_, reject) => (fail = reject))
+    now += HOUR
     const t = performance.now()
-    const { running } = await s.query()
-    expect(running[1].progress).toMatchObject({ done: 2 })
-    expect(running[0].lastLine).toBe('fine')
+    const late = await jobs()
+    expect(late[1].progress).toMatchObject({ done: 2 })
+    expect(late[0].lastLine).toBe('fine')
     expect(performance.now() - t).toBeLessThan(1_900)
     // known to hang: no more waiting for it
     const again = performance.now()
-    await s.query()
+    expect((await jobs())[1]).not.toHaveProperty('stale')
     expect(performance.now() - again).toBeLessThan(500)
+    fail(new Error('no answer'))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect((await jobs())[1]).toMatchObject({ stale: true, progress: { done: 2 } })
+    // tried again after a minute
+    files.times = localFiles.times
+    now += 59_000
+    expect((await jobs())[1]).toHaveProperty('stale')
+    now += 1_000
+    expect((await jobs())[1]).not.toHaveProperty('stale')
+  })
+
+  it('keeps the results a job ended with, whatever happens to the files', async () => {
+    const ended = rec(id, { startedAt: T0, endedAt: T0 + 4 * HOUR, state: 'done', exitCode: 0 })
+    const files = results([1, 2, 3])
+    writeJobTrack(dir, id, { progress: files, total: 3 })
+    const kept = await at(4).results(ended)
+    expect(kept).toEqual({ files, done: 3, lastAt: T0 + 3 * HOUR })
+    writeJobRecord(dir, { ...ended, results: kept })
+    rmSync(path.join(dir, 'run'), { recursive: true })
+    const progress = async () => (await at(9).query()).finished[0].progress
+    expect(await progress()).toEqual({ done: 3, total: 3, lastAt: T0 + 3 * HOUR })
+    // told to count other files since
+    writeJobTrack(dir, id, { progress: results([2], 'other') })
+    expect(await progress()).toEqual({ done: 1, lastAt: T0 + 2 * HOUR })
   })
 })
 
@@ -307,7 +413,7 @@ describe('pnpm job', () => {
     expect(r.code).toBe(0)
     expect(isJobId(id)).toBe(true)
     expect(readJobTrack(dir, id)).toEqual({ progress: `${dir}/r/*.json`, total: 4, step: 'one', project: 'Atlas' })
-    expect(JSON.parse(readFileSync(jobFiles(dir, id).record, 'utf8'))).toMatchObject({ name: 'suite', state: 'done' })
+    expect(JSON.parse(readFileSync(jobFiles(dir, id).record, 'utf8'))).toMatchObject({ name: 'suite', state: 'done', results: { files: `${dir}/r/*.json`, done: 0 } })
     // from inside the job, without its id
     const set = await job(['set', '--step=', '--total', '5', '--log', `${dir}/x.log`], { SPARKMAN_JOB_ID: id })
     expect(set.err).toContain(`0 of 5 (no file matches ${dir}/r/*.json yet); log ${dir}/x.log (not there yet)`)

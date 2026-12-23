@@ -72,6 +72,7 @@ function LogCard({ job, id }: { job: JobInfo; id: string }) {
     setTail(FIRST_TAIL)
     setWant(v)
   }
+  const notes = showing === 'log' ? log?.file : log?.writtenAt === null ? `its log ${log.file} isn’t there yet` : ''
   // the next job of a chain may go on writing to the same file
   const shared = showing === 'log' && log?.writtenAt != null && job.endedAt !== undefined && log.writtenAt > job.endedAt + MIN
   return (
@@ -82,7 +83,7 @@ function LogCard({ job, id }: { job: JobInfo; id: string }) {
           {showing === 'log' ? 'Log' : 'Output'}
         </CardTitle>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground empty:hidden max-md:order-1 max-md:basis-full" title={showing === 'log' ? log?.file : undefined}>
-          {showing === 'log' ? log?.file : log?.writtenAt === null ? `its log ${log.file} isn’t there yet` : ''}
+          {job.stale ? <span className="text-level-warn">Its files don’t answer; SparkMan tries again every minute.</span> : notes}
         </span>
         {log && log.writtenAt !== null && (
           <ToggleGroup type="single" variant="outline" size="sm" value={showing} onValueChange={(v) => v && pick(v as JobSource)} aria-label="What to show">

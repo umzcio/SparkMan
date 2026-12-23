@@ -25,6 +25,8 @@ export class Terminal {
   current = ''
   /** lines dropped from the front to stay under maxChars */
   dropped = 0
+  /** how often it was emptied: line numbers start over with each */
+  resets = 0
   private col = 0
   private pending = ''
   private chars = 0
@@ -35,6 +37,7 @@ export class Terminal {
   }
 
   reset(): void {
+    this.resets++
     this.lines.length = 0
     this.current = ''
     this.dropped = 0

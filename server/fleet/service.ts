@@ -493,6 +493,7 @@ export class FleetService {
     this.cooling?.stop()
     this.network?.stop()
     this.storage?.stop()
+    this.jobs?.close()
     this.logCollector?.stop()
     this.opts.logs?.close()
     for (const rt of this.nodes.values()) {

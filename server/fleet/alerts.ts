@@ -153,7 +153,7 @@ export const RULES: RuleDef[] = [
     title: (id) => `${id}: pool is not healthy`,
   },
   {
-    id: 'rule-drive-errors', name: 'Storage drive errors', condition: 'a pool drive has {errors} or more read, write and checksum errors, can’t read sectors, or fails its SMART check', severity: 'warning', defaultEnabled: true,
+    id: 'rule-drive-errors', name: 'Storage drive errors', condition: 'a pool drive counts {errors} or more (read, write, checksum), can’t read sectors, or fails its SMART check', severity: 'warning', defaultEnabled: true,
     limits: [{ key: 'errors', label: 'On one drive, at least', unit: 'errors', default: 1, min: 1, max: 1_000_000, step: 1 }],
     note: 'ZFS keeps counting until `zpool clear` or a restart of the storage host, so the alert stays open until then.',
     title: (id) => `${id}: drive has errors`,
@@ -301,10 +301,10 @@ export class AlertEngine {
       .run(inc.id, inc.startedAt, inc.status === 'ongoing' ? 1 : 0, JSON.stringify(inc))
   }
 
-  private openIncident(ruleId: string, severity: IncidentSeverity, nodeId: string | null, title: string, detail: string): void {
+  private openIncident(ruleId: string, severity: IncidentSeverity, nodeId: string | null, title: string, detail: string, key?: string): void {
     const now = this.now()
     const id = `inc-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-    this.save({ id, title, severity, status: 'ongoing', nodeId, ruleId, startedAt: now, resolvedAt: null, timeline: [{ ts: now, text: detail }] })
+    this.save({ id, ...(key !== undefined && { key }), title, severity, status: 'ongoing', nodeId, ruleId, startedAt: now, resolvedAt: null, timeline: [{ ts: now, text: detail }] })
     this.db.addActivity('alert', `${title}: ${detail}`, nodeId)
     this.onChange()
   }
@@ -386,8 +386,9 @@ export class AlertEngine {
     const on = detail !== null && this.enabled(ruleId)
     if (this.external.get(k) === on) return
     this.external.set(k, on)
-    const current = this.open().find((i) => i.ruleId === ruleId && i.nodeId === null && i.title === title)
-    if (on && !current) this.openIncident(ruleId, defOf(ruleId).severity, null, title, detail)
+    // (one from before incidents had keys goes by its title)
+    const current = this.open().find((i) => i.ruleId === ruleId && i.nodeId === null && (i.key === undefined ? i.title === title : i.key === key))
+    if (on && !current) this.openIncident(ruleId, defOf(ruleId).severity, null, title, detail, key)
     else if (!on && current) {
       this.resolve(current, 'Condition cleared')
       this.onChange()

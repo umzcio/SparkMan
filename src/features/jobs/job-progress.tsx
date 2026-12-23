@@ -11,10 +11,12 @@ export function LastResult({ progress: p, now }: { progress: JobProgress; now: n
   return <>last result {formatRelative(p.lastAt, now)}</>
 }
 
+const Silent = () => <span className="text-level-warn" title="Its results or its log may be on a network mount that went away. SparkMan tries again every minute.">its files don’t answer</span>
+
 /** How far a running job is; one that doesn't say shows when it last wrote something. */
 export function ProgressCell({ job, now }: { job: Job; now: number }) {
   const p = job.progress
-  if (!p) return <span className="text-xs text-muted-foreground">{job.lastOutputAt ? `Last output ${formatRelative(job.lastOutputAt, now)}` : 'No output yet'}</span>
+  if (!p) return <span className="text-xs text-muted-foreground">{job.stale ? <Silent /> : job.lastOutputAt ? `Last output ${formatRelative(job.lastOutputAt, now)}` : 'No output yet'}</span>
   const pct = percentDone(p)
   return (
     <div className="flex w-full flex-col gap-1.5 max-md:max-w-60">
@@ -23,7 +25,7 @@ export function ProgressCell({ job, now }: { job: Job; now: number }) {
         {pct !== null && <span className="text-xs text-muted-foreground">{formatPercent(pct)}</span>}
       </div>
       {pct !== null && <Progress value={pct} aria-label="Results in" className="h-1.5 [&>[data-slot=progress-indicator]]:bg-brand" />}
-      <span className="text-left text-xs text-muted-foreground"><LastResult progress={p} now={now} /></span>
+      <span className="text-left text-xs text-muted-foreground">{job.stale ? <Silent /> : <LastResult progress={p} now={now} />}</span>
     </div>
   )
 }

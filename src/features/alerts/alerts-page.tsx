@@ -99,7 +99,7 @@ export function AlertsPage() {
         <Card className="gap-0 py-0">
           <CardHeader className="border-b py-4">
             <CardTitle className="text-sm">Rules</CardTitle>
-            <CardDescription>Checked against telemetry every 2 s, kernel logs as they arrive, the fans every second and the switches every 15 s.</CardDescription>
+            <CardDescription>Checked against telemetry every 2 s, kernel logs as they arrive, the fans every second, the switches every 15 s and the storage hosts every 30 s.</CardDescription>
           </CardHeader>
           <QueryState query={rules}>
             {(list) => (

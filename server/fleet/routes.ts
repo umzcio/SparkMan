@@ -7,6 +7,7 @@ import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
 import { CoolingError, type CoolingManager } from './cooling.ts'
 import { JOB_PAGE } from '../../src/lib/jobs.ts'
+import { NoAnswerError } from './files.ts'
 import { isJobId, TAIL_BYTES } from './jobs.ts'
 import { checkShowcaseInput } from '../bench/showcase.ts'
 
@@ -34,6 +35,7 @@ function keyModels(v: unknown): string[] | null | undefined {
 
 function fail(c: Context, e: unknown) {
   if (e instanceof FleetError) return c.json({ error: e.message }, e.kind === 'not-found' ? 404 : e.kind === 'conflict' ? 409 : 502)
+  if (e instanceof NoAnswerError) return c.json({ error: e.message }, 504)
   console.error('[fleet]', e)
   return c.json({ error: e instanceof Error ? e.message : String(e) }, 500)
 }
@@ -459,8 +461,9 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       const tail = Number(c.req.query('tail') ?? TAIL_BYTES)
       return badId(c) ?? (await jobs.detail(nid(c), Number.isFinite(tail) ? tail : TAIL_BYTES, source(c))) ?? c.json({ error: 'Job not found' }, 404)
     }))
-    // appended output as SSE: `state` (the record, on connect), `output` ({ data, offset }), `ping` while nothing
-    // happens, and `end` (the final record) once the job has ended and all its output is sent; then it closes
+    // appended output as SSE: `state` (the record, on connect), `output` ({ data, offset }), `reset` (the byte it goes on
+    // from in a log that was started over, or in the next one), `ping` while nothing happens, and `end` (the final
+    // record) once the job has ended and all its output is sent; then it closes
     app.get(`${base}/jobs/:id/stream`, (c) => {
       const bad = badId(c)
       if (bad) return bad
@@ -470,7 +473,7 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       return streamSSE(c, async (stream) => {
         for await (const e of jobs.follow(id, Number.isFinite(from) ? from : 0, { aborted: () => stream.aborted, source: source(c), heartbeatMs: HEARTBEAT_MS })) {
           if (e.type === 'ping') await stream.writeSSE({ event: 'ping', data: '' })
-          else await stream.writeSSE({ event: e.type, data: JSON.stringify(e.type === 'output' ? { data: e.data, offset: e.offset } : e.job) })
+          else await stream.writeSSE({ event: e.type, data: JSON.stringify(e.type === 'output' ? { data: e.data, offset: e.offset } : e.type === 'reset' ? e.offset : e.job) })
         }
       })
     })

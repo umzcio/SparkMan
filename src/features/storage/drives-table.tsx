@@ -28,7 +28,7 @@ export function DrivesTable({ pool, healthError, now }: { pool: StoragePool; hea
           </TableRow>
         </TableHeader>
         <TableBody>
-          {pool.drives.map((d, i) => <DriveRow key={d.id} d={d} index={i} />)}
+          {pool.drives.map((d, i) => <DriveRow key={`${d.role} ${d.group} ${d.id}`} d={d} index={i} />)}
         </TableBody>
       </Table>
       <p className="border-t px-4 py-2 text-xs text-muted-foreground">

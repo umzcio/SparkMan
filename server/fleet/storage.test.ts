@@ -85,6 +85,7 @@ describe('reading a pool', () => {
 
   it('takes a drive’s model and serial from its name', () => {
     expect(driveName('/dev/disk/by-id/ata-WD_Red_SA500_2.5_4TB_24AB0000123-part1')).toEqual({ id: 'ata-WD_Red_SA500_2.5_4TB_24AB0000123', model: 'WD Red SA500 2.5 4TB', serial: '24AB0000123' })
+    expect(driveName('/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_4TB_S7AB00001_1-part2')).toEqual({ id: 'nvme-Samsung_SSD_990_PRO_4TB_S7AB00001_1', model: 'Samsung SSD 990 PRO 4TB', serial: 'S7AB00001' })
     expect(driveName('/dev/disk/by-id/wwn-0x5000c500e1234567')).toMatchObject({ model: 'wwn-0x5000c500e1234567', serial: '' })
     expect(driveName('/dev/sdb1')).toMatchObject({ id: 'sdb1', serial: '' })
   })
@@ -203,6 +204,83 @@ describe('watching a storage host', () => {
     alerts.setLimits('rule-drive-temp', { hdd: 56, ssd: 60 })
     await pass(0.5)
     expect(open().sort()).toEqual(['warning: nas-01: drive HD02 has errors. ST28000NT000-4AB103 in raidz2-0: its SMART check failed', 'warning: nas-01: drive SS01 is hot. ST28000NT000-4AB103 in mirror-1: 64 °C'])
+  })
+
+  /** every incident there has been, open or not */
+  const all = (alerts: AlertEngine) => alerts.list().map((i) => `${i.status}: ${i.title}`).sort()
+
+  it('keeps its alerts open across a restart, until what raised them was read again', async () => {
+    const first = setup()
+    const bad = pool({ state: 'DEGRADED', used: 90_000 * GiB, free: 10_000 * GiB })
+    const health = [smart(`/dev/disk/by-id/${HDDS[1]}-part1`, { smart_status: { passed: false } }), smart(`/dev/disk/by-id/${HDDS[2]}-part1`, { temperature: { current: 56 } })].join('\n')
+    Object.assign(first.world, { pools: bad, health })
+    await first.pass(2)
+    first.world.nfsDown = true
+    await first.pass(4)
+    const five = ['nas-01 not answering', 'nas-01: drive HD02 has errors', 'nas-01: drive HD03 is hot', 'nas-01: pool tank is filling up', 'nas-01: pool tank is not healthy']
+    expect(all(first.alerts)).toEqual(five.map((t) => `ongoing: ${t}`))
+    const second = setup(CFG, first.db)
+    // the space it uses isn't told this time
+    Object.assign(second.world, { now: first.world.now, nfsDown: true, pools: bad.replace(/===[^]*/, '===\n'), health })
+    await second.pass(4)
+    expect(all(second.alerts)).toEqual(five.map((t) => `ongoing: ${t}`))
+    // one that can't be read any more: a failed check stays, a temperature doesn't
+    const third = setup(CFG, first.db)
+    Object.assign(third.world, { now: second.world.now, pools: pool(), health: '', stderr: 'sudo: a password is required' })
+    await third.pass(1)
+    expect(third.open()).toEqual(['warning: nas-01: drive HD02 has errors. ST28000NT000-4AB103 in raidz2-0: its SMART check failed'])
+    third.world.health = [...HDDS, ...SSDS].map((d) => smart(`/dev/disk/by-id/${d}-part1`)).join('\n')
+    await third.pass(10)
+    expect(all(third.alerts)).toEqual(five.map((t) => `resolved: ${t}`))
+  })
+
+  it('closes the alert of a drive whose name it learned later, and of a host that got another name', async () => {
+    const [a, b] = ['wwn-0x5000c500e1234567', 'wwn-0x5000c500e1234568']
+    const { world, alerts, pass, db } = setup()
+    world.pools = pool({ data: [group('raidz1-0', [disk(a, { checksum_errors: 2 }), disk(b)])] })
+    world.health = [a, b].map((d, i) => smart(`/dev/disk/by-id/${d}-part1`, { serial_number: `HD0${i + 1}` })).join('\n')
+    await pass(1)
+    expect(all(alerts)).toEqual([`ongoing: nas-01: drive ${a} has errors`])
+    const renamed = setup({ ...CFG, name: 'Library' }, db)
+    Object.assign(renamed.world, { now: world.now, pools: world.pools, health: world.health })
+    await renamed.pass(1)
+    expect(all(renamed.alerts)).toEqual([`ongoing: nas-01: drive ${a} has errors`])
+    renamed.world.pools = pool({ data: [group('raidz1-0', [disk(a), disk(b)])] })
+    await renamed.pass(0.5)
+    expect(all(renamed.alerts)).toEqual([`resolved: nas-01: drive ${a} has errors`])
+  })
+
+  it('raises one alert for a drive its pool lists twice', async () => {
+    const { m, world, alerts, pass } = setup()
+    const spare = 'ata-ST28000NT000-4AB103_SP01'
+    world.pools = pool({ data: [group('raidz2-0', [group('spare-0', [disk(HDDS[0], { state: 'FAULTED' }), disk(spare, { checksum_errors: 5 })], 'DEGRADED'), ...HDDS.slice(1).map((d) => disk(d))])], spares: byName([disk(spare, { class: 'spare', state: 'INUSE' })]) })
+    await pass(10)
+    expect(m.state().hosts[0].pools[0].drives.filter((d) => d.id === spare)).toHaveLength(2)
+    expect(all(alerts)).toEqual(['ongoing: nas-01: drive SP01 has errors'])
+  })
+
+  it('closes the alert of a hot drive once its temperature is half an hour old', async () => {
+    const { m, world, open, pass } = setup()
+    world.health = smart(`/dev/disk/by-id/${HDDS[0]}-part1`, { temperature: { current: 56 } })
+    await pass(1)
+    world.health = smart(`/dev/disk/by-id/${HDDS[0]}-part1`, { smartctl: { exit_status: 2 }, power_mode: { name: 'STANDBY' } })
+    await pass(28)
+    expect(open()).toHaveLength(1)
+    await pass(2)
+    expect(open()).toEqual([])
+    expect(m.state().hosts[0].pools[0].drives[0].health).toMatchObject({ passed: true, tempC: null })
+  })
+
+  it('closes the alerts of a host that was taken out of the site config', async () => {
+    const first = setup()
+    first.world.pools = pool({ used: 90_000 * GiB, free: 10_000 * GiB })
+    await first.pass(1)
+    expect(first.open()).toHaveLength(1)
+    const second = setup({ id: 'nas-02', host: 'admin@10.0.1.6' }, first.db)
+    second.world.sshDown = true
+    second.m.start()
+    second.m.stop()
+    expect(second.open()).toEqual([])
   })
 
   it('closes the alert of a drive that was replaced, also when SparkMan restarted in between', async () => {

@@ -66,7 +66,8 @@ const ended = (j: Job) => (j.endedAt ?? (j.state === 'running' ? Date.now() : j.
 const outcome = (j: Pick<Job, 'exitCode' | 'signal'>) => (j.signal ? j.signal : j.exitCode !== undefined ? `exit ${j.exitCode}` : '')
 
 /** `38 of 89, 13–19 h left` */
-const progress = (j: Job) => (j.progress ? doneText(j.progress) + (j.progress.left ? `, ${leftText(j.progress.left)} left` : '') : '')
+const progress = (j: Job) =>
+  [j.progress && doneText(j.progress), j.stale ? 'files don’t answer' : j.progress?.left && `${leftText(j.progress.left)} left`].filter(Boolean).join(', ')
 
 async function list(): Promise<void> {
   const { running, finished } = await store.query({ limit: Infinity })
@@ -97,6 +98,7 @@ async function tail(id: string | undefined, follow: boolean, output: boolean): P
   process.on('SIGINT', () => (stop = true))
   for await (const e of store.follow(id, d.offset, { aborted: () => stop, source: d.source, heartbeatMs: Infinity })) {
     if (e.type === 'output') process.stdout.write(e.data)
+    else if (e.type === 'reset') console.error('\n[job] a new log')
     else if (e.type === 'end') console.error(`\n[job] ${e.job.name}: ${e.job.state}${outcome(e.job) ? ` (${outcome(e.job)})` : ''}`)
   }
 }
@@ -147,7 +149,7 @@ async function set(args: string[]): Promise<void> {
   const said = [
     track.step ?? '',
     track.progress ? `${progress(d.job)}${d.job.progress?.done === 0 ? ` (no file matches ${track.progress} yet)` : ''}` : '',
-    track.log ? `log ${track.log}${log?.writtenAt == null ? ' (not there yet)' : ''}` : '',
+    track.log ? `log ${track.log}${log?.writtenAt === null ? ' (not there yet)' : ''}` : '',
   ]
   console.error(`[job] ${id} ${d.job.name}: ${said.filter(Boolean).join('; ') || 'nothing set'}`)
 }
@@ -239,7 +241,17 @@ function run(args: string[]): Promise<number> {
         const final: JobRecord = { ...rec, endedAt: Date.now(), state: exitCode === 0 ? 'done' : 'failed', exitCode, ...(signal ? { signal } : {}) }
         writeJobRecord(dir, final)
         console.error(`[job] ${id} ${wasStopped(final) ? 'stopped' : final.state} (${signal ?? `exit ${exitCode}`}) after ${duration(final.endedAt! - rec.startedAt)}`)
-        resolve(exitCode)
+        // what waits for this job doesn't wait long for its result files
+        const giveUp = setTimeout(() => store.close(), 5_000)
+        store
+          .results(final)
+          .then((results) => results && writeJobRecord(dir, { ...final, results }))
+          .catch(() => {})
+          .finally(() => {
+            clearTimeout(giveUp)
+            store.close()
+            resolve(exitCode)
+          })
       })
     }
     child.on('error', (e) => {

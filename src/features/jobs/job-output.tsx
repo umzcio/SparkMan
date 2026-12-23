@@ -24,6 +24,9 @@ export interface JobOutput {
   error: string | null
 }
 
+/** how soon output that couldn't be read is asked for again */
+const RETRY_MS = 10_000
+
 /** A job's log or output, whichever tells more unless `want` says: its tail first, then what is added until the job ends. */
 export function useJobOutput(id: string, tail: number, want?: JobSource): JobOutput {
   const client = useClient()
@@ -49,6 +52,7 @@ export function useJobOutput(id: string, tail: number, want?: JobSource): JobOut
     setConnected(true)
     let stopped = false
     let stopStream = () => {}
+    let retry: ReturnType<typeof setTimeout> | undefined
     // at most one render per frame however fast output arrives
     let frame = 0
     const changed = () => {
@@ -57,9 +61,10 @@ export function useJobOutput(id: string, tail: number, want?: JobSource): JobOut
         setVersion((v) => v + 1)
       })
     }
-    client.getJob(id, { tail, source: want }).then(
+    const load = () => client.getJob(id, { tail, source: want }).then(
       (d) => {
         if (stopped) return
+        setError(null)
         if (!d) {
           setError('No such job (it may have been removed).')
           return
@@ -78,6 +83,12 @@ export function useJobOutput(id: string, tail: number, want?: JobSource): JobOut
             t.write(data)
             changed()
           },
+          onReset: (offset) => {
+            t.reset()
+            setStart(offset)
+            setEnd(offset)
+            changed()
+          },
           onState: (j) => {
             setConnected(true)
             setJob(j)
@@ -85,10 +96,17 @@ export function useJobOutput(id: string, tail: number, want?: JobSource): JobOut
           onDisconnect: () => setConnected(false),
         })
       },
-      (e: unknown) => !stopped && setError(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => {
+        if (stopped) return
+        setError(e instanceof Error ? e.message : String(e))
+        // a log on a network mount can come back
+        retry = setTimeout(() => void load(), RETRY_MS)
+      },
     )
+    void load()
     return () => {
       stopped = true
+      clearTimeout(retry)
       stopStream()
       if (frame) cancelAnimationFrame(frame)
     }
@@ -124,7 +142,7 @@ export function TerminalView({ output, onLoadMore }: { output: JobOutput; onLoad
     for (let k = Math.floor(first / BLOCK); k * BLOCK < total; k++) {
       const a = Math.max(k * BLOCK, first)
       const b = Math.min((k + 1) * BLOCK, total)
-      const key = `${k}:${a}:${b}`
+      const key = `${term.resets}:${k}:${a}:${b}`
       const text = cache.current.get(key) ?? `${term.lines.slice(a - first, b - first).join('\n')}\n`
       next.set(key, text)
       out.push({ key: k, text })

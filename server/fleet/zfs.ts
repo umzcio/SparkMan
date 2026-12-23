@@ -62,7 +62,8 @@ export type DriveReading = Omit<StorageDrive, 'health' | 'kind' | 'problem' | 'h
 /** '/dev/disk/by-id/ata-WD_Red_SA500_24AB0000123-part1' → its id, model and serial, as far as the name tells. */
 export function driveName(path: string): { id: string; model: string; serial: string } {
   const id = path.replace(/^.*\//, '').replace(/-part\d+$/, '')
-  const m = /^(?:ata|scsi|nvme|usb)-(.+)_([^_]+)$/.exec(id)
+  // an NVMe drive's name ends with its namespace: nvme-<model>_<serial>_1
+  const m = /^(?:ata|scsi|nvme|usb)-(.+)_([^_]+)$/.exec(id.replace(/^(nvme-.+_.+)_\d{1,3}$/, '$1'))
   return { id, model: m ? m[1].replaceAll('_', ' ') : id, serial: m ? m[2] : '' }
 }
 

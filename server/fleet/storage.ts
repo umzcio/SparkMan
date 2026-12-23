@@ -73,8 +73,8 @@ export class StorageManager {
   private readonly now: () => number
   private readonly ping: (host: string) => Promise<number>
   private timer: ReturnType<typeof setInterval> | null = null
-  /** alerts raised, by key → their title: a drive that was taken out must still close its own */
-  private raised: Record<string, { rule: StorageRule; title: string }>
+  /** alerts raised, by key: a drive that was taken out must still close its own. `smart`: raised by what SMART said. */
+  private raised: Record<string, { rule: StorageRule; title: string; smart?: boolean }>
 
   constructor(watcher: StorageWatcher, configs: StorageConfig[], opts: { db: Pick<FleetDb, 'get' | 'set'>; sshKeyPath?: string; now?: () => number; shell?: (cfg: StorageConfig) => StorageShell; ping?: (host: string) => Promise<number> }) {
     this.watcher = watcher
@@ -91,6 +91,8 @@ export class StorageManager {
 
   start(): void {
     if (this.timer || !this.hosts.length) return
+    // a host that was taken out of the site config takes its alerts with it
+    for (const [key, { rule, title }] of Object.entries(this.raised)) if (!this.hosts.some((h) => key.startsWith(`${h.cfg.id}|`))) this.report(rule, key, title, null)
     const poll = () => void this.pollAll().catch((e: unknown) => console.error('storage:', messageOf(e)))
     poll()
     this.timer = setInterval(poll, POLL_MS)
@@ -181,7 +183,9 @@ export class StorageManager {
   }
 
   private drive(d: Omit<PoolReading['drives'][number], 'path'>, smart: SmartReading | undefined): StorageDrive {
-    const { kind = null, health = null } = smart ?? {}
+    const { kind = null } = smart ?? {}
+    // one that fell asleep or can't be read any more keeps what it said last, but how warm it was says nothing for long
+    const health = smart?.health ? { ...smart.health, tempC: this.now() - smart.health.readAt < 3 * HEALTH_MS ? smart.health.tempC : null } : null
     const e = d.errors
     const bad = [
       ...(e.read + e.write + e.checksum >= this.watcher.limit('rule-drive-errors', 'errors')
@@ -197,46 +201,67 @@ export class StorageManager {
     }
   }
 
-  /** Raise what is wrong now and close what isn't any more. */
+  /**
+   * Raise what is wrong now and close what isn't any more. After a restart some of it can't be told yet: an alert that
+   * was open then stays until what raised it has been read again.
+   */
   private evaluate(h: HostRuntime): void {
     const t = this.now()
-    const down = h.silentSince !== null && h.everReached && t - h.silentSince >= this.watcher.limit('rule-storage-down', 'hold') * 60_000
+    const at = (key: string) => `${h.cfg.id}|${key}`
+    /** wrong for long enough; one that is open already was */
+    const held = (key: string, since: number | null | undefined, minutes: number) => since != null && (at(key) in this.raised || t - since >= minutes * 60_000)
+    const down = h.everReached && held('down', h.silentSince, this.watcher.limit('rule-storage-down', 'hold'))
     const silent = [h.error && `Reading it over SSH fails: ${h.error}`, h.nfs?.error && `Its NFS server doesn't answer: ${h.nfs.error}`].filter(Boolean).join('. ')
-    this.report('rule-storage-down', `${h.cfg.id}|down`, `${h.name} not answering`, down ? silent : null)
+    this.report('rule-storage-down', at('down'), `${h.name} not answering`, down ? silent : null)
     // without a new reading, the last one's alerts stay as they are: nothing says they are over
     if (h.error !== null) return
-    const seen = new Set([`${h.cfg.id}|down`])
-    const report = (rule: StorageRule, key: string, title: string, detail: string | null) => {
-      seen.add(`${h.cfg.id}|${key}`)
-      this.report(rule, `${h.cfg.id}|${key}`, title, detail)
+    const seen = new Set([at('down')])
+    const report = (rule: StorageRule, key: string, title: string, detail: string | null, smart = false) => {
+      seen.add(at(key))
+      this.report(rule, at(key), title, detail, smart)
     }
+    const smartTried = h.healthAt > 0 && !h.readingHealth
     for (const p of h.pools.map((x) => this.pool(h, x))) {
       const lost = p.drives.filter((d) => !['ONLINE', 'AVAIL', 'INUSE'].includes(d.state)).map((d) => `${d.model} ${d.serial} is ${d.state}`.replace(/\s+/g, ' '))
       // an ONLINE pool ZFS remarks on has drive errors: those have their own alert, with its own limit
       const unwell = p.state !== 'ONLINE' || p.dataErrors > 0
       if (!unwell) h.unwellSince.delete(p.name)
       else if (!h.unwellSince.has(p.name)) h.unwellSince.set(p.name, t)
-      const held = unwell && t - h.unwellSince.get(p.name)! >= this.watcher.limit('rule-pool-state', 'hold') * 60_000
       report('rule-pool-state', `${p.name}|state`, `${h.name}: pool ${p.name} is not healthy`,
-        held ? [`${p.state}${p.dataErrors ? `, ${p.dataErrors} files or blocks lost` : ''}`, ...lost, p.problem].filter(Boolean).join('. ') : null)
+        held(`${p.name}|state`, h.unwellSince.get(p.name), this.watcher.limit('rule-pool-state', 'hold'))
+          ? [`${p.state}${p.dataErrors ? `, ${p.dataErrors} files or blocks lost` : ''}`, ...lost, p.problem].filter(Boolean).join('. ')
+          : null)
       const used = usedPct(p)
-      report('rule-pool-space', `${p.name}|space`, `${h.name}: pool ${p.name} is filling up`,
-        used !== null && used >= this.watcher.limit('rule-pool-space', 'used') ? `${Math.floor(used)}% used` : null)
-      for (const d of p.drives) {
-        const name = `${h.name}: drive ${d.serial || d.id}`
-        report('rule-drive-errors', `${p.name}|${d.id}|errors`, `${name} has errors`, d.problem && `${d.model} in ${d.group || p.name}: ${d.problem}`)
-        report('rule-drive-temp', `${p.name}|${d.id}|temp`, `${name} is hot`, d.hot ? `${d.model} in ${d.group || p.name}: ${d.health!.tempC} °C` : null)
+      if (used === null) seen.add(at(`${p.name}|space`))
+      else report('rule-pool-space', `${p.name}|space`, `${h.name}: pool ${p.name} is filling up`, used >= this.watcher.limit('rule-pool-space', 'used') ? `${Math.floor(used)}% used` : null)
+      // a spare in use is in the pool twice, and so is a drive with two partitions in it: one alert for both
+      const drives = new Map<string, StorageDrive[]>()
+      for (const d of p.drives) drives.set(d.id, [...(drives.get(d.id) ?? []), d])
+      for (const [id, same] of drives) {
+        const name = `${h.name}: drive ${same[0].serial || id}`
+        const where = (d: StorageDrive) => `${d.model} in ${d.group || p.name}`
+        const unread = same.every((d) => d.health === null)
+        const [errors, temp] = [`${p.name}|${id}|errors`, `${p.name}|${id}|temp`]
+        const bad = same.find((d) => d.problem)
+        if (!bad && unread && this.raised[at(errors)]?.smart) seen.add(at(errors))
+        else report('rule-drive-errors', errors, `${name} has errors`, bad ? `${where(bad)}: ${bad.problem}` : null, bad?.health != null && (bad.health.passed === false || Boolean(bad.health.unreadable)))
+        const hot = same.find((d) => d.hot)
+        if (!hot && unread && !smartTried) seen.add(at(temp))
+        else report('rule-drive-temp', temp, `${name} is hot`, hot ? `${where(hot)}: ${hot.health!.tempC} °C` : null)
       }
+      // which drives a missing pool has isn't known
+      if (p.state === 'MISSING') for (const key of Object.keys(this.raised)) if (key.startsWith(at(`${p.name}|`))) seen.add(key)
     }
     // a drive that was replaced takes its alerts with it
-    for (const [key, { rule, title }] of Object.entries(this.raised)) if (key.startsWith(`${h.cfg.id}|`) && !seen.has(key)) this.report(rule, key, title, null)
+    for (const [key, { rule, title }] of Object.entries(this.raised)) if (key.startsWith(at('')) && !seen.has(key)) this.report(rule, key, title, null)
   }
 
-  private report(rule: StorageRule, key: string, title: string, detail: string | null): void {
+  private report(rule: StorageRule, key: string, title: string, detail: string | null, smart = false): void {
     this.watcher.incident(rule, key, title, detail)
-    if ((detail !== null) === key in this.raised) return
-    if (detail !== null) this.raised[key] = { rule, title }
-    else delete this.raised[key]
+    const before = this.raised[key]
+    if (detail === null ? !before : before && Boolean(before.smart) === smart) return
+    if (detail === null) delete this.raised[key]
+    else this.raised[key] = { rule, title: before?.title ?? title, ...(smart && { smart }) }
     this.db.set('storage:raised', JSON.stringify(this.raised))
   }
 }

@@ -400,6 +400,8 @@ export type IncidentStatus = 'ongoing' | 'resolved'
 
 export interface Incident {
   id: string
+  /** what it is about, when that isn't a node; the title can change while it is open */
+  key?: string
   title: string
   severity: IncidentSeverity
   status: IncidentStatus
@@ -1149,6 +1151,8 @@ export interface Job {
   /** while it runs: when it last wrote output, and the last line it wrote */
   lastOutputAt?: number
   lastLine?: string
+  /** its result files or its log don't answer (on a network mount that went away, say): this is what they said last */
+  stale?: boolean
 }
 
 /** Where a job's output is: a log the command writes itself, or what `pnpm job run` caught from it. */
@@ -1191,6 +1195,8 @@ export interface JobDetail {
 export interface JobStreamHandlers {
   /** output appended to the log; `offset` is the byte offset where it ends */
   onOutput: (data: string, offset: number) => void
+  /** the log was started over, or the command went on to its next one: output goes on from byte `offset` of that */
+  onReset?: (offset: number) => void
   /** the job's record: on every connect, and once more after its last output when it has ended (then the stream stops) */
   onState: (job: JobInfo) => void
   /** the connection dropped; the client reconnects by itself from the last offset */

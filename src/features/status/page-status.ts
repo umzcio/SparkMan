@@ -1,4 +1,5 @@
 import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useStorage, useUsage } from '@/api/hooks'
+import type { StorageDrive } from '@/api/types'
 import type { StatusItem } from '@/components/status-line'
 import { BENCH_KIND_LABEL } from '@/lib/bench'
 import { reasonText } from '@/lib/cooling'
@@ -186,15 +187,16 @@ export function useStorageStatus(): StatusItem[] | null {
   const { hosts } = storage.data
   if (!hosts.length) return [{ text: 'No storage configured', tone: 'muted' }]
   const pools = hosts.flatMap((h) => h.pools)
-  const drives = pools.flatMap((p) => p.drives)
-  const temps = drives.flatMap((d) => d.health?.tempC ?? [])
-  const wrong = drives.filter((d) => d.problem || d.hot)
+  const temps = pools.flatMap((p) => p.drives).flatMap((d) => d.health?.tempC ?? [])
+  // a spare in use is in its pool twice
+  const count = (is: (d: StorageDrive) => boolean) => pools.reduce((n, p) => n + new Set(p.drives.filter(is).map((d) => d.id)).size, 0)
+  const wrong = count((d) => d.hot || d.problem !== null)
   return [
     ...hosts.filter((h) => !h.reachable || h.nfs?.ok === false).map((h) => (h.everReached ? { text: `${h.name}${h.reachable ? '’s NFS' : ''} not answering`, tone: 'error' as const } : { text: `${h.name} waiting for first contact`, tone: 'muted' as const })),
     ...pools.map((p) => (poolOk(p) ? { text: `${p.name} healthy`, tone: 'ok' as const } : { text: `${p.name} ${poolWord(p).toLowerCase()}`, tone: 'error' as const })),
     ...(pools.some((p) => p.freeBytes !== null) ? [{ text: `${formatBytes(pools.reduce((s, p) => s + (p.freeBytes ?? 0), 0))} free` }] : []),
-    ...(wrong.length ? [{ text: `${plural(wrong.length, 'drive')} to look at`, tone: 'warn' as const }] : []),
-    ...(temps.length ? [{ text: `${plural(drives.length, 'drive')}, hottest ${formatTemp(Math.max(...temps), unit)}` }] : []),
+    ...(wrong ? [{ text: `${plural(wrong, 'drive')} to look at`, tone: 'warn' as const }] : []),
+    ...(temps.length ? [{ text: `${plural(count(() => true), 'drive')}, hottest ${formatTemp(Math.max(...temps), unit)}` }] : []),
   ]
 }
 

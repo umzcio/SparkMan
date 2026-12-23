@@ -451,6 +451,10 @@ export class LiveClient implements SparkManClient {
           // ignore malformed frames
         }
       })
+      source.addEventListener('reset', (m) => {
+        offset = Number((m as MessageEvent<string>).data) || 0
+        handlers.onReset?.(offset)
+      })
       const onRecord = (final: boolean) => (m: Event) => {
         try {
           handlers.onState(JSON.parse((m as MessageEvent<string>).data) as JobInfo)

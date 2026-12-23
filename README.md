@@ -252,6 +252,11 @@ own command can call `job set` without the id):
   (`> file`, `tee file`) and offers it beside the output.
 - `--step "<text>"`: what it is doing now. `--project <name>`: for the filter; without it, the start of its name.
 
+Result files and logs may be on a network mount: a process of its own reads them, so a mount that went away holds up
+nothing else. The page then keeps what it last knew, says that the files don't answer, and tries again every minute. When
+a job ends, `job run` writes its result count into the job's record, so files that are cleaned up or written over later
+don't change it.
+
 ### Installing models
 
 `docs/playbooks/model-install.md` is the step-by-step for putting a model on the fleet (library download, copy,

@@ -23,7 +23,8 @@ match, and the commit is tagged `v<version>`.
   last result came in and how long is left. The time left is a range around the pace so far, from 5 results on; replayed
   over 44 finished benchmark runs, the real end was inside it 80% of the time. It turns amber when no result has come for
   over twice the longest wait before it. `pnpm job set <id> …` adds or changes this for a job that is already running,
-  `--step` says what it is doing now, and `pnpm job list` shows the progress too.
+  `--step` says what it is doing now, and `pnpm job list` shows the progress too. Result files and logs can be on a
+  network mount: if it goes away, the page says so and the rest of SparkMan goes on as before.
 - Jobs: each job has its own page, with its progress, its log and its command. The log is the one the command writes itself
   (`--log`, or found in the command line), with a switch to what the command printed; before, a job whose output went to
   a file of its own showed an empty page.
@@ -239,6 +240,8 @@ match, and the commit is tagged `v<version>`.
 - Deployments: after a restart of SparkMan, or one missed reading of an engine, tokens per second shows a dash until it is
   known again. For up to a minute it showed 0 and said the engine had no token counter.
 - Quick benches: no empty badge for a deployment whose quantization isn't known.
+- Alerts: an open alert about a switch or a fan closes when the problem is over, also after the switch or fan got another
+  name in the site config. It used to stay open.
 - Benchmarks: **Compare runs** no longer pairs quality runs that had different questions or scoring rules (suite v1 with v2,
   scoring v4 with v5), where item 12 of one isn't item 12 of the other. It says how many runs it left out. Items one run
   couldn't score (a failed request, a reply cut off before its answer) are left out of the pairing and counted; they used
