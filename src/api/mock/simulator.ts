@@ -5,7 +5,7 @@ import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE,
 import type {
   BenchResultRecord,
   ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentHistory, DeploymentStatus, FailureInjection,
-  FirmwareUpdate, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
+  FirmwareUpdate, FleetNode, FleetSummary, FleetTemps, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LibraryEntry, LogFacetKey, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, SavedLogSearch, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
 } from '../types'
@@ -274,6 +274,19 @@ export class Simulator {
   getMetrics(id: string, range: TimeRange): MetricPoint[] {
     const spec = this.spec(id)
     return nodeSeries(this.metricWorld(), this.effectiveSpec(spec), this.activeDepFor(id), range, this.now())
+  }
+
+  getTemperatures(range: TimeRange): FleetTemps {
+    const nodes = this.getNodes().map(({ id }) => ({ id, points: this.getMetrics(id, range) }))
+    const values = (points: MetricPoint[], key: 'gpuTempC' | 'gpuTempCHi' | 'gpuPowerW') => points.map((p) => p[key] ?? null).filter((v) => v !== null)
+    const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null)
+    return {
+      t: nodes[0].points.map((p) => p.t),
+      nodes: nodes.map(({ id, points }) => {
+        const highs = values(points, 'gpuTempCHi')
+        return { id, steps: points.map((p) => p.gpuTempC), avg: mean(values(points, 'gpuTempC')), high: highs.length ? Math.max(...highs) : null, powerW: mean(values(points, 'gpuPowerW')) }
+      }),
+    }
   }
 
   getProcesses(id: string): GpuProcess[] {

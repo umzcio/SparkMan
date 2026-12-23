@@ -13,6 +13,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Cooling: **the GPU temperature of every node side by side**, shelf by shelf, over 15m, 1h, 6h, 24h or 7d. The charts share
+  one scale, and each has the average of all nodes as a gray line with the part above it shaded, so a node that runs
+  hotter than the rest stands out. Each shows its reading now, and its average, highest reading and average GPU power
+  over the range; pointing at one chart reads all of them at that moment. API: `GET /api/fleet/temperatures?range=`.
 - **Storage page**: the hosts in the site config's new `storage` list, read-only over SSH. Each ZFS pool with its state,
   free space, last scrub or running rebuild and whether the host's NFS server answers, and every drive with its errors,
   temperature, SMART result and time powered on. The NFS check never touches a mount, so it can't hang on a storage

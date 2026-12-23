@@ -64,6 +64,24 @@ export type MetricKey =
 /** a reading, or a chart step's average with the lowest and highest reading behind it (`gpuUtilLo`, `gpuUtilHi`) where kept */
 export type MetricPoint = { t: number } & Record<MetricKey, number | null> & Partial<Record<`${MetricKey}Lo` | `${MetricKey}Hi`, number | null>>
 
+/** one node's GPU temperature over a range */
+export interface NodeTemps {
+  id: string
+  /** each step's average °C; null where the node reported nothing */
+  steps: (number | null)[]
+  /** over the whole range: the average and the highest single reading (°C), and the average GPU power (W) */
+  avg: number | null
+  high: number | null
+  powerW: number | null
+}
+
+/** every node's GPU temperature on the same steps, in rack order */
+export interface FleetTemps {
+  /** when each step starts, oldest first */
+  t: number[]
+  nodes: NodeTemps[]
+}
+
 /** inference servers; llama-swap fronts other engines and swaps models on demand */
 export type Engine = 'vLLM' | 'Ollama' | 'NIM' | 'SGLang' | 'llama-swap' | 'TensorFold' | 'llama.cpp' | 'Script'
 export type DeploymentStatus = 'pending' | 'loading' | 'serving' | 'degraded' | 'stopped'

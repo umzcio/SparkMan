@@ -64,6 +64,11 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     if (!RANGES.has(range)) return c.json({ error: 'Unknown range' }, 400)
     return fleet.getNodeMetrics(nid(c), range)
   }))
+  app.get(`${base}/temperatures`, wrap((c) => {
+    const range = (c.req.query('range') ?? '24h') as TimeRange
+    if (!RANGES.has(range)) return c.json({ error: 'Unknown range' }, 400)
+    return fleet.getTemperatures(range)
+  }))
   app.get(`${base}/nodes/:id/processes`, wrap((c) => fleet.getNodeProcesses(nid(c))))
   app.get(`${base}/nodes/:id/inventory`, wrap((c) => fleet.getNodeInventory(nid(c))))
   app.get(`${base}/nodes/:id/health`, wrap((c) => fleet.getNodeHealth(nid(c))))

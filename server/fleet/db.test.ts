@@ -84,4 +84,51 @@ describe('FleetDb', () => {
     db.addActivity('drain', 'second', null, 2)
     expect(db.activity().map((a) => a.text)).toEqual(['second', 'first'])
   })
+
+  describe('temperatures side by side', () => {
+    const now = 1_800_000_000_000
+    const reading = (t: number, gpuTempC: number | null, gpuPowerW: number | null = null): MetricPoint => ({ ...point(t, 0), gpuTempC, gpuPowerW })
+
+    it('puts every node on the same steps, with its average, highest reading and power over the range', () => {
+      const db = new FleetDb(':memory:')
+      const step = RANGE_MS['15m'] / SERIES_POINTS
+      const end = Math.floor(now / step) * step
+      for (const [t, c, w] of [[-4000, 60, 30], [-3000, 62, 32], [-2000, 64, 34]] as const) db.addSample('spark-01', reading(end + t, c, w))
+      db.addSample('spark-01', reading(end + 1000, 90, 60))
+      db.addSample('spark-02', reading(end - 2000, 41))
+      const r = db.temperatures(['spark-02', 'spark-01', 'spark-03'], '15m', now)
+      expect(r.t).toHaveLength(SERIES_POINTS)
+      expect(r.t.at(-1)).toBe(end)
+      expect(r.nodes.map((n) => n.id)).toEqual(['spark-02', 'spark-01', 'spark-03'])
+      // three readings in one step and one in the next: the average counts readings, not steps
+      expect(r.nodes[1].steps.slice(-3)).toEqual([null, 62, 90])
+      expect(r.nodes[1]).toMatchObject({ avg: 69, high: 90, powerW: 39 })
+      expect(r.nodes[0]).toMatchObject({ avg: 41, high: 41, powerW: null })
+      expect(r.nodes[2]).toMatchObject({ avg: null, high: null, powerW: null })
+      expect(r.nodes[2].steps.every((v) => v === null)).toBe(true)
+    })
+
+    it('reads long ranges from the minutes, keeping a short peak as the highest reading', () => {
+      const db = new FleetDb(':memory:')
+      for (const [s, c] of [[5, 60], [15, 60], [25, 90]] as const) db.addSample('spark-01', reading(now - 10 * 60_000 + s * 1000, c, 40))
+      // a sample without a temperature doesn't count as one
+      db.addSample('spark-01', reading(now - 10 * 60_000 + 35_000, null, 5))
+      db.rollup(now)
+      db.db.exec('DELETE FROM samples')
+      for (const range of ['6h', '24h', '7d'] as const) {
+        const [n] = db.temperatures(['spark-01'], range, now).nodes
+        expect(n.steps.filter((v) => v !== null)).toEqual([70])
+        expect(n).toMatchObject({ avg: 70, high: 90 })
+      }
+      expect(db.temperatures(['spark-01'], '1h', now).nodes[0].avg).toBeNull()
+    })
+
+    it('reads minutes from before the highest readings were kept as their average', () => {
+      const db = new FleetDb(':memory:')
+      db.addSample('spark-01', reading(now - 10 * 60_000, 60))
+      db.rollup(now)
+      db.db.exec('UPDATE minutes SET gpuTempC_hi = NULL')
+      expect(db.temperatures(['spark-01'], '24h', now).nodes[0]).toMatchObject({ avg: 60, high: 60 })
+    })
+  })
 })

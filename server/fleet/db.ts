@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { ActivityEvent, ActivityKind, CoolingPoint, MetricKey, MetricPoint, TimeRange } from '../../src/api/types.ts'
+import type { ActivityEvent, ActivityKind, CoolingPoint, FleetTemps, MetricKey, MetricPoint, TimeRange } from '../../src/api/types.ts'
 import { BAND_KEYS, METRIC_KEYS } from '../../src/lib/node-metrics.ts'
 
 export const SERIES_POINTS = 120
@@ -15,6 +15,8 @@ export const RANGE_MS: Record<TimeRange, number> = {
 const RAW_KEEP_MS = 86_400_000
 const MINUTE_KEEP_MS = 30 * 86_400_000
 const MINUTE = 60_000
+
+const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10)
 
 /** the cooling history's rows: one per fan per sample; the rack fan's is RACK_ROW */
 const RACK_ROW = 'rack'
@@ -169,6 +171,36 @@ export class FleetDb {
       }
       return p
     })
+  }
+
+  /**
+   * The GPU temperatures of several nodes on the same SERIES_POINTS steps ending at `now`. Steps of a minute or more are
+   * read from the minute averages: 6 h of raw samples of a dozen nodes take over 100 ms, their minutes 2 ms.
+   */
+  temperatures(nodes: string[], range: TimeRange, now: number): FleetTemps {
+    const step = RANGE_MS[range] / SERIES_POINTS
+    const end = Math.floor(now / step) * step
+    const start = end - (SERIES_POINTS - 1) * step
+    const minutes = step >= MINUTE
+    const read = this.db.prepare(
+      `SELECT CAST((t - ?) / ? AS INTEGER) AS b, count(gpuTempC) AS n, avg(gpuTempC) AS temp, avg(gpuPowerW) AS power,
+         max(${minutes ? 'coalesce(gpuTempC_hi, gpuTempC)' : 'gpuTempC'}) AS high
+       FROM ${minutes ? 'minutes' : 'samples'} WHERE node = ? AND t >= ? AND t < ? AND gpuTempC IS NOT NULL GROUP BY b`,
+    )
+    return {
+      t: Array.from({ length: SERIES_POINTS }, (_, i) => start + i * step),
+      nodes: nodes.map((id) => {
+        const rows = read.all(start, step, id, start, end + step) as { b: number; n: number; temp: number; power: number | null; high: number }[]
+        const steps: (number | null)[] = Array.from({ length: SERIES_POINTS }, () => null)
+        for (const r of rows) steps[Number(r.b)] = round1(r.temp)
+        // over the range every reading counts the same, however many its step holds
+        const mean = (key: 'temp' | 'power') => {
+          const has = rows.filter((r) => r[key] !== null)
+          return has.length ? has.reduce((a, r) => a + r[key]! * r.n, 0) / has.reduce((a, r) => a + r.n, 0) : null
+        }
+        return { id, steps, avg: round1(mean('temp')), high: rows.length ? round1(Math.max(...rows.map((r) => r.high))) : null, powerW: round1(mean('power')) }
+      }),
+    }
   }
 
   get(key: string): string | null {

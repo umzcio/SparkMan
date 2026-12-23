@@ -36,6 +36,7 @@ export class MockClient implements SparkManClient {
   listNodes() { return this.run(() => this.sim.getNodes()) }
   getNode(id: string) { return this.run(() => this.sim.getNode(id)) }
   getNodeMetrics(id: string, range: TimeRange) { return this.run(() => this.sim.getMetrics(id, range)) }
+  getTemperatures(range: TimeRange) { return this.run(() => this.sim.getTemperatures(range)) }
   getNodeProcesses(id: string) { return this.run(() => this.sim.getProcesses(id)) }
   getNodeInventory(id: string) { return this.run(() => this.sim.getInventory(id)) }
   getNodeHealth(id: string) { return this.run(() => this.sim.getHealth(id)) }

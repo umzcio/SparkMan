@@ -160,3 +160,29 @@ test('fan blades change speed without restarting their spin', async ({ page }) =
   expect(timing.duration).toBe(1000)
   expect(timing.rate).toBeGreaterThan(0)
 })
+
+test('every node’s temperature side by side, read at one moment by pointing at a chart', async ({ page }) => {
+  await page.goto('/cooling')
+  const card = page.getByTestId('node-temps')
+  const tiles = card.getByTestId('temp-tile')
+  await expect(tiles).toHaveCount(12)
+  await expect(tiles.first()).toHaveAttribute('data-node', 'gx10-01')
+  await expect(card.getByTestId('hottest-node')).toContainText('ran hottest over the last 24 hours')
+  // the node the sentence names has the highest average of all
+  const averages = await tiles.evaluateAll((els) => els.map((e) => [e.dataset.node, Number(/avg (\d+)/.exec(e.textContent ?? '')?.[1])] as const))
+  const hottest = averages.reduce((a, b) => (b[1] > a[1] ? b : a))[0]
+  await expect(card.getByTestId('hottest-node')).toContainText(hottest!)
+
+  await tiles.nth(3).getByTestId('temp-chart').hover()
+  await expect(card.getByTestId('temp-cursor')).toHaveCount(12)
+  const moments = await card.getByTestId('tile-facts').evaluateAll((els) => els.map((e) => e.firstElementChild?.textContent))
+  expect(new Set(moments).size).toBe(1)
+  expect(moments[0]).toMatch(/^\w{3} \d+, \d\d:\d\d$/)
+  await page.getByRole('heading', { level: 1 }).hover()
+  await expect(card.getByTestId('temp-cursor')).toHaveCount(0)
+
+  await card.getByRole('radio', { name: '7d' }).click()
+  await expect(card.getByTestId('hottest-node')).toContainText('over the last 7 days')
+  await card.getByRole('link', { name: 'spark-05' }).click()
+  await expect(page).toHaveURL(/\/nodes\/spark-05\?range=7d$/)
+})

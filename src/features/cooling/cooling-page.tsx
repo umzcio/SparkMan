@@ -10,6 +10,7 @@ import { ControllerCard } from './controller-card'
 import { CurveEditor } from './curve-editor'
 import { CoolingHistory } from './cooling-history'
 import { FanCard, FanSparkline } from './fan-card'
+import { NodeTempsCard } from './node-temps'
 import { RackFanCard } from './rack-fan-card'
 import { ShelfHero } from './shelf-hero'
 import { ZonesDialog } from './zones-dialog'
@@ -29,6 +30,7 @@ export function CoolingPage() {
           {(c) => (
             <>
               {nodes.data ? <ShelfHero cooling={c} nodes={nodes.data} /> : <Skeleton className="h-64 w-full" />}
+              {nodes.data && <NodeTempsCard nodes={nodes.data} fanShelf={c.shelf} />}
               <div className="grid gap-4 md:grid-cols-3">
                 {c.fans.map((f) => (
                   <FanCard key={f.id} fan={f} maxRpm={c.maxRpm} disabled={!c.controller.connected}>

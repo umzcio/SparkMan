@@ -3,7 +3,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type {
-  ActivityEvent, FleetNode, FleetSummary, GpuProcess, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, SavedLogSearch,
+  ActivityEvent, FleetNode, FleetSummary, FleetTemps, GpuProcess, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, SavedLogSearch,
   NodeInventory, NodeLiveStats, NodeStatus, SimEvent, SparkToolEnvelope, TimeRange, Topic,
 } from '../../src/api/types.ts'
 import { singleReading } from '../../src/lib/node-metrics.ts'
@@ -658,6 +658,10 @@ export class FleetService {
     // series points are step-aligned; append the newest sample so live tiles react within one tick
     if (rt.point && rt.point.cpuUser !== null && rt.point.t > points[points.length - 1].t) points.push(singleReading(rt.point))
     return points
+  }
+
+  getTemperatures(range: TimeRange): FleetTemps {
+    return this.db.temperatures(this.listNodes().map((n) => n.id), range, this.now())
   }
 
   private reachable(rt: NodeRuntime): void {

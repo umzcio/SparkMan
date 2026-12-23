@@ -10,6 +10,8 @@ export const qk = {
   nodes: ['nodes'] as const,
   node: (id: string) => ['nodes', id] as const,
   nodeMetrics: (id: string, range: TimeRange) => ['nodes', id, 'metrics', range] as const,
+  // apart from ['nodes'] and ['cooling'], which refresh every 2 s
+  temperatures: (range: TimeRange) => ['temperatures', range] as const,
   nodeProcesses: (id: string) => ['nodes', id, 'processes'] as const,
   nodeInventory: (id: string) => ['nodes', id, 'inventory'] as const,
   nodeHealth: (id: string) => ['nodes', id, 'health'] as const,
@@ -105,6 +107,12 @@ export function useNode(id: string) {
 export function useNodeMetrics(id: string, range: TimeRange, enabled = true) {
   const c = useClient()
   return useQuery({ queryKey: qk.nodeMetrics(id, range), queryFn: () => c.getNodeMetrics(id, range), meta: LIVE, enabled, placeholderData: keepPreviousData })
+}
+/** a step lasts 7.5 s at 15m, 30 s at 1h and minutes beyond; the readings of right now come with the nodes */
+const TEMPS_EVERY_MS: Record<TimeRange, number> = { '15m': 5_000, '1h': 10_000, '6h': 60_000, '24h': 60_000, '7d': 60_000 }
+export function useTemperatures(range: TimeRange) {
+  const c = useClient()
+  return useQuery({ queryKey: qk.temperatures(range), queryFn: () => c.getTemperatures(range), refetchInterval: TEMPS_EVERY_MS[range], placeholderData: keepPreviousData })
 }
 export function useNodeProcesses(id: string, enabled = true) {
   const c = useClient()

@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary, FleetTemps,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, JobDetail, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
   ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers,
@@ -18,6 +18,8 @@ export interface SparkManClient {
   listNodes(): Promise<FleetNode[]>
   getNode(id: string): Promise<FleetNode | null>
   getNodeMetrics(id: string, range: TimeRange): Promise<MetricPoint[]>
+  /** every node's GPU temperature over a range, on the same steps, to compare side by side */
+  getTemperatures(range: TimeRange): Promise<FleetTemps>
   getNodeProcesses(id: string): Promise<GpuProcess[]>
   getNodeInventory(id: string): Promise<NodeInventory>
   getNodeHealth(id: string): Promise<NodeHealth>

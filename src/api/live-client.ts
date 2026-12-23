@@ -1,6 +1,6 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
-  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, FleetTemps, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, JobDetail, JobInfo, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, ShowcaseDelta, ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState,
 } from './types'
@@ -14,7 +14,7 @@ export interface FleetHealth {
 
 /** Which area each client method belongs to; a method goes to the backend once its area is live. */
 export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
-  listNodes: 'nodes', getNode: 'nodes', getNodeMetrics: 'nodes', getNodeProcesses: 'nodes', getNodeInventory: 'nodes', getNodeHealth: 'nodes',
+  listNodes: 'nodes', getNode: 'nodes', getNodeMetrics: 'nodes', getTemperatures: 'nodes', getNodeProcesses: 'nodes', getNodeInventory: 'nodes', getNodeHealth: 'nodes',
   rebootNode: 'nodes', setNodeDrained: 'nodes', setNodeMaintenance: 'nodes', runDiagnostics: 'nodes', collectBundle: 'nodes', getFleetSummary: 'nodes', getFleetConfig: 'nodes',
   listActivity: 'nodes',
   listDeployments: 'deployments', getDeploymentHistory: 'deployments', stopDeployment: 'deployments',
@@ -118,6 +118,10 @@ export class LiveClient implements SparkManClient {
 
   getNodeMetrics(id: string, range: TimeRange): Promise<MetricPoint[]> {
     return call('GET', `/api/fleet/nodes/${enc(id)}/metrics?range=${enc(range)}`)
+  }
+
+  getTemperatures(range: TimeRange): Promise<FleetTemps> {
+    return call('GET', `/api/fleet/temperatures?range=${enc(range)}`)
   }
 
   getNodeProcesses(id: string): Promise<GpuProcess[]> {
