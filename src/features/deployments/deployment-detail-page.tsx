@@ -28,6 +28,11 @@ const seconds = (v: number | null | undefined) => (v == null ? DASH : formatDura
 function Tiles({ d, h, range }: { d: Deployment | undefined; h: DeploymentHistory; range: TimeRange }) {
   const t = h.totals
   const over = `in ${range}`
+  const queue = [
+    d?.waiting == null ? 'requests' : `${formatNumber(d.waiting)} waiting`,
+    d?.background ? `${formatNumber(d.background)} background` : null,
+    t.requests === null ? null : `${formatCompact(t.requests)} finished ${over}`,
+  ]
   return (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
       <StatTile
@@ -38,7 +43,7 @@ function Tiles({ d, h, range }: { d: Deployment | undefined; h: DeploymentHistor
       <StatTile
         className="enter-fade-up" style={stagger(1)} testId="tile-running" label="Running" icon={Play}
         value={<Ticker value={d?.running ?? null} format={count} />}
-        hint={d?.waiting == null ? (t.requests === null ? 'requests' : `requests · ${formatCompact(t.requests)} finished ${over}`) : `${formatNumber(d.waiting)} waiting${t.requests === null ? '' : ` · ${formatCompact(t.requests)} finished ${over}`}`}
+        hint={queue.filter(Boolean).join(' · ')}
       />
       <StatTile
         className="enter-fade-up" style={stagger(2)} testId="tile-kv" label="KV cache" icon={MemoryStick}
@@ -194,6 +199,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
                 <Charts d={d} h={h} range={range} />
                 <p className="text-xs text-muted-foreground">
                   From the engine’s own metrics, read every 15 s, so traffic that skips the gateway counts too. Lines are averages; a shaded band runs from the lowest to the highest reading in each step.
+                  {d?.background != null && ' Background tasks are the server’s own: after a chat reply it prepares the next turn while no request needs it. They don’t count as requests here.'}
                   {h.since !== null && ` History is kept for 30 days and starts ${formatDateTime(h.since)}.`}
                 </p>
               </>

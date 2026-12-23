@@ -11,8 +11,11 @@ import { first, generatedTokens, type Metrics } from './engine-metrics.ts'
 
 /** What an engine is doing right now. */
 export interface EngineGauges {
+  /** clients' requests; the server's own tasks are `background` */
   running: number | null
   waiting: number | null
+  /** tasks of the server's own, running or queued behind the requests; null where it doesn't tell them apart */
+  background: number | null
   /** share of the KV cache that requests hold, 0–1 */
   kv: number | null
 }
@@ -39,7 +42,8 @@ const COUNTERS: Record<Counter, string[][]> = {
   failed: [['vllm:request_success_total|error'], ['tensorfold:request_failures_total']],
   refused: [['vllm:admission_rejections_total'], ['tensorfold:request_refusals_total']],
   client_left: [['vllm:request_success_total|abort'], ['sglang:num_aborted_requests_total'], ['tensorfold:client_disconnections_total']],
-  preempted: [['vllm:num_preemptions_total'], ['sglang:num_retracted_requests_total'], ['tensorfold:preemptions_total']],
+  // TensorFold's preemptions_total also counts its background tasks making room; requests_requeued_total is requests only
+  preempted: [['vllm:num_preemptions_total'], ['sglang:num_retracted_requests_total'], ['tensorfold:requests_requeued_total', 'tensorfold:preemptions_total']],
 }
 const COUNTER_KEYS = Object.keys(COUNTERS) as Counter[]
 
@@ -59,6 +63,21 @@ function kvShare(m: Metrics): number | null {
   return filled !== null && lanes ? filled / lanes : null
 }
 
+/**
+ * Requests running and waiting. TensorFold counts tasks of its own among them: once idle, it prepares the next turn of
+ * every chat it has replied to, and a benchmark can leave thousands of those. The requests clients have open tell the two
+ * apart: no more than those can be running, and no more than the rest of them can be waiting.
+ */
+function queue(m: Metrics): Pick<EngineGauges, 'running' | 'waiting' | 'background'> {
+  const running = first(m, ['vllm:num_requests_running', 'sglang:num_running_reqs', 'tensorfold:requests_running', 'tensorfold:num_requests_running', 'llamacpp:requests_processing'])
+  const waiting = first(m, ['vllm:num_requests_waiting', 'sglang:num_queue_reqs', 'tensorfold:requests_waiting', 'tensorfold:num_requests_waiting', 'llamacpp:requests_deferred'])
+  const open = m.get('tensorfold:http_requests_active')
+  if (open === undefined || running === null || waiting === null) return { running, waiting, background: null }
+  const clientsRunning = Math.min(running, open)
+  const clientsWaiting = Math.min(waiting, open - clientsRunning)
+  return { running: clientsRunning, waiting: clientsWaiting, background: running + waiting - clientsRunning - clientsWaiting }
+}
+
 /** What an engine reports, or null when none of it is known here. */
 export function readEngine(m: Metrics): EngineReading | null {
   const kv = kvShare(m)
@@ -69,8 +88,7 @@ export function readEngine(m: Metrics): EngineReading | null {
     }),
   ) as Record<Counter, number | null>
   const r: EngineReading = {
-    running: first(m, ['vllm:num_requests_running', 'sglang:num_running_reqs', 'tensorfold:requests_running', 'tensorfold:num_requests_running', 'llamacpp:requests_processing']),
-    waiting: first(m, ['vllm:num_requests_waiting', 'sglang:num_queue_reqs', 'tensorfold:requests_waiting', 'tensorfold:num_requests_waiting', 'llamacpp:requests_deferred']),
+    ...queue(m),
     kv: kv === null ? null : Math.min(1, Math.max(0, kv)),
     generated: generatedTokens(m),
     counters,

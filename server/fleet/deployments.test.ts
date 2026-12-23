@@ -67,17 +67,22 @@ describe('DeploymentManager', () => {
 
   it('keeps reading a drained node’s engine, so its queue can be watched running out', async () => {
     const node = { id: 'spark-01', ip: '10.0.0.11', status: 'online', drained: true, memoryGB: 128, memUsedGB: 110 }
+    let metrics = 'vllm:num_requests_running 1\nvllm:num_requests_waiting 5\n'
     const host: DeployHost = { nodes: () => [node], groups: () => [], sh: vi.fn(), activity: vi.fn(), changed: vi.fn() }
     const fetchMock = async (url: string) => {
       if (url === 'http://10.0.0.11:8000/v1/models') return json({ data: [{ id: 'qwen' }] })
-      if (url === 'http://10.0.0.11:8000/metrics') return new Response('vllm:num_requests_running 1\nvllm:num_requests_waiting 5\n')
+      if (url === 'http://10.0.0.11:8000/metrics') return new Response(metrics)
       throw new Error('ECONNREFUSED')
     }
     const gw = new GatewayDb(':memory:')
     const m = new DeploymentManager(host, new FleetDb(':memory:'), gw, { fetch: fetchMock as unknown as typeof fetch })
     await m.refresh()
     expect(gw.routes().models).toEqual({})
-    expect(m.list()[0]).toMatchObject({ model: 'qwen', running: 1, waiting: 5 })
+    expect(m.list()[0]).toMatchObject({ model: 'qwen', running: 1, waiting: 5, background: null })
+    // the server's own tasks don't hold it up: with no request open, the queue has run out
+    metrics = 'tensorfold:requests_running 1\ntensorfold:requests_waiting 23\ntensorfold:http_requests_active{route="chat_completions"} 0\n'
+    await m.refresh()
+    expect(m.list()[0]).toMatchObject({ model: 'qwen', running: 0, waiting: 0, background: 24 })
   })
 
   it('takes tok/s from the engine’s own counter, falls back to the gateway, and reports single-request speed', async () => {

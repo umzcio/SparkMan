@@ -107,6 +107,11 @@ export function DeploymentsPage() {
                                 <span className="font-mono tabular-nums">{formatNumber(d.waiting)}</span> waiting
                               </div>
                             )}
+                            {d.background != null && d.background > 0 && (
+                              <div className="text-muted-foreground" title="The server’s own tasks: it prepares each chat’s next turn while no request needs it">
+                                <span className="font-mono tabular-nums">{formatNumber(d.background)}</span> background
+                              </div>
+                            )}
                           </div>
                         )}
                       </TableCell>

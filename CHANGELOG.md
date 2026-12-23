@@ -239,6 +239,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Deployments: requests **running, waiting and preempted** count only what clients sent. TensorFold can also queue tasks of
+  its own (after each chat reply it prepares the conversation's next turn while idle) and reports them as requests, so a
+  server nobody was using could show thousands waiting. They now show apart, as "background".
 - Gateway: when an engine dies in the middle of a reply that isn't streamed, the client gets a 502 that says so, and the
   request is recorded as failed. It used to get an empty reply with status 200, which looked like an answer.
 - Deployments: after a restart of SparkMan, or one missed reading of an engine, tokens per second shows a dash until it is

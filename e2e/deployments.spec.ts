@@ -77,6 +77,8 @@ test('add a launcher for a two-node ring, start it, read its log, stop it', asyn
   // it holds both nodes as one deployment
   await expect(page.getByTestId('deployment-row').filter({ hasText: 'GLM ring' })).toContainText('spark-02')
   await expect(row).toContainText(/serving/i, { timeout: 30_000 })
+  // the server's own tasks stand apart from the requests
+  await expect(page.getByTestId('deployment-row').filter({ hasText: 'GLM ring' }).getByTestId('deployment-queue')).toContainText(/\d+ running.*\d+ background/)
 
   await row.getByRole('button', { name: 'GLM ring actions' }).click()
   await page.getByRole('menuitem', { name: 'Show log' }).click()
@@ -86,6 +88,8 @@ test('add a launcher for a two-node ring, start it, read its log, stop it', asyn
   // its page: the drafting engine reports what it kept, and the scripts' log opens from there too
   await row.getByRole('link', { name: 'GLM ring' }).click()
   await expect(page.getByTestId('tile-draft').getByTestId('stat-value')).toHaveText(/\d+%/)
+  await expect(page.getByTestId('tile-running')).toContainText(/\d+ waiting · \d+ background · [\d.K]+ finished in 1h/)
+  await expect(page.getByText('Background tasks are the server’s own')).toBeVisible()
   await page.getByRole('button', { name: 'Show log' }).click()
   await expect(page.getByTestId('launcher-log')).toContainText('[rank 1] connected from spark-02')
   await page.keyboard.press('Escape')

@@ -59,9 +59,26 @@ describe('readEngine', () => {
 
   it('reads TensorFold once per value, whichever names repeat it, and leaves evictable pages out of the KV share', () => {
     expect(read(POOLED)).toEqual({
-      running: 4, waiting: 2, kv: 0.2, generated: 560,
+      running: 4, waiting: 2, background: null, kv: 0.2, generated: 560,
       counters: { prompt: 1000, cached: 940, drafted: 400, accepted: 260, ttft_sum: 30.5, ttft_count: 10, requests: 10, failed: 2, refused: 0, client_left: 3, preempted: 1 },
     })
+  })
+
+  it('counts only clients’ requests where TensorFold also queues tasks of its own', () => {
+    const open = (n: number) => `tensorfold:http_requests_active{route="chat_completions"} ${n}\ntensorfold:http_requests_active{route="other"} 0\n`
+    const queue = (running: number, waiting: number) => `tensorfold:requests_running ${running}\ntensorfold:requests_waiting ${waiting}\n`
+    // a live server after a benchmark: no request open, and still preparing the next turns of finished chats
+    expect(read(`${open(0)}${queue(1, 23)}tensorfold:preemptions_total 86\ntensorfold:requests_requeued_total 0\n`)).toMatchObject({
+      running: 0, waiting: 0, background: 24, counters: { preempted: 0 },
+    })
+    // one request, alone on the engine
+    expect(read(open(1) + queue(1, 23))).toMatchObject({ running: 1, waiting: 0, background: 23 })
+    // more requests than lanes: two really wait, in front of the server's own tasks
+    expect(read(open(6) + queue(4, 3002))).toMatchObject({ running: 4, waiting: 2, background: 3000 })
+    // a request that lost its lane for memory is still counted as preempted
+    expect(read(`${open(6)}${queue(4, 2)}tensorfold:preemptions_total 90\ntensorfold:requests_requeued_total 4\n`)).toMatchObject({ running: 4, waiting: 2, background: 0, counters: { preempted: 4 } })
+    // versions that don't publish the open requests: as they report it
+    expect(read(queue(4, 9))).toMatchObject({ running: 4, waiting: 9, background: null })
   })
 
   it('takes the share of every lane’s window where an engine has no pool', () => {
@@ -78,7 +95,7 @@ describe('readEngine', () => {
 })
 
 const reading = (over: Partial<Omit<EngineReading, 'counters'>> & { counters?: Partial<EngineReading['counters']> } = {}): EngineReading => ({
-  running: 1, waiting: 0, kv: 0.1, generated: 0, ...over,
+  running: 1, waiting: 0, background: null, kv: 0.1, generated: 0, ...over,
   counters: { prompt: 0, cached: 0, drafted: null, accepted: null, ttft_sum: 0, ttft_count: 0, requests: 0, failed: 0, refused: 0, client_left: 0, preempted: 0, ...over.counters },
 })
 // on a slot (and a 1 h step) boundary

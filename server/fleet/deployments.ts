@@ -255,7 +255,7 @@ export class DeploymentManager {
         ...d, tokensPerSec: engine ?? rates.get(d.id)?.tokensPerSec ?? 0,
         tokensPerSecFrom: engine !== null ? 'engine' : hasCounter(d.engine) && this.counters.pending(d.id, this.now()) ? 'pending' : 'gateway',
         requestsPerSec: rates.get(d.id)?.requestsPerSec ?? 0, decodeTokensPerSec: this.speeds.get(d.id) ?? null,
-        running: now?.running ?? null, waiting: now?.waiting ?? null, kvPct: now?.kv == null ? null : now.kv * 100,
+        running: now?.running ?? null, waiting: now?.waiting ?? null, background: now?.background ?? null, kvPct: now?.kv == null ? null : now.kv * 100,
       }
     }
     const mem = new Map(this.host.nodes().map((n) => [n.id, n.memUsedGB ?? 0]))

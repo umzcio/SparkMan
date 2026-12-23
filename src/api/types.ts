@@ -116,6 +116,11 @@ export interface Deployment {
   /** requests its engine is working on, and holding until there is room; null when the engine doesn't say */
   running?: number | null
   waiting?: number | null
+  /**
+   * tasks of the engine's own beside them, running or queued (TensorFold prepares each chat's next turn while idle);
+   * null when the engine doesn't tell them apart
+   */
+  background?: number | null
   /** share of the KV cache that requests hold, 0–100; null when the engine doesn't say */
   kvPct?: number | null
   /** set when the user's launch scripts run it */

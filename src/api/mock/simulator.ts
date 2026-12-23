@@ -1262,6 +1262,7 @@ export class Simulator {
       requestsPerSec: load * d.peakRps,
       running: engine?.running ?? null,
       waiting: engine?.waiting ?? null,
+      background: engine && d.engine === 'TensorFold' ? 3 + Math.round(30 * noise(this.seed, d.id, 'background', Math.floor(this.now() / 60_000))) : null,
       kvPct: engine?.kvPct ?? null,
       ...(d.launcherId ? { launcherId: d.launcherId } : {}),
     }
