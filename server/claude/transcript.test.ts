@@ -57,14 +57,34 @@ describe('TranscriptReader', () => {
     expect(read([user('What does [Image #1] mean?')])).toMatchObject([{ text: 'What does [Image #1] mean?' }])
   })
 
-  it('shows messages that wait for Claude, but not what programs queue', () => {
+  it('shows messages that wait for Claude, but not what programs and other sessions queue', () => {
     const queue = (operation: string, content?: string) => ({ type: 'queue-operation', operation, content })
     expect(read([queue('enqueue', 'and the logs?'), queue('remove', 'and the logs?')])).toEqual([
       { kind: 'queued', on: true, text: 'and the logs?' },
       { kind: 'queued', on: false, text: 'and the logs?' },
     ])
-    expect(read([queue('enqueue', '<task-notification><summary>x</summary></task-notification>'), queue('dequeue')])).toEqual([])
-    expect(read([queue('popAll')])).toEqual([{ kind: 'queued', on: false }])
+    expect(read([queue('enqueue', '<task-notification>\n<summary>x</summary></task-notification>'), queue('enqueue', '<cross-session-message from="docs">hi</cross-session-message>'), queue('enqueue'), queue('dequeue')])).toEqual([])
+    expect(read([queue('enqueue', 'one'), queue('popAll')]).at(-1)).toEqual({ kind: 'queued', on: false })
+  })
+
+  it('knows a message that waited until Claude was done: only its text says that it is no longer queued', () => {
+    const queue = (operation: string, content?: string) => ({ type: 'queue-operation', operation, content })
+    const files = 'Attached files, saved on this host:\n- @"/data/files/s1/a.csv" (3 bytes)'
+    expect(read([queue('enqueue', 'yes'), queue('enqueue', files), queue('dequeue'), user('yes, or no?', { uuid: 'u0' }), user('yes'), queue('dequeue'), user(files, { uuid: 'u2' })])).toEqual([
+      { kind: 'queued', on: true, text: 'yes' },
+      { kind: 'queued', on: true, text: 'Attached files' },
+      { kind: 'user', text: 'yes, or no?', uuid: 'u0' },
+      { kind: 'queued', on: false, text: 'yes' },
+      { kind: 'user', text: 'yes', uuid: 'u1' },
+      { kind: 'queued', on: false, text: 'Attached files' },
+      { kind: 'user', text: '', uuid: 'u2', files: [{ name: 'a.csv', size: 3 }] },
+    ])
+    // a shell command comes in a tag, and what Claude Code scheduled itself on a line that isn't shown
+    expect(read([queue('enqueue', 'df -h'), user('<bash-input>df -h</bash-input>')]).filter((e) => e.kind === 'queued' && !e.on)).toHaveLength(1)
+    expect(read([queue('enqueue', 'Look again'), user('Look again', { isMeta: true })]).at(-1)).toEqual({ kind: 'queued', on: false, text: 'Look again' })
+    expect(read([queue('enqueue', '/compact logs'), user('<command-name>/compact</command-name>\n<command-args>logs</command-args>')]).filter((e) => e.kind === 'queued' && !e.on)).toHaveLength(1)
+    // two that waited can come as one message
+    expect(read([queue('enqueue', 'one'), queue('enqueue', 'two'), user('one\ntwo')]).filter((e) => e.kind === 'queued' && !e.on)).toHaveLength(2)
   })
 
   it('says where the conversation went back to an earlier message', () => {

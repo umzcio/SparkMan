@@ -197,7 +197,7 @@ export class FakeTerminals extends Terminals {
         }
         const images = text.match(/\[Image #\d+\]/g)?.length ?? 0
         if (busy) {
-          write({ type: 'queue-operation', operation: 'enqueue', content: text })
+          write({ type: 'queue-operation', operation: 'enqueue', content: text }, { type: 'queue-operation', operation: 'enqueue', content: '<cross-session-message from="another">Done here.</cross-session-message>' })
           later(() => write({ type: 'queue-operation', operation: 'remove', content: text }, { type: 'attachment', uuid: nextUuid(), attachment: { type: 'queued_command', prompt: text, commandMode: 'prompt', origin: { kind: 'human' } } }, words('I’ll do that next.')), 2500)
           return
         }

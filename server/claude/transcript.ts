@@ -97,12 +97,15 @@ function systemLine(d: Line): AgentEvent[] {
   }
 }
 
-/** Somebody wrote while Claude was working; what programs queue isn't a message. */
-function queueLine(d: Line): AgentEvent[] {
-  const text = typeof d.content === 'string' ? d.content.trim() : ''
-  if (d.operation === 'popAll') return [{ kind: 'queued', on: false }]
-  if (!text || /^<[a-z-]+>/.test(text)) return []
-  return [{ kind: 'queued', on: d.operation === 'enqueue', text: splitFiles(text.replace(/\[Image #\d+\] ?/g, '')).text || 'Attached files' }]
+/** Without the tags Claude Code puts around what was written, such as `<bash-input>`. */
+const bare = (s: string): string => s.replace(/<\/?[a-z][\w-]*(?:\s[^<>]*)?>/g, '\n').trim()
+
+/** What somebody wrote while Claude was working; null for what programs and other sessions queue: `<task-notification>` … */
+function queuedText(content: unknown): string | null {
+  const raw = typeof content === 'string' ? content.trim() : ''
+  if (!raw || /^<[a-z]+(?:-[a-z]+)+[\s>]/.test(raw)) return null
+  const said = userText(raw.replace(/\[Image #\d+\] ?/g, ''), undefined)[0]
+  return said?.kind === 'user' && said.text ? said.text : 'Attached files'
 }
 
 /** The kinds of line that can show up in a chat; the rest (most of the file) isn't worth parsing. */
@@ -122,11 +125,45 @@ export class TranscriptReader {
   private lastAssistant = ''
   private model = ''
   private mode = ''
+  /** messages Claude hasn't got to */
+  private queued: Array<{ raw: string; text: string }> = []
   /** the last thing said in a terminal, not in a session run by a program: when, and which number it has */
   terminal: Said = { ts: 0, seq: 0 }
 
   constructor(opts: { agent?: boolean } = {}) {
     this.agent = opts.agent === true
+  }
+
+  private queue(d: Line): AgentEvent[] {
+    if (d.operation === 'popAll') {
+      this.queued = []
+      return [{ kind: 'queued', on: false }]
+    }
+    const text = queuedText(d.content)
+    if (text === null) return []
+    const raw = bare(d.content as string)
+    if (d.operation !== 'enqueue') return this.unqueue((q) => q === raw, 1)
+    this.queued.push({ raw, text })
+    return [{ kind: 'queued', on: true, text }]
+  }
+
+  private unqueue(is: (raw: string) => boolean, most = Infinity): AgentEvent[] {
+    const out: AgentEvent[] = []
+    this.queued = this.queued.filter((q) => {
+      if (out.length >= most || !is(q.raw)) return true
+      out.push({ kind: 'queued', on: false, text: q.text })
+      return false
+    })
+    return out
+  }
+
+  /** One that waited until Claude was done isn't named when its turn comes: its text is there, as a message of its own or in one. */
+  private arrived(d: Line, events: AgentEvent[]): AgentEvent[] {
+    if (this.queued.length === 0 || d.type !== 'user') return events
+    const c = d.message?.content
+    const raw = typeof c === 'string' ? c : Array.isArray(c) ? (c as Block[]).map((x) => (x.type === 'text' ? (x.text ?? '') : '')).join('\n') : ''
+    const lines = ['', bare(raw), ...events.map((e) => (e.kind === 'user' ? e.text : '')), ''].join('\n')
+    return [...this.unqueue((q) => lines.includes(`\n${q}\n`)), ...events]
   }
 
   /** `at` is where the line starts in the file: with it, a number means the same event however often the file is read. */
@@ -139,7 +176,7 @@ export class TranscriptReader {
       return []
     }
     if (!this.agent && d.isSidechain) return []
-    const events = this.events(d)
+    const events = this.arrived(d, this.events(d))
     if (d.uuid) this.turnOf.set(d.uuid, this.turn)
     const ts = Date.parse(d.timestamp ?? '') || 0
     if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.length > 0) this.terminal = { ts, seq: at + events.length }
@@ -160,7 +197,7 @@ export class TranscriptReader {
         return a.origin?.kind === 'peer' ? [fromSession(a.prompt)] : userText(a.prompt, undefined)
       }
       case 'queue-operation':
-        return queueLine(d)
+        return this.queue(d)
       case 'user': {
         const out = userLine(d)
         if (!out.some((e) => e.kind === 'user')) {
