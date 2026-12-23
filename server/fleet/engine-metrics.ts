@@ -54,10 +54,14 @@ const MIN_SPAN_MS = 10_000
 /** Tokens per second per deployment, from successive counter readings. */
 export class TokenCounters {
   private samples = new Map<string, { t: number; v: number }[]>()
+  /** since when a rate may be on its way: the last time a counter was read, or the first time it was asked; null: it has none */
+  private waiting = new Map<string, number | null>()
 
-  /** A reading; null when the engine didn't answer or has no counter, which forgets the deployment. */
-  record(id: string, t: number, v: number | null): void {
-    if (v === null) {
+  /** A reading: null when the engine has no counter, undefined when it didn't answer. Either forgets the ones before. */
+  record(id: string, t: number, v: number | null | undefined): void {
+    if (v === null) this.waiting.set(id, null)
+    else if (v !== undefined || !this.waiting.has(id)) this.waiting.set(id, t)
+    if (v == null) {
       this.samples.delete(id)
       return
     }
@@ -71,7 +75,13 @@ export class TokenCounters {
 
   /** Forget deployments that are gone. */
   keep(ids: Set<string>): void {
-    for (const id of this.samples.keys()) if (!ids.has(id)) this.samples.delete(id)
+    for (const m of [this.samples, this.waiting]) for (const id of m.keys()) if (!ids.has(id)) m.delete(id)
+  }
+
+  /** Whether a missing rate just isn't known yet: it takes two readings, after a start or a reading that failed. */
+  pending(id: string, now: number): boolean {
+    const since = this.waiting.get(id)
+    return since === undefined || (since !== null && now - since < WINDOW_MS)
   }
 
   rate(id: string): number | null {

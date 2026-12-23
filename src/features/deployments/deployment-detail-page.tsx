@@ -32,7 +32,7 @@ function Tiles({ d, h, range }: { d: Deployment | undefined; h: DeploymentHistor
     <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
       <StatTile
         className="enter-fade-up" style={stagger(0)} testId="tile-tps" label="Throughput" icon={Gauge} tone="brand"
-        value={<Ticker value={d?.tokensPerSec ?? null} format={(v) => (v == null ? DASH : formatCompact(v))} />}
+        value={<Ticker value={d && d.tokensPerSecFrom !== 'pending' ? d.tokensPerSec : null} format={(v) => (v == null ? DASH : formatCompact(v))} />}
         hint={t.generatedTokens === null ? 'tok/s, all requests together' : `tok/s · ${formatCompact(t.generatedTokens)} tokens ${over}`}
       />
       <StatTile
@@ -71,7 +71,7 @@ function Charts({ d, h, range }: { d: Deployment | undefined; h: DeploymentHisto
   const plain = { format: (v: number) => formatCompact(v) }
   // a chart only for what this engine reports
   const charts = [
-    { key: 'tokensPerSec' as const, title: 'Throughput (tok/s)', label: 'Generated', icon: Gauge, color: 'var(--gpu)', ...plain, current: now(d?.tokensPerSec, formatTokS) },
+    { key: 'tokensPerSec' as const, title: 'Throughput (tok/s)', label: 'Generated', icon: Gauge, color: 'var(--gpu)', ...plain, current: now(d?.tokensPerSecFrom === 'pending' ? null : d?.tokensPerSec, formatTokS) },
     { key: 'running' as const, title: 'Requests running', label: 'Running', icon: Play, color: 'var(--level-info)', ...plain, current: now(d?.running, count) },
     { key: 'waiting' as const, title: 'Requests waiting', label: 'Waiting', icon: Hourglass, color: 'var(--power)', ...plain, current: now(d?.waiting, count) },
     { key: 'kvPct' as const, title: 'KV cache', label: 'Held by requests', icon: MemoryStick, color: 'var(--memory)', ...pct, current: now(d?.kvPct, (v) => formatPercent(v)) },

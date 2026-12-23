@@ -28,6 +28,8 @@ interface Discovered {
 const PROBE_MS = 2500
 /** unified memory in use above which a group member counts as holding part of a model */
 const LOADED_GB = 20
+/** Ollama has no token counter, and llama-swap's would mix every model it fronts */
+const hasCounter = (engine: string) => engine !== 'Ollama' && engine !== 'llama-swap'
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^-|-$/g, '')
 
 /** after a SparkMan start, how long a node that hasn't reported yet keeps its routes */
@@ -214,8 +216,7 @@ export class DeploymentManager {
   private async sampleEngines(): Promise<void> {
     const servers = new Map<string, { url: string; model: string }>()
     for (const { name, target: t } of this.targets()) {
-      // Ollama has no counter; llama-swap's would mix every model it fronts
-      if (t.engine !== 'Ollama' && t.engine !== 'llama-swap' && !servers.has(t.deploymentId)) servers.set(t.deploymentId, { url: t.baseUrl.replace(/\/v1$/, '') + '/metrics', model: name })
+      if (hasCounter(t.engine) && !servers.has(t.deploymentId)) servers.set(t.deploymentId, { url: t.baseUrl.replace(/\/v1$/, '') + '/metrics', model: name })
     }
     const ids = new Set(servers.keys())
     this.counters.keep(ids)
@@ -227,7 +228,8 @@ export class DeploymentManager {
         const res = await this.fetch(url, { headers: this.engineAuth(id), signal: AbortSignal.timeout(PROBE_MS) }).catch(() => null)
         const text = res?.ok ? await res.text().catch(() => null) : null
         const m = text === null ? null : parseMetrics(text)
-        this.counters.record(id, t, m && generatedTokens(m))
+        // one that answers without metrics has no counter; one that doesn't answer may again next time
+        this.counters.record(id, t, m ? generatedTokens(m) : res && res.status < 500 && !res.ok ? null : undefined)
         this.engineUsage.record(id, model, t, m && engineCounts(m))
         this.engineStats.record(id, t, m && readEngine(m))
       }),
@@ -250,7 +252,8 @@ export class DeploymentManager {
       const engine = this.counters.rate(d.id)
       const now = this.engineStats.latest(d.id)
       return {
-        ...d, tokensPerSec: engine ?? rates.get(d.id)?.tokensPerSec ?? 0, tokensPerSecFrom: engine === null ? 'gateway' : 'engine',
+        ...d, tokensPerSec: engine ?? rates.get(d.id)?.tokensPerSec ?? 0,
+        tokensPerSecFrom: engine !== null ? 'engine' : hasCounter(d.engine) && this.counters.pending(d.id, this.now()) ? 'pending' : 'gateway',
         requestsPerSec: rates.get(d.id)?.requestsPerSec ?? 0, decodeTokensPerSec: this.speeds.get(d.id) ?? null,
         running: now?.running ?? null, waiting: now?.waiting ?? null, kvPct: now?.kv == null ? null : now.kv * 100,
       }

@@ -28,7 +28,7 @@ function TargetSummary({ target }: { target: BenchTarget }) {
       <div className="font-medium">{d.displayName}</div>
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="secondary">{d.engine}</Badge>
-        <Badge variant="outline" className="font-mono">{d.quant}</Badge>
+        {d.quant && <Badge variant="outline" className="font-mono">{d.quant}</Badge>}
         <Badge variant="outline" className="font-mono">{formatContextSize(d.contextLength)} ctx</Badge>
         <Badge variant="outline" className="font-mono">:{d.port}</Badge>
       </div>

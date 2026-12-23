@@ -30,4 +30,25 @@ describe('TokenCounters', () => {
     c.record('a', 135_000, null)
     expect(c.rate('a')).toBeNull()
   })
+
+  it('tells a rate that is still coming from a counter that is not there', () => {
+    const c = new TokenCounters()
+    expect(c.pending('a', 0)).toBe(true)
+    c.record('a', 0, 1000)
+    expect(c.pending('a', 0)).toBe(true)
+    c.record('a', 15_000, 1600)
+    // one missed reading, then it is back
+    c.record('a', 30_000, undefined)
+    expect([c.rate('a'), c.pending('a', 30_000)]).toEqual([null, true])
+    // gone quiet for good
+    expect(c.pending('a', 75_000)).toBe(false)
+    c.record('b', 0, undefined)
+    c.record('b', 45_000, undefined)
+    expect([c.pending('b', 45_000), c.pending('b', 60_000)]).toEqual([true, false])
+    // it answered, without a counter
+    c.record('c', 0, null)
+    expect(c.pending('c', 0)).toBe(false)
+    c.keep(new Set(['a']))
+    expect(c.pending('c', 0)).toBe(true)
+  })
 })

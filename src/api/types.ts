@@ -87,8 +87,11 @@ export interface Deployment {
   createdAt: number
   /** generated tokens/s over the last minute, all requests together */
   tokensPerSec: number
-  /** where tokensPerSec came from: the engine's own counter, or gateway traffic only (engines without one) */
-  tokensPerSecFrom?: 'engine' | 'gateway'
+  /**
+   * where tokensPerSec came from: the engine's own counter, or gateway traffic only (engines without one);
+   * `pending`: not known yet, because the counter hasn't been read twice
+   */
+  tokensPerSecFrom?: 'engine' | 'gateway' | 'pending'
   requestsPerSec: number
   /** how fast one request generates, from its recent streamed gateway requests; null before there are any */
   decodeTokensPerSec?: number | null

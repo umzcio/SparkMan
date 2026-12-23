@@ -114,9 +114,9 @@ export function DeploymentsPage() {
                       </TableCell>
                       <TableCell
                         className="text-right font-mono tabular-nums"
-                        title={d.tokensPerSecFrom === 'gateway' ? 'Gateway traffic only: this engine reports no token counter' : undefined}
+                        title={d.tokensPerSecFrom === 'gateway' ? 'Gateway traffic only: this engine reports no token counter' : d.tokensPerSecFrom === 'pending' ? 'Not known yet: it takes two readings of the engine’s counter, 15 s apart' : undefined}
                       >
-                        {formatCompact(d.tokensPerSec)}
+                        {d.tokensPerSecFrom === 'pending' ? <span className="text-muted-foreground">—</span> : formatCompact(d.tokensPerSec)}
                         {d.tokensPerSecFrom === 'gateway' && <span className="text-muted-foreground">*</span>}
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums">

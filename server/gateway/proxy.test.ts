@@ -114,6 +114,18 @@ describe('gateway', () => {
     expect(down.db.requestsBetween(0, Date.now() + 1)[0]).toMatchObject({ status: 502, error: 'ECONNREFUSED' })
   })
 
+  it('502s when an engine dies in the middle of a reply, instead of passing on half of it as an answer', async () => {
+    const half = () => new Response(new ReadableStream({
+      start(ctrl) { ctrl.enqueue(new TextEncoder().encode('{"choices":[{"mess')) },
+      pull(ctrl) { ctrl.error(new TypeError('terminated')) },
+    }), { headers: { 'content-type': 'application/json' } })
+    const { db, post } = setup((async () => half()) as unknown as typeof fetch)
+    const res = await post('/v1/chat/completions', { model: 'qwen', messages: [] })
+    expect(res.status).toBe(502)
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe('Upstream for "qwen" broke off in the middle of its reply: terminated')
+    expect(db.requestsBetween(0, Date.now() + 1)).toMatchObject([{ status: 502, deploymentId: 'a', completionTokens: 0, error: 'broke off mid-reply: terminated' }])
+  })
+
   it('404s unknown models, rejects revoked keys and rate-limits', async () => {
     const { post, db, key, secret } = setup(vi.fn(async () => new Response('{}')) as unknown as typeof fetch)
     expect((await post('/v1/chat/completions', { model: 'nope' })).status).toBe(404)

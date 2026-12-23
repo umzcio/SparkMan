@@ -226,8 +226,17 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
       }
       const contentType = res.headers.get('content-type') ?? 'application/json'
       if (!stream || !res.body || !contentType.includes('event-stream')) {
-        const text = await res.text().catch(() => '')
-        release()
+        let text: string
+        try {
+          text = await res.text()
+        } catch (e) {
+          // it broke off in the middle of its reply: passed on with its 200, what came so far would look like an answer
+          const why = e instanceof Error ? e.message : String(e)
+          record({ ...base, status: 502, latencyMs: now() - started, ttftMs: null, promptTokens: 0, cachedTokens: 0, completionTokens: 0, error: `broke off mid-reply: ${why}`.slice(0, 200) }, key.name)
+          return oaiError(c, 502, `Upstream for "${model}" broke off in the middle of its reply: ${why}`, 'api_error')
+        } finally {
+          release()
+        }
         let usage: Usage | null = null
         try {
           usage = usageOf(JSON.parse(text))

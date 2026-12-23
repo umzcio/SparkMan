@@ -106,7 +106,8 @@ describe('DeploymentManager', () => {
     gw.addRequest({ ...req, ts: t - 2000, deploymentId: 'vllm-spark-01-qwen', status: 200, latencyMs: 3000, ttftMs: 3000, completionTokens: 900 })
     await m.refresh()
     const qwen = () => m.list().find((d) => d.model === 'qwen')!
-    expect(qwen()).toMatchObject({ tokensPerSec: 0, tokensPerSecFrom: 'gateway', decodeTokensPerSec: 40 })
+    // one reading makes no rate yet, which isn't the same as having no counter
+    expect(qwen()).toMatchObject({ tokensPerSec: 0, tokensPerSecFrom: 'pending', decodeTokensPerSec: 40 })
     t += 15_000
     generated += 900
     await m.refresh()

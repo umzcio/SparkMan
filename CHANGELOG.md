@@ -229,6 +229,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Gateway: when an engine dies in the middle of a reply that isn't streamed, the client gets a 502 that says so, and the
+  request is recorded as failed. It used to get an empty reply with status 200, which looked like an answer.
+- Deployments: after a restart of SparkMan, or one missed reading of an engine, tokens per second shows a dash until it is
+  known again. For up to a minute it showed 0 and said the engine had no token counter.
+- Quick benches: no empty badge for a deployment whose quantization isn't known.
 - Benchmarks: **Compare runs** no longer pairs quality runs that had different questions or scoring rules (suite v1 with v2,
   scoring v4 with v5), where item 12 of one isn't item 12 of the other. It says how many runs it left out. Items one run
   couldn't score (a failed request, a reply cut off before its answer) are left out of the pairing and counted; they used
