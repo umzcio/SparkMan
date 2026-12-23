@@ -180,14 +180,137 @@ test('rewinds files after previewing, and forks a session from a finished turn',
   await expect(page.getByTestId('permission-card').last()).toContainText('df -h /')
 })
 
-test('attaches an image to a message', async ({ page }) => {
+test('attaches pictures and other files, picked or dropped, and shows them in the chat', async ({ page }) => {
   await newSession(page)
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
-  await page.locator('input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png })
-  await expect(page.getByTestId('attachments').getByRole('img')).toHaveCount(1)
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  await page.locator('input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  const waiting = page.getByTestId('attachments')
+  await expect(waiting.getByRole('img', { name: 'dot.png' })).toBeVisible()
+
+  const dropped = await page.evaluateHandle(() => {
+    const d = new DataTransfer()
+    d.items.add(new File(['a,b\n1,2\n'], 'rates.csv', { type: 'text/csv' }))
+    d.items.add(new File(['x'], 'wrong.txt', { type: 'text/plain' }))
+    return d
+  })
+  const box = page.getByRole('textbox', { name: 'Message Claude' })
+  await box.dispatchEvent('dragenter', { dataTransfer: dropped })
+  await expect(page.getByTestId('drop-here')).toBeVisible()
+  await box.dispatchEvent('drop', { dataTransfer: dropped })
+  await expect(page.getByTestId('drop-here')).toHaveCount(0)
+  await waiting.getByRole('button', { name: 'Remove wrong.txt' }).click()
+  await expect(waiting).toContainText('rates.csv')
+  await expect(waiting).not.toContainText('wrong.txt')
+
   await send(page, 'what is this?')
-  await expect(page.getByTestId('user-message')).toContainText('1 image')
-  await expect(page.getByTestId('attachments')).toHaveCount(0)
+  const message = page.getByTestId('user-message')
+  await expect(message).toContainText('what is this?')
+  await expect(waiting).toHaveCount(0)
+  await expect(message.getByRole('img')).toHaveJSProperty('naturalWidth', 1)
+  const [download] = await Promise.all([page.waitForEvent('download'), message.getByRole('link', { name: 'rates.csv' }).click()])
+  expect(download.suggestedFilename()).toBe('rates.csv')
+})
+
+test('makes a photo smaller when it is too large to send', async ({ page }) => {
+  await newSession(page)
+  // noise doesn't compress: this comes out well above the limit
+  await page.locator('input[type=file]').evaluate(async (input: HTMLInputElement) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1600
+    const pen = canvas.getContext('2d')!
+    const px = pen.createImageData(1600, 1600)
+    for (let i = 0; i < px.data.length; i += 65_536) crypto.getRandomValues(px.data.subarray(i, Math.min(i + 65_536, px.data.length)))
+    for (let i = 3; i < px.data.length; i += 4) px.data[i] = 255
+    pen.putImageData(px, 0, 0)
+    const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'))
+    if (blob.size < 4_000_000) throw new Error(`only ${blob.size} bytes`)
+    const d = new DataTransfer()
+    d.items.add(new File([blob], 'photo.png', { type: 'image/png' }))
+    input.files = d.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await expect(page.getByTestId('attachments').getByRole('img', { name: 'photo.png' })).toBeVisible()
+  await send(page, 'and this?')
+  await expect(page.getByTestId('user-message').getByRole('img')).toBeVisible()
+})
+
+test('watches a session in a terminal, and reads along with its subagents', async ({ page }) => {
+  await page.goto('/claude')
+  const item = page.getByTestId('terminal-item').filter({ hasText: 'nightly-suite' })
+  await expect(item).toContainText('working for 4m · claude')
+  await expect(item.getByTitle('2 subagents at work')).toBeVisible()
+  await item.click()
+  const panel = page.getByTestId('terminal-panel')
+  await expect(panel).toContainText('tmux evals')
+  await expect(panel.getByTestId('user-message')).toHaveText('Is the suite still on schedule?')
+  // said while somebody watches
+  await expect(panel).toContainText('Task 39 of 89 is done too.')
+  await expect(page.getByRole('textbox', { name: 'Message Claude' })).toHaveCount(0)
+
+  await panel.getByTestId('tool-card').filter({ hasText: 'Compare with earlier runs' }).click()
+  await expect(panel).toContainText('general-purpose · Opus 5.5')
+  await expect(panel).toContainText('The task Claude gave it')
+  await expect(panel).toContainText('I’ll count finished tasks per hour')
+  await expect(panel.getByRole('button', { name: 'Stop this subagent' })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Back to the chat' }).click()
+  await panel.getByRole('button', { name: '1 finished' }).click()
+  await page.getByRole('button', { name: /Check the disk space/ }).click()
+  await expect(panel).toContainText('Finished. Claude has its answer.')
+})
+
+test('takes a session over from tmux, goes on with it, and puts it back', async ({ page }) => {
+  await page.goto('/claude')
+  await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
+  await page.getByRole('button', { name: 'Take over' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Claude isn’t working in it right now.')
+  await expect(dialog.getByRole('button', { name: 'Stop it and take over' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Take over' }).click()
+  await expect(page.getByTestId('notice')).toHaveText('Taken over from tmux docs')
+  await expect(page.getByTestId('terminal-item').filter({ hasText: 'docs' })).toHaveCount(0)
+  await expect(page.getByTestId('session-item').filter({ hasText: 'docs' })).toContainText('claude-work')
+  await expect(page.getByTestId('assistant-message')).toContainText('The guide is down from 14 steps to 9.')
+  await send(page, 'check the disk')
+  await page.getByTestId('permission-card').getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByTestId('turn-end')).toHaveCount(2)
+
+  await page.getByRole('button', { name: 'Back to tmux' }).click()
+  await expect(dialog).toContainText('claude --resume 7d1f0a52')
+  await dialog.getByRole('button', { name: 'Start it in tmux' }).click()
+  await expect(page.getByTestId('terminal-panel')).toContainText('tmux docs')
+  await expect(page.getByTestId('terminal-item').filter({ hasText: 'docs' })).toBeVisible()
+  await expect(page.getByTestId('session-item').filter({ hasText: 'docs' })).toHaveCount(0)
+})
+
+test('takes a working session over as soon as Claude is done', async ({ page }) => {
+  await page.goto('/claude')
+  await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()
+  await page.getByRole('button', { name: 'Take over' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Claude is working in it right now.')
+  await page.getByRole('button', { name: 'Take over when it’s done' }).click()
+  await expect(page.getByTestId('terminal-panel')).toContainText('It moves here as soon as Claude is done.')
+  await expect(page.getByTestId('notice')).toHaveText('Taken over from tmux tools')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('The rule is in place: weekly, four kept.')
+  await expect(page.getByRole('textbox', { name: 'Message Claude' })).toBeVisible()
+})
+
+test('says which subagent asks, and stops one of them', async ({ page }) => {
+  await newSession(page)
+  await send(page, 'use two subagents')
+  const card = page.getByTestId('permission-card')
+  await expect(card).toContainText('Subagent “Find the big logs” wants to use Bash')
+  const strip = page.getByTestId('subagents')
+  await strip.getByRole('button', { name: /Find the big logs/ }).click()
+  const panel = page.getByTestId('subagent-panel')
+  await expect(panel).toContainText('needs your OK')
+  await panel.getByRole('button', { name: 'Approve' }).click()
+  await expect(panel).toContainText('Three logs are over 1 GB.')
+  await panel.getByRole('button', { name: 'Back to the chat' }).click()
+  await strip.getByRole('button', { name: 'Check the old images' }).click()
+  await panel.getByRole('button', { name: 'Stop this subagent' }).click()
+  await panel.getByRole('button', { name: 'Back to the chat' }).click()
+  await expect(page.getByTestId('tool-card').filter({ hasText: 'Check the old images' })).toContainText('done')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('That is all I found.')
 })
 
 test('starts a session as the login you pick, and moves it to another one', async ({ page }) => {

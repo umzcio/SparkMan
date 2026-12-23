@@ -1,0 +1,165 @@
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createProfiles } from './profiles.ts'
+import { Terminals, type TakenOver } from './terminals.ts'
+
+const ID = '11111111-2222-4333-8444-555555555555'
+const OTHER = '11111111-2222-4333-8444-666666666666'
+
+describe('Terminals', () => {
+  let home: string
+  let alive: Set<number>
+  let ended: number[]
+  let tmuxCalls: string[][]
+  let tmuxAnswers: Record<string, string>
+  let taken: TakenOver[]
+  let t: Terminals
+
+  const session = (pid: number, more: object = {}, dir = '.claude') => {
+    mkdirSync(path.join(home, dir, 'sessions'), { recursive: true })
+    writeFileSync(path.join(home, dir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID, cwd: '/srv/docs', startedAt: 1000, entrypoint: 'cli', tmux: 'my docs:@1.%4', name: 'docs', status: 'idle', statusUpdatedAt: 2000, ...more }))
+    alive.add(pid)
+  }
+  const base = () => path.join(home, '.claude/projects/-srv-docs', ID)
+  const agent = (id: string, meta: object, lines: object[], at?: number) => {
+    mkdirSync(path.join(base(), 'subagents'), { recursive: true })
+    const file = path.join(base(), 'subagents', `agent-${id}`)
+    writeFileSync(`${file}.meta.json`, JSON.stringify({ agentType: 'Explore', description: `Agent ${id}`, ...meta }))
+    writeFileSync(`${file}.jsonl`, lines.map((l) => `${JSON.stringify(l)}\n`).join(''))
+    if (at !== undefined) utimesSync(`${file}.jsonl`, at / 1000, at / 1000)
+  }
+  const WORKING = { type: 'assistant', message: { stop_reason: 'tool_use', content: [] } }
+  const ANSWER = { type: 'assistant', message: { stop_reason: 'end_turn', content: [] } }
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(os.tmpdir(), 'terminals-'))
+    alive = new Set()
+    ended = []
+    tmuxCalls = []
+    tmuxAnswers = {}
+    taken = []
+    for (const [dir, state] of [['.claude', '.claude.json'], ['.claude-work', '.claude-work/.claude.json']]) {
+      mkdirSync(path.join(home, dir), { recursive: true })
+      writeFileSync(path.join(home, state), JSON.stringify({ oauthAccount: { emailAddress: 'ops@example.com' } }))
+    }
+    mkdirSync(path.dirname(base()), { recursive: true })
+    writeFileSync(`${base()}.jsonl`, `${JSON.stringify({ type: 'user', uuid: 'u', message: { content: 'hello' } })}\n`)
+    t = new Terminals({
+      profiles: createProfiles({ home, env: {} }),
+      pollMs: 10,
+      onTaken: (s) => taken.push(s),
+      host: {
+        alive: (pid) => alive.has(pid),
+        end: (pid) => {
+          ended.push(pid)
+          setTimeout(() => alive.delete(pid), 20)
+        },
+        tmux: async (args) => {
+          tmuxCalls.push(args)
+          if (args.at(-1) === 'Enter') session(99)
+          return tmuxAnswers[args[0]] ?? ''
+        },
+      },
+    })
+  })
+  afterEach(() => {
+    t.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it('finds the sessions in terminals, under the login they run as', () => {
+    session(1)
+    session(2, { sessionId: OTHER, name: 'api', status: 'busy', tmux: undefined }, '.claude-work')
+    expect(t.list()).toMatchObject([
+      { id: OTHER, title: 'api', profile: 'claude-work', state: 'working' },
+      { id: ID, title: 'docs', profile: 'claude', cwd: '/srv/docs', tmux: { session: 'my docs', pane: '%4' }, state: 'idle', since: 2000, taking: false },
+    ])
+    expect(t.list()[0].tmux).toBeUndefined()
+  })
+
+  it('leaves out what a program started, what has ended, and files it can’t read', () => {
+    session(1, { entrypoint: 'sdk-ts' })
+    session(2, { sessionId: OTHER })
+    alive.delete(2)
+    session(3, { sessionId: '../../etc' })
+    writeFileSync(path.join(home, '.claude/sessions/4.json'), '{"pid": 4, "sess')
+    expect(t.list()).toEqual([])
+  })
+
+  it('tells subagents at work from those that are done, stopped, or from an earlier run', () => {
+    agent('marked', { finished: true }, [WORKING], 5000)
+    agent('answered', {}, [WORKING, ANSWER], 5000)
+    agent('working', { model: 'inherit' }, [ANSWER, { type: 'user', message: { content: 'go on' } }], 5000)
+    agent('earlier', {}, [WORKING], 500)
+    agent('interrupted', {}, [WORKING, { type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }], 5000)
+    const states = (since: number | null) => Object.fromEntries(t.subagents(ID, since).map((a) => [a.id, a.state]))
+    expect(states(1000)).toEqual({ marked: 'done', answered: 'done', working: 'running', earlier: 'stopped', interrupted: 'stopped' })
+    // without a process nothing is at work
+    expect(states(null).working).toBe('stopped')
+    expect(t.subagents(ID, 1000).find((a) => a.id === 'working')?.model).toBeUndefined()
+  })
+
+  it('takes an idle session over once its process is gone', async () => {
+    session(1)
+    await t.take(ID, false)
+    expect(ended).toEqual([1])
+    expect(alive.has(1)).toBe(false)
+    expect(taken).toMatchObject([{ id: ID, title: 'docs', profile: 'claude', cwd: '/srv/docs', tmux: { pane: '%4' } }])
+    expect(taken[0].events[0].event).toMatchObject({ kind: 'user', text: 'hello' })
+  })
+
+  it('waits for Claude and its subagents, and can be told not to', async () => {
+    session(1, { status: 'busy' })
+    agent('a', {}, [WORKING], 5000)
+    await t.take(ID, true)
+    expect(t.list()[0].taking).toBe(true)
+    session(1)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ended).toEqual([])
+    t.cancel(ID)
+    agent('a', { finished: true }, [ANSWER])
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ended).toEqual([])
+    session(1, { status: 'busy' })
+    await t.take(ID, true)
+    session(1)
+    await expect.poll(() => taken.length).toBe(1)
+  })
+
+  it('doesn’t end a session that has no conversation to go on with', async () => {
+    session(1, { sessionId: OTHER })
+    await expect(t.take(OTHER, false)).rejects.toThrow('no conversation yet')
+    expect(ended).toEqual([])
+  })
+
+  const back = { id: ID, title: 'My docs!', profile: 'claude-work', cwd: '/srv/docs', mode: 'plan' as const, tmux: { session: 'docs', pane: '%4' } }
+  const typed = () => tmuxCalls.find((c) => c.includes('-l'))?.at(-1)
+
+  it('goes back to the window it came from when that waits at a prompt in the same folder', async () => {
+    tmuxAnswers['display-message'] = 'docs\nbash\n/srv/docs'
+    expect(await t.start(back)).toEqual({ session: 'docs', pane: '%4' })
+    expect(typed()).toBe(`CLAUDE_CONFIG_DIR='${path.join(home, '.claude-work')}' claude --resume ${ID} --permission-mode plan`)
+    expect(tmuxCalls.some((c) => c[0] === 'new-session')).toBe(false)
+  })
+
+  it('opens a new window when the old one is in use, and never starts tmux itself', async () => {
+    tmuxAnswers['display-message'] = 'docs\nvim\n/srv/docs'
+    await expect(t.start(back)).rejects.toThrow('tmux isn’t running')
+    tmuxAnswers['list-sessions'] = 'docs\nother'
+    tmuxAnswers['new-session'] = '%9'
+    expect(await t.start({ ...back, profile: 'claude', mode: 'default' })).toEqual({ session: 'docs-2', pane: '%9' })
+    expect(typed()).toBe(`claude --resume ${ID}`)
+    expect(tmuxCalls.find((c) => c[0] === 'new-session')).toEqual(expect.arrayContaining(['-c', '/srv/docs']))
+  })
+
+  it('opens only transcripts of sessions and subagents, by their ids', () => {
+    agent('a1', {}, [ANSWER])
+    expect(t.feed(ID)).not.toBeNull()
+    expect(t.feed(ID, 'a1')).not.toBeNull()
+    expect(existsSync(`${base()}.jsonl`)).toBe(true)
+    for (const [id, a] of [['../x'], [OTHER], [ID, '../../../x'], [ID, 'nobody']] as [string, string?][]) expect(t.feed(id, a)).toBeNull()
+    appendFileSync(`${base()}.jsonl`, '')
+  })
+})

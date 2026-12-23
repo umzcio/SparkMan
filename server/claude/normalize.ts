@@ -10,7 +10,7 @@ export interface NormalizeContext {
   lastAssistantUuid: string
 }
 
-function resultText(content: unknown): string {
+export function resultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
     return content
@@ -21,7 +21,7 @@ function resultText(content: unknown): string {
   return content == null ? '' : JSON.stringify(content)
 }
 
-const clip = (s: string) => (s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}\n… (${s.length - MAX_RESULT_CHARS} more characters)` : s)
+export const clip = (s: string) => (s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}\n… (${s.length - MAX_RESULT_CHARS} more characters)` : s)
 const notice = (level: NoticeLevel, source: string, text: string): AgentEvent => ({ kind: 'notice', level, source, text })
 
 type Sys = Extract<SDKMessage, { type: 'system' }>

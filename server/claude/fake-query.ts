@@ -1,5 +1,6 @@
 import type { PermissionResult, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ClaudeMode } from '../../src/host-sessions/protocol.ts'
+import type { FakeTerminals } from './fake-terminals.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
 type Q = AgentQuery
@@ -42,9 +43,10 @@ const accountFor = (configDir = '') => (configDir.endsWith('claude-work') ? { em
  * the e2e suite never spend money. A default turn streams a sentence, calls Bash (asking permission
  * when the mode would) and reports a result with cost. Keywords in the prompt script other paths:
  * "/cmd" local command output · "ask me" AskUserQuestion · plan mode ExitPlanMode · "todo" TodoWrite ·
- * "edit" an Edit diff · "task" a background subagent task · "think" a thinking block.
+ * "edit" an Edit diff · "task" a background subagent task · "subagents" two at once, one of which asks ·
+ * "think" a thinking block.
  */
-export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
+export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerminals, 'subagent'> } = {}): QueryFn {
   const delay = opts.delayMs ?? 0
   const sleep = (n = 1) => (delay > 0 ? new Promise((r) => setTimeout(r, delay * n)) : Promise.resolve())
 
@@ -63,8 +65,8 @@ export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
     const sessionId = options.sessionId ?? options.resume ?? 'fake-session'
     const msg = (m: Record<string, unknown>) =>
       ({ session_id: sessionId, uuid: `${sessionId}-${Math.random().toString(36).slice(2)}`, parent_tool_use_id: null, ...m }) as unknown as SDKMessage
-    const ask = async (tool: string, input: Record<string, unknown>, toolUseId: string): Promise<PermissionResult> => {
-      const d = (await options.canUseTool!(tool, input, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_${toolUseId}` })) ?? { behavior: 'deny', message: 'No decision' }
+    const ask = async (tool: string, input: Record<string, unknown>, toolUseId: string, agentID?: string): Promise<PermissionResult> => {
+      const d = (await options.canUseTool!(tool, input, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_${toolUseId}`, ...(agentID ? { agentID } : {}) })) ?? { behavior: 'deny', message: 'No decision' }
       if (d.behavior === 'allow') for (const u of d.updatedPermissions ?? []) if (u.type === 'setMode') mode = u.mode as ClaudeMode
       return d
     }
@@ -140,6 +142,28 @@ export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
       yield* say(`msg_${t}b`, status === 'stopped' ? 'The survey was stopped.' : 'Every node is under 70% GPU memory.')
     }
 
+    async function* subagentsTurn(t: number): AsyncGenerator<SDKMessage> {
+      const cwd = options.cwd ?? '/'
+      const logs = { id: `logs${t}`, name: 'Find the big logs', toolUseId: `toolu_logs_${t}`, prompt: 'Find log files over 1 GB that can be rotated. Don’t delete anything.' }
+      const images = { id: `images${t}`, name: 'Check the old images', toolUseId: `toolu_images_${t}`, prompt: 'List container images nobody uses any more.' }
+      yield* say(`msg_${t}a`, 'I’ll look at the logs and the images at the same time.')
+      for (const a of [logs, images]) {
+        opts.agents?.subagent(sessionId, cwd, { ...a, text: a === logs ? 'I’ll list the largest files first.' : 'Listing the images.' })
+        yield toolUse(`msg_${t}b`, a.toolUseId, 'Agent', { description: a.name, subagent_type: 'general-purpose', prompt: a.prompt })
+        yield msg({ type: 'system', subtype: 'task_started', task_id: a.id, tool_use_id: a.toolUseId, description: a.name, subagent_type: 'general-purpose' })
+      }
+      const end = function* (a: typeof logs, status: string, text: string) {
+        opts.agents?.subagent(sessionId, cwd, { ...a, text, done: true })
+        yield msg({ type: 'system', subtype: 'task_notification', task_id: a.id, tool_use_id: a.toolUseId, status, output_file: '', summary: text })
+        yield toolResult(a.toolUseId, text)
+      }
+      const d = await ask('Bash', { command: 'du -ah /var/log | sort -h | tail -20', description: 'List the largest log files' }, `toolu_du_${t}`, logs.id)
+      yield* end(logs, 'completed', d.behavior === 'allow' ? 'Three logs are over 1 GB.' : 'I wasn’t allowed to list the files.')
+      for (let i = 0; i < 40 && !stopped.has(images.id) && !interrupted; i++) await sleep(1)
+      yield* end(images, stopped.has(images.id) ? 'stopped' : 'completed', stopped.has(images.id) ? 'Stopped by the operator' : 'Two images are unused.')
+      yield* say(`msg_${t}c`, 'That is all I found.')
+    }
+
     async function* bashTurn(t: number): AsyncGenerator<SDKMessage> {
       const messageId = `msg_fake_${t}a`
       const toolUseId = `toolu_fake_${t}`
@@ -182,6 +206,7 @@ export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
       else if (mode === 'plan') yield* planTurn(t)
       else if (lower.includes('todo')) yield* todoTurn(t)
       else if (lower.includes('edit')) yield* editTurn(t)
+      else if (lower.includes('subagents')) yield* subagentsTurn(t)
       else if (lower.includes('task')) yield* taskTurn(t)
       else yield* bashTurn(t)
       if (interrupted) {

@@ -1,3 +1,4 @@
+import type { SavedFile } from './files.ts'
 import type {
   Capabilities,
   ContextUsage,
@@ -40,7 +41,8 @@ export interface HostSession {
   subscribe(fn: (env: EventEnvelope) => void): () => void
   eventsAfter(after: number): EventEnvelope[]
   allEvents(): EventEnvelope[]
-  send(text: string, images?: ImageAttachment[]): void
+  /** `saved`: what came with it and is on this host now */
+  send(text: string, images?: ImageAttachment[], saved?: { pictures: string[]; files: SavedFile[] }): void
   decide(requestId: string, body: PermissionDecisionBody): boolean
   setMode(mode: HostMode): Promise<void>
   setModel(model: string): Promise<void>
@@ -58,5 +60,9 @@ export interface HostSession {
   rewind(userUuid: string, dryRun: boolean): Promise<RewindResult>
   plugins(): Promise<PluginInfo[]>
   pluginAction(id: string, action: PluginActionBody['action']): Promise<void>
+  /** what the list shows of a session at work */
+  readonly activity: { asks: boolean; /** when its process started; null without one */ since: number | null }
+  /** end its process (it must be idle), so that something else can go on with the conversation */
+  release(): Promise<void>
   close(): void
 }

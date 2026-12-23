@@ -13,6 +13,16 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: **sessions in terminals**. The page finds the Claude Code sessions people run in terminals on the host and shows
+  what is said in them as it happens. **Take over** ends one in its terminal, now or as soon as Claude is done, and goes on
+  with the same conversation here; **Back to tmux** does the reverse. A conversation never runs in both places at once.
+  API: `GET /api/claude/terminals`, `POST /api/claude/terminals/:id/take`, `POST /api/claude/sessions/:id/terminal`.
+- Claude: **subagents**. Those at work are named above the chat, in the session list as a count, and each can be opened to
+  read its task and everything it says. A permission request says which subagent asks, and one subagent can be stopped
+  without stopping the others.
+- Claude and Codex: **attach any file**, up to 10 per message and 25 MB each: pick them, paste them, or drop them on the
+  chat. They are kept in the data folder of the host, and the agent gets their paths. Photos that are too large are made
+  smaller instead of refused, and sent pictures show in the chat.
 - Claude: **choose the login**. A host with several Claude Code logins (`~/.claude` and any `~/.claude-<name>`) offers them
   when you start a session, each with its plan, organization and address, and the session list says which one a session
   uses. An open session can move to another login and goes on with the same conversation, when both keep their history in

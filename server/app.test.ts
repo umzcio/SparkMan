@@ -151,8 +151,26 @@ describe('SDK feature routes', () => {
     const send = (body: unknown) => app.request(`/api/claude/sessions/${s.id}/messages`, json(body))
     expect((await send({ text: '', images: [{ mediaType: 'image/svg+xml', data: 'aGk=' }] })).status).toBe(400)
     expect((await send({ text: '', images: [{ mediaType: 'image/png', data: 'not base64!' }] })).status).toBe(400)
-    expect((await send({ text: '', images: Array.from({ length: 5 }, () => ({ mediaType: 'image/png', data: 'aGk=' })) })).status).toBe(400)
+    expect((await send({ text: '', images: Array.from({ length: 8 }, () => ({ mediaType: 'image/png', data: 'aGk=' })), files: Array.from({ length: 3 }, () => ({ name: 'a', data: '' })) })).status).toBe(400)
+    expect((await send({ text: '', files: [{ name: ' ', data: 'aGk=' }] })).status).toBe(400)
+    expect((await send({ text: '', files: [{ name: 'a.txt', data: 'not base64!' }] })).status).toBe(400)
     expect((await send({ text: '', images: [{ mediaType: 'image/png', data: 'aGk=' }] })).status).toBe(202)
+  })
+
+  it('hands out what came with a message, pictures to look at and the rest as downloads', async () => {
+    const app = makeApp()
+    const { id } = await create(app)
+    const files = [{ name: '../page.html', data: Buffer.from('<script>1</script>').toString('base64') }]
+    expect((await app.request(`/api/claude/sessions/${id}/messages`, json({ text: '', images: [{ mediaType: 'image/png', data: 'aGk=' }], files }))).status).toBe(202)
+    const { events } = (await (await app.request(`/api/claude/sessions/${id}`)).json()) as SessionDetail
+    expect(events[0].event).toMatchObject({ kind: 'user', images: 1, pictures: ['picture.png'], files: [{ name: 'page.html', size: 18 }] })
+    const get = (name: string) => app.request(`/api/claude/sessions/${id}/files/${name}`)
+    const picture = await get('picture.png')
+    expect([picture.headers.get('content-type'), picture.headers.get('content-disposition'), await picture.text()]).toEqual(['image/png', 'inline', 'hi'])
+    const page = await get('page.html')
+    expect([page.headers.get('content-type'), page.headers.get('x-content-type-options')]).toEqual(['application/octet-stream', 'nosniff'])
+    expect(page.headers.get('content-disposition')).toMatch(/^attachment/)
+    for (const name of ['..%2F..%2Fsessions.json', '%2Fetc%2Fpasswd', '..', 'nothing.png']) expect((await get(name)).status, name).toBe(404)
   })
 
   it('serves capabilities, context, usage and MCP, and applies model / thinking / MCP changes', async () => {

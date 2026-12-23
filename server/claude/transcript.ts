@@ -1,0 +1,313 @@
+import { open, stat, type FileHandle } from 'node:fs/promises'
+import { isClaudeMode, type AgentEvent, type EventEnvelope } from '../../src/host-sessions/protocol.ts'
+import { splitFiles } from '../host-sessions/files.ts'
+import { clip, resultText } from './normalize.ts'
+
+/** One line of a Claude Code transcript (`~/.claude/projects/<folder>/<session>.jsonl`), as far as it is read here. */
+interface Line {
+  type?: string
+  subtype?: string
+  uuid?: string
+  parentUuid?: string | null
+  timestamp?: string
+  isMeta?: boolean
+  isSidechain?: boolean
+  isCompactSummary?: boolean
+  isApiErrorMessage?: boolean
+  origin?: { kind?: string }
+  message?: { id?: string; model?: string; content?: unknown }
+  attachment?: { type?: string; prompt?: unknown; commandMode?: string; origin?: { kind?: string } }
+  content?: unknown
+  level?: string
+  durationMs?: number
+  permissionMode?: string
+}
+
+type Block = { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean; content?: unknown }
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
+const tag = (s: string, name: string): string | undefined => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(s)?.[1].trim()
+const info = (source: string, text: string): AgentEvent => ({ kind: 'notice', level: 'info', source, text })
+
+const fromSession = (s: string): AgentEvent => info('message', `A message from ${/from-name="([^"]{1,60})"/.exec(s)?.[1] ?? 'another session'} arrived`)
+
+/** What a user line says: the person's own words, a command and its output, or a note from Claude Code itself. */
+function userText(raw: string, uuid: string | undefined, images = 0): AgentEvent[] {
+  const s = raw.replace(ANSI, '').trim()
+  const command = tag(s, 'command-name')
+  if (command) return [{ kind: 'user', text: [command, tag(s, 'command-args')].filter(Boolean).join(' ') }]
+  const out = tag(s, 'local-command-stdout') ?? tag(s, 'local-command-stderr')
+  if (out !== undefined) return out ? [{ kind: 'command_output', text: clip(out) }] : []
+  if (s.startsWith('<task-notification>')) return [info('task', tag(s, 'summary') ?? 'A background task ended')]
+  if (s.startsWith('[Request interrupted by user')) return [info('interrupted', 'Interrupted')]
+  const { text, files } = splitFiles(s.replace(/<\/?pasted_content\b[^>]*>\n?/g, '').trim())
+  if (!text && !images && files.length === 0) return []
+  return [{ kind: 'user', text, ...(uuid ? { uuid } : {}), ...(images ? { images } : {}), ...(files.length ? { files } : {}) }]
+}
+
+function userLine(d: Line): AgentEvent[] {
+  if (d.isCompactSummary) return []
+  const content = d.message?.content
+  if (typeof content === 'string') {
+    if (d.origin?.kind === 'peer') return [fromSession(content)]
+    return d.isMeta ? [] : userText(content, d.uuid)
+  }
+  if (!Array.isArray(content)) return []
+  const blocks = content as Block[]
+  const results = blocks.flatMap((b): AgentEvent[] => (b.type === 'tool_result' && b.tool_use_id ? [{ kind: 'tool_result', toolUseId: b.tool_use_id, content: clip(resultText(b.content)), isError: b.is_error === true }] : []))
+  if (results.length > 0 || d.isMeta) return results
+  return userText(blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).filter(Boolean).join('\n'), d.uuid, blocks.filter((b) => b.type === 'image').length)
+}
+
+function assistantLine(d: Line): AgentEvent[] {
+  const { id = d.uuid ?? '', content, model } = d.message ?? {}
+  if (!Array.isArray(content)) return []
+  return (content as Block[]).flatMap((b): AgentEvent[] => {
+    if (b.type === 'thinking' && b.thinking) return [{ kind: 'thinking', messageId: id, text: b.thinking }]
+    if (b.type === 'tool_use' && b.id) return [{ kind: 'tool_use', toolUseId: b.id, name: b.name ?? 'Tool', input: b.input ?? {} }]
+    if (b.type !== 'text' || !b.text) return []
+    if (d.isApiErrorMessage) return [{ kind: 'notice', level: 'warning', source: 'api', text: b.text }]
+    // Claude Code's own filler for a turn that had nothing to answer
+    return model === '<synthetic>' ? [] : [{ kind: 'assistant_text', messageId: id, text: b.text }]
+  })
+}
+
+function systemLine(d: Line): AgentEvent[] {
+  const text = typeof d.content === 'string' ? d.content : ''
+  switch (d.subtype) {
+    case 'turn_duration':
+      return [{ kind: 'turn_end', costUsd: 0, durationMs: d.durationMs ?? 0, isError: false, numTurns: 1 }]
+    case 'compact_boundary':
+      return [info('compact', 'Context compacted: earlier conversation was summarized to free up room.')]
+    case 'informational':
+      return text ? [{ kind: 'notice', level: d.level === 'warning' ? 'warning' : 'info', source: 'info', text }] : []
+    case 'scheduled_task_fire':
+      return text ? [info('schedule', text)] : []
+    case 'local_command':
+      return text ? userText(text, undefined) : []
+    default:
+      return []
+  }
+}
+
+/** The kinds of line that can show up in a chat; the rest (most of the file) isn't worth parsing. */
+const WANTED = /"type":"(?:user|assistant|system|attachment|permission-mode)"/
+
+/** Turns the lines of one transcript into the events the chat is drawn from. */
+export class TranscriptReader {
+  private readonly agent: boolean
+  /** which of the person's messages each entry came after, to notice when the conversation went back */
+  private readonly turnOf = new Map<string, number>()
+  private turn = 0
+  private lastAssistant = ''
+  private model = ''
+  private mode = ''
+
+  constructor(opts: { agent?: boolean } = {}) {
+    this.agent = opts.agent === true
+  }
+
+  /** `at` is where the line starts in the file: with it, a number means the same event however often the file is read. */
+  read(line: string, at: number): EventEnvelope[] {
+    if (!WANTED.test(line)) return []
+    let d: Line
+    try {
+      d = JSON.parse(line) as Line
+    } catch {
+      return []
+    }
+    if (!this.agent && d.isSidechain) return []
+    const events = this.events(d)
+    if (d.uuid) this.turnOf.set(d.uuid, this.turn)
+    const ts = Date.parse(d.timestamp ?? '') || 0
+    return events.map((event, i) => ({ seq: at + 1 + i, ts, event }))
+  }
+
+  private events(d: Line): AgentEvent[] {
+    switch (d.type) {
+      case 'permission-mode': {
+        if (!isClaudeMode(d.permissionMode) || d.permissionMode === this.mode) return []
+        this.mode = d.permissionMode
+        return [{ kind: 'mode', mode: d.permissionMode }]
+      }
+      case 'attachment': {
+        const a = d.attachment
+        if (a?.type !== 'queued_command' || typeof a.prompt !== 'string') return []
+        if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return userText(a.prompt, undefined)
+        return a.origin?.kind === 'peer' ? [fromSession(a.prompt)] : userText(a.prompt, undefined)
+      }
+      case 'user': {
+        const out = userLine(d)
+        if (!out.some((e) => e.kind === 'user')) {
+          // a finished tool call belongs to the turn: a fork before it would lose it
+          if (d.uuid && out.some((e) => e.kind === 'tool_result')) this.lastAssistant = d.uuid
+          return out
+        }
+        const from = d.parentUuid ? this.turnOf.get(d.parentUuid) : undefined
+        const back = !this.agent && from !== undefined && from < this.turn
+        this.turn += 1
+        return back ? [info('rewind', 'Went back to an earlier message here'), ...out] : out
+      }
+      case 'assistant': {
+        if (d.uuid) this.lastAssistant = d.uuid
+        const model = d.message?.model
+        const out = assistantLine(d)
+        if (!model || model === '<synthetic>' || model === this.model) return out
+        this.model = model
+        return [{ kind: 'model', model }, ...out]
+      }
+      case 'system': {
+        const out = systemLine(d)
+        if (d.subtype !== 'turn_duration' || !this.lastAssistant) return out
+        return [{ kind: 'checkpoint', assistantUuid: this.lastAssistant }, ...out]
+      }
+      default:
+        return []
+    }
+  }
+}
+
+const FIRST_READ = 3 * 1024 * 1024
+const MOST = 32 * 1024 * 1024
+/** enough to see what is going on, without reading a transcript of hundreds of MB */
+const ENOUGH = 60
+
+async function readRange(file: FileHandle, from: number, to: number): Promise<Buffer> {
+  const buf = Buffer.allocUnsafe(Math.max(0, to - from))
+  let got = 0
+  while (got < buf.length) {
+    const { bytesRead } = await file.read(buf, got, buf.length - got, from + got)
+    if (bytesRead === 0) break
+    got += bytesRead
+  }
+  return buf.subarray(0, got)
+}
+
+const nextTurn = () => new Promise<void>((r) => setImmediate(r))
+
+/** Reads whole lines out of `buf`, which starts at `from` in the file; says where the first unfinished line starts. */
+async function readLines(reader: TranscriptReader, buf: Buffer, from: number, out: EventEnvelope[]): Promise<number> {
+  let at = 0
+  let since = 0
+  for (let nl = buf.indexOf(10, at); nl >= 0; nl = buf.indexOf(10, at)) {
+    if (nl > at) for (const e of reader.read(buf.toString('utf8', at, nl), from + at)) out.push(e)
+    since += nl - at
+    at = nl + 1
+    // the page and everybody else's requests go on in between
+    if (since > 1024 * 1024) {
+      since = 0
+      await nextTurn()
+    }
+  }
+  return from + at
+}
+
+const isMessage = (e: EventEnvelope) => e.event.kind === 'user' || e.event.kind === 'assistant_text'
+
+/** A transcript on disk, followed while somebody looks at it. */
+export class TranscriptFeed {
+  readonly file: string
+  private readonly opts: { agent?: boolean; pollMs?: number }
+  private reader: TranscriptReader
+  private events: EventEnvelope[] = []
+  /** everything before this has been read */
+  private end = 0
+  private readonly listeners = new Set<(env: EventEnvelope) => void>()
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private loading: Promise<void> | null = null
+
+  constructor(file: string, opts: { agent?: boolean; pollMs?: number } = {}) {
+    this.file = file
+    this.opts = opts
+    this.reader = new TranscriptReader(opts)
+  }
+
+  get watched(): boolean {
+    return this.listeners.size > 0
+  }
+
+  /** What the file says up to now. */
+  async all(): Promise<EventEnvelope[]> {
+    await this.refresh()
+    return [...this.events]
+  }
+
+  eventsAfter(after: number): EventEnvelope[] {
+    return this.events.filter((e) => e.seq > after)
+  }
+
+  subscribe(fn: (env: EventEnvelope) => void): () => void {
+    this.listeners.add(fn)
+    this.follow()
+    return () => {
+      this.listeners.delete(fn)
+      if (this.listeners.size > 0 || !this.timer) return
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+  }
+
+  private follow(): void {
+    if (this.timer || this.listeners.size === 0) return
+    this.timer = setTimeout(() => {
+      void this.refresh()
+        .catch(() => undefined)
+        .then(() => {
+          this.timer = null
+          this.follow()
+        })
+    }, this.opts.pollMs ?? 1000)
+    this.timer.unref?.()
+  }
+
+  private refresh(): Promise<void> {
+    this.loading ??= this.load().finally(() => {
+      this.loading = null
+    })
+    return this.loading
+  }
+
+  private async load(): Promise<void> {
+    const { size } = await stat(this.file)
+    if (size === this.end) return
+    const file = await open(this.file, 'r')
+    try {
+      // the first look, or a file that was written anew
+      if (this.end === 0 || size < this.end) await this.readEnd(file, size)
+      else {
+        const fresh: EventEnvelope[] = []
+        this.end = await readLines(this.reader, await readRange(file, this.end, size), this.end, fresh)
+        for (const env of fresh) {
+          this.events.push(env)
+          for (const fn of this.listeners) fn(env)
+        }
+      }
+    } finally {
+      await file.close()
+    }
+  }
+
+  private async readEnd(file: FileHandle, size: number): Promise<void> {
+    for (let want = FIRST_READ; ; want *= 3) {
+      const start = Math.max(0, size - Math.min(want, MOST))
+      let buf = await readRange(file, start, size)
+      let from = start
+      if (start > 0) {
+        // most likely in the middle of a line
+        const nl = buf.indexOf(10)
+        buf = nl < 0 ? buf.subarray(buf.length) : buf.subarray(nl + 1)
+        from = nl < 0 ? size : start + nl + 1
+      }
+      const reader = new TranscriptReader(this.opts)
+      const events: EventEnvelope[] = []
+      const end = await readLines(reader, buf, from, events)
+      if (start > 0 && want < MOST && events.filter(isMessage).length < ENOUGH) continue
+      if (start > 0) events.unshift({ seq: start, ts: events[0]?.ts ?? 0, event: info('earlier', 'This is the latest part. The conversation goes back further than is shown here.') })
+      this.reader = reader
+      this.events = events
+      this.end = end
+      return
+    }
+  }
+}

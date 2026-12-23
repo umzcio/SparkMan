@@ -5,6 +5,7 @@ import type {
   ContextUsage,
   CreateSessionBody,
   HealthResponse,
+  FileAttachment,
   ImageAttachment,
   McpActionBody,
   McpServerInfo,
@@ -15,6 +16,10 @@ import type {
   RewindResult,
   SessionDetail,
   SessionSummary,
+  SubagentInfo,
+  TerminalSession,
+  TmuxWindow,
+  TranscriptDetail,
 } from './protocol'
 
 async function request<T>(base: string, path: string, init?: RequestInit): Promise<T> {
@@ -27,6 +32,8 @@ async function request<T>(base: string, path: string, init?: RequestInit): Promi
   return body as T
 }
 
+const transcriptPath = (id: string, agent?: string) => `/transcripts/${id}${agent === undefined ? '' : `/agents/${agent}`}`
+
 /** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex). */
 export function createSessionApi(base: string) {
   const call = <T>(path: string, init?: RequestInit) => request<T>(base, path, init)
@@ -38,7 +45,19 @@ export function createSessionApi(base: string) {
     listSessions: () => call<SessionSummary[]>('/sessions'),
     createSession: (body: CreateSessionBody) => post<SessionSummary>('/sessions', body),
     getSession: (id: string) => call<SessionDetail>(`/sessions/${id}`),
-    sendMessage: (id: string, text: string, images: ImageAttachment[] = []) => post<{ ok: true }>(`/sessions/${id}/messages`, images.length ? { text, images } : { text }),
+    sendMessage: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
+      post<{ ok: true }>(`/sessions/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
+    /** a picture or file that came with a message */
+    fileUrl: (id: string, name: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name)}`,
+    // Claude only: sessions in terminals on the host, and moving them here and back
+    terminals: () => call<TerminalSession[]>('/terminals'),
+    take: (id: string, wait: boolean) => post<{ ok: true }>(`/terminals/${id}/take`, { wait }),
+    cancelTake: (id: string) => post<{ ok: true }>(`/terminals/${id}/cancel`, {}),
+    subagents: (id: string) => call<SubagentInfo[]>(`/terminals/${id}/subagents`),
+    terminalCommand: (id: string) => call<{ command: string }>(`/sessions/${id}/terminal`),
+    toTerminal: (id: string) => post<TmuxWindow>(`/sessions/${id}/terminal`, {}),
+    transcript: (id: string, agent?: string) => call<TranscriptDetail>(transcriptPath(id, agent)),
+    transcriptStreamUrl: (id: string, agent: string | undefined, after: number) => `${base}${transcriptPath(id, agent)}/stream?after=${after}`,
     decide: (id: string, requestId: string, body: PermissionDecisionBody) => post<{ ok: true }>(`/sessions/${id}/permissions/${requestId}`, body),
     setMode: (id: string, mode: HostMode) => post<SessionSummary>(`/sessions/${id}/mode`, { mode }),
     setModel: (id: string, model: string) => post<SessionSummary>(`/sessions/${id}/model`, { model }),

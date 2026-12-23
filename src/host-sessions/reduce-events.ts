@@ -1,11 +1,11 @@
-import { isLiveOnly, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
+import { isLiveOnly, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
 
 export type TranscriptItem =
-  | { type: 'user'; key: string; text: string; uuid?: string; images?: number; rewound?: boolean }
+  | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean }
   | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean }
   | { type: 'thinking'; key: string; text: string }
   | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean }; elapsedSeconds?: number }
-  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; resolution?: 'allow' | 'deny' }
+  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; resolution?: 'allow' | 'deny' }
   | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number }
   | { type: 'error'; key: string; message: string }
   | { type: 'notice'; key: string; level: NoticeLevel; source: string; text: string }
@@ -74,7 +74,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
     case 'session':
       return { ...v, model: ev.model, mode: ev.mode, cwd: ev.cwd, version: ev.version }
     case 'user':
-      return { ...append(v, { type: 'user', key, text: ev.text, uuid: ev.uuid, images: ev.images }), suggestion: null }
+      return { ...append(v, { type: 'user', key, text: ev.text, uuid: ev.uuid, images: ev.images, pictures: ev.pictures, files: ev.files }), suggestion: null }
     case 'text_delta': {
       const idx = v.items.findIndex((i) => i.type === 'assistant' && i.messageId === ev.messageId && i.streaming)
       if (idx === -1) return append(v, { type: 'assistant', key: `d${key}-${ev.messageId}`, messageId: ev.messageId, text: ev.text, streaming: true })
@@ -107,7 +107,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
         items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError } } : i)),
       }
     case 'permission_request':
-      return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason })
+      return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId })
     case 'permission_resolved':
       return { ...v, items: v.items.map((i) => (i.type === 'permission' && i.requestId === ev.requestId ? { ...i, resolution: ev.behavior } : i)) }
     case 'mode':

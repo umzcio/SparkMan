@@ -1,38 +1,16 @@
-import { CornerDownRight, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { CornerDownRight, FileText, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { toast } from 'sonner'
-import type { ImageAttachment, SlashCommandInfo } from '@/host-sessions/protocol'
+import type { Attachment } from '@/host-sessions/attachments'
+import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useProvider } from './providers'
-
-const MAX_IMAGES = 4
-// the API caps each image at 5 MB of base64 (≈ 3.75 MB of file)
-const MAX_IMAGE_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4)
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
+import type { Attachments } from './use-attachments'
 
 export interface MenuCommand extends SlashCommandInfo {
   skill: boolean
-}
-
-interface Attached extends ImageAttachment {
-  id: string
-  url: string
-}
-
-function readImage(file: File): Promise<Attached> {
-  return new Promise((resolve, reject) => {
-    if (!(IMAGE_TYPES as readonly string[]).includes(file.type)) return reject(new Error(`${file.name || 'That file'} isn’t a PNG, JPEG, GIF or WebP image`))
-    if (file.size > MAX_IMAGE_BYTES) return reject(new Error(`${file.name || 'That image'} is too large (3.7 MB max)`))
-    const reader = new FileReader()
-    reader.onload = () => {
-      const url = String(reader.result)
-      resolve({ id: crypto.randomUUID(), url, mediaType: file.type as Attached['mediaType'], data: url.slice(url.indexOf(',') + 1) })
-    }
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read the image'))
-    reader.readAsDataURL(file)
-  })
 }
 
 /** Filter commands for the text typed after "/" (prefix matches first). */
@@ -45,18 +23,20 @@ export function matchCommands(commands: MenuCommand[], query: string): MenuComma
 }
 
 export function Composer({
-  running, sending, commands, suggestion, onSend, onStop,
+  running, sending, commands, suggestion, attachments, onSend, onStop,
 }: {
   running: boolean
   sending: boolean
   commands: MenuCommand[]
   suggestion: string | null
-  onSend: (text: string, images: ImageAttachment[]) => void
+  attachments: Attachments
+  /** settles once the host has the message; what was written stays until then */
+  onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
 }) {
   const { name } = useProvider()
   const [text, setText] = useState('')
-  const [images, setImages] = useState<Attached[]>([])
+  const { items } = attachments
   const [active, setActive] = useState(0)
   const [menuDismissed, setMenuDismissed] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -67,29 +47,18 @@ export function Composer({
   const menuOpen = !!slash && !menuDismissed && matches.length > 0
   const activeIdx = Math.min(active, Math.max(0, matches.length - 1))
 
-  const addFiles = async (files: Iterable<File>) => {
-    for (const f of files) {
-      try {
-        const img = await readImage(f)
-        setImages((cur) => {
-          if (cur.length >= MAX_IMAGES) {
-            toast.error(`Attach at most ${MAX_IMAGES} images`)
-            return cur
-          }
-          return [...cur, img]
-        })
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : String(err))
-      }
-    }
-  }
-
   const submit = () => {
     const t = text.trim()
-    if ((!t && images.length === 0) || sending) return
-    onSend(t, images.map(({ mediaType, data }) => ({ mediaType, data })))
-    setText('')
-    setImages([])
+    if ((!t && items.length === 0) || sending) return
+    onSend(t, items).then(
+      () => {
+        // unless something else was typed in the meantime
+        setText((now) => (now.trim() === t ? '' : now))
+        for (const i of items) attachments.remove(i.id)
+      },
+      // the reason is on screen already; the message is still here to send again
+      () => undefined,
+    )
   }
 
   const pick = (c: MenuCommand) => {
@@ -146,16 +115,26 @@ export function Composer({
           </button>
         </div>
       )}
-      {images.length > 0 && (
+      {items.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-2" data-testid="attachments">
-          {images.map((img) => (
-            <div key={img.id} className="enter-pop group relative size-14 overflow-hidden rounded-md border">
-              <img src={img.url} alt="Attached image" className="size-full object-cover" />
+          {items.map((a) => (
+            <div key={a.id} className="enter-pop relative flex h-14 max-w-56 items-center overflow-hidden rounded-md border" title={a.name}>
+              {a.kind === 'image' ? (
+                <img src={a.url} alt={a.name} className="size-14 object-cover" />
+              ) : (
+                <span className="flex min-w-0 items-center gap-2 py-1 pr-8 pl-2.5 text-xs">
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="block truncate">{a.name}</span>
+                    <span className="block text-muted-foreground">{formatBytes(a.size)}</span>
+                  </span>
+                </span>
+              )}
               <button
                 type="button"
-                onClick={() => setImages((cur) => cur.filter((i) => i.id !== img.id))}
-                className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-background/90 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                aria-label="Remove image"
+                onClick={() => attachments.remove(a.id)}
+                className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground"
+                aria-label={`Remove ${a.name}`}
               >
                 <X className="size-3" />
               </button>
@@ -173,15 +152,14 @@ export function Composer({
         <input
           ref={fileInput}
           type="file"
-          accept={IMAGE_TYPES.join(',')}
           multiple
           hidden
           onChange={(e) => {
-            void addFiles(e.target.files ?? [])
+            attachments.add(e.target.files ?? [])
             e.target.value = ''
           }}
         />
-        <Button type="button" variant="ghost" size="icon" onClick={() => fileInput.current?.click()} aria-label="Attach images">
+        <Button type="button" variant="ghost" size="icon" onClick={() => fileInput.current?.click()} aria-label="Attach files">
           <Paperclip />
         </Button>
         <Textarea
@@ -193,11 +171,10 @@ export function Composer({
             setActive(0)
           }}
           onPaste={(e) => {
-            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
-            if (files.length) {
-              e.preventDefault()
-              void addFiles(files)
-            }
+            // text copied from an office program also comes with a picture of itself
+            if (e.clipboardData.files.length === 0 || e.clipboardData.types.includes('text/plain')) return
+            e.preventDefault()
+            attachments.add(e.clipboardData.files)
           }}
           onKeyDown={(e) => {
             if (menuOpen) {
@@ -228,7 +205,7 @@ export function Composer({
               submit()
             }
           }}
-          placeholder={running ? `${name} is working — messages you send now are queued` : commands.length ? `Message ${name} on this host — / for commands, paste images` : `Message ${name} on this host — paste images to attach them`}
+          placeholder={running ? `${name} is working — messages you send now are queued` : commands.length ? `Message ${name} on this host — / for commands` : `Message ${name} on this host`}
           aria-label={`Message ${name}`}
           aria-controls={menuOpen ? 'slash-menu' : undefined}
           aria-activedescendant={menuOpen ? `slash-${matches[activeIdx].name}` : undefined}
@@ -242,7 +219,7 @@ export function Composer({
             <Square />
           </Button>
         )}
-        <Button type="submit" size="icon" disabled={(!text.trim() && images.length === 0) || sending} aria-label="Send">
+        <Button type="submit" size="icon" disabled={(!text.trim() && items.length === 0) || sending} aria-label="Send">
           <SendHorizontal />
         </Button>
       </form>

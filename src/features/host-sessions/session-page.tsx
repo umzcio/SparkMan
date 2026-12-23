@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, GitBranch, PanelRight, Plus } from 'lucide-react'
+import { Bot, ChevronLeft, GitBranch, PanelRight, Paperclip, Plus } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import type { CreateSessionBody, HostMode, ImageAttachment, PermissionDecisionBody, SessionSummary } from '@/host-sessions/protocol'
+import type { Attachment } from '@/host-sessions/attachments'
+import type { CreateSessionBody, HostMode, PermissionDecisionBody, SessionSummary, TerminalSession, TmuxWindow } from '@/host-sessions/protocol'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { StatusLine } from '@/components/status-line'
@@ -22,9 +23,73 @@ import { ProviderProvider, useProvider, type AgentProvider } from './providers'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, ModelPicker, ThinkingToggle } from './session-controls'
 import { SessionPanel } from './session-panel'
+import { asking, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
+import { TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
 import { Transcript } from './transcript'
+import { useAttachments } from './use-attachments'
 
 const onError = (e: Error) => toast.error(e.message)
+
+/** How many subagents a session has at work, and whether one of them waits. */
+function AtWork({ count, asks }: { count: number; asks?: boolean }) {
+  if (!count && !asks) return null
+  return (
+    <span className={cn('ml-auto flex shrink-0 items-center gap-1 text-xs', asks ? 'text-level-warn' : 'text-muted-foreground')} title={asks ? 'Needs your OK' : `${count} subagent${count === 1 ? '' : 's'} at work`}>
+      {count > 0 ? <Bot className="size-3" /> : <span className="size-1.5 rounded-full bg-level-warn" />}
+      {count > 0 && count}
+      {asks && <span className="sr-only">needs your OK</span>}
+    </span>
+  )
+}
+
+const STATE = { working: 'working for', background: 'background task for', idle: 'idle for' }
+
+const howLong = (since: number, now: number) => {
+  const m = Math.max(0, Math.floor((now - since) / 60_000))
+  return m < 1 ? 'less than a minute' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`
+}
+
+function TerminalList({ sessions, selected, onSelect }: { sessions: TerminalSession[]; selected: string | null; onSelect: (id: string) => void }) {
+  const { Mark } = useProvider()
+  const now = Date.now()
+  if (sessions.length === 0) return <p className="px-2.5 py-2 text-xs text-muted-foreground">None right now.</p>
+  return (
+    <ul className="flex flex-col gap-1">
+      {sessions.map((s) => (
+        <li key={s.id}>
+          <button
+            type="button"
+            onClick={() => onSelect(s.id)}
+            aria-current={s.id === selected}
+            data-testid="terminal-item"
+            className={cn('w-full rounded-lg px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', s.id === selected && 'bg-secondary')}
+          >
+            <div className="flex items-center gap-2">
+              {s.state === 'working' ? <Mark className="spin-slow size-3" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
+              <span className="truncate text-sm">{s.title}</span>
+              <AtWork count={s.subagents} />
+            </div>
+            <div className="mt-0.5 truncate pl-3.5 text-xs text-muted-foreground">
+              {STATE[s.state]} {howLong(s.since, now)} · {s.profile}
+            </div>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Group({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  return (
+    <section className="mb-2" aria-label={title}>
+      <h2 className="flex items-baseline justify-between gap-2 px-2.5 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+        {title}
+        <span className="font-normal tabular-nums">{count}</span>
+      </h2>
+      {children}
+    </section>
+  )
+}
 
 function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummary[]; selected: string | null; onSelect: (id: string) => void }) {
   const { Mark } = useProvider()
@@ -54,6 +119,7 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
               {s.state === 'running' ? <Mark className="spin-slow size-3" label="running" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
               <span className="truncate text-sm">{s.title}</span>
               {s.forkedFrom && <GitBranch className="ml-auto size-3 shrink-0 text-muted-foreground" aria-label="fork" />}
+              <AtWork count={s.subagents ?? 0} asks={s.asks} />
             </div>
             <div className="mt-0.5 flex justify-between gap-2 pl-3.5 text-xs text-muted-foreground">
               <span className="truncate">
@@ -70,7 +136,7 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
   )
 }
 
-function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: string; allowBypass: boolean; onOpenSession: (id: string) => void }) {
+function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId: string; allowBypass: boolean; tmux?: TmuxWindow; onOpenSession: (id: string) => void }) {
   const { api, id, Mark, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
@@ -80,6 +146,12 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
   const profiles = useProfiles()
   const view = load.status === 'ready' ? load.view : null
   const profile = view?.profile ?? null
+  // a subagent that starts, asks or ends changes both lists: don't wait for their next look
+  const pulse = view ? `${view.tasks.map((t) => t.status).join()} ${asking(view).size}` : ''
+  useEffect(() => {
+    void qc.invalidateQueries({ queryKey: [id, sessionId, 'subagents'] })
+    void qc.invalidateQueries({ queryKey: [id, 'sessions'] })
+  }, [qc, id, sessionId, pulse])
   const caps = useQuery({
     queryKey: [id, sessionId, 'caps', profile, view?.commandsVersion ?? 0],
     queryFn: () => api.capabilities(sessionId),
@@ -89,7 +161,20 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
     // not across logins: the account and its models are another one's
     placeholderData: (previous, query) => (query?.queryKey[3] === profile ? previous : undefined),
   })
-  const send = useMutation({ mutationFn: (v: { text: string; images: ImageAttachment[] }) => api.sendMessage(sessionId, v.text, v.images), onSuccess: refreshList, onError })
+  const attachments = useAttachments()
+  const agents = useSubagents(sessionId)
+  const [agentId, setAgentId] = useState<string | null>(null)
+  const send = useMutation({
+    mutationFn: (v: { text: string; attached: Attachment[] }) =>
+      api.sendMessage(
+        sessionId,
+        v.text,
+        v.attached.flatMap((a) => (a.kind === 'image' ? [a.image] : [])),
+        v.attached.flatMap((a) => (a.kind === 'file' ? [a.file] : [])),
+      ),
+    onSuccess: refreshList,
+    onError,
+  })
   const decide = useMutation({ mutationFn: (v: { requestId: string; body: PermissionDecisionBody }) => api.decide(sessionId, v.requestId, v.body), onError })
   const setMode = useMutation({ mutationFn: (mode: HostMode) => api.setMode(sessionId, mode), onSuccess: refreshList, onError })
   const setModel = useMutation({ mutationFn: (model: string) => api.setModel(sessionId, model), onError })
@@ -119,9 +204,19 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
   const running = view.state === 'running'
   const turns = view.items.filter((i) => i.type === 'turn').length
   const runningTasks = view.tasks.filter((t) => t.status === 'running').length
+  const asks = asking(view)
+  const agent = agents.find((a) => a.id === agentId)
   const lastTokens = [...view.items].reverse().find((i) => i.type === 'turn' && i.tokens !== undefined)
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col" {...attachments.drop}>
+      {attachments.dragging && (
+        <div className="enter-fade pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-lg border-2 border-dashed border-claude/60 bg-background/85 text-sm" data-testid="drop-here">
+          <span className="flex items-center gap-2">
+            <Paperclip className="size-4" />
+            Drop files to attach them
+          </span>
+        </div>
+      )}
       {connection !== 'live' && (
         <div className="enter-fade flex items-center gap-2 border-b border-level-warn/30 bg-level-warn/10 px-4 py-1.5 text-xs text-level-warn" role="status" data-testid="stream-status">
           {connection === 'reconnecting' ? 'Reconnecting to the host…' : 'Disconnected from the host agent.'}
@@ -139,7 +234,7 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
         )}
         <ModelPicker model={view.model} models={caps.data?.models ?? []} onChange={(m) => setModel.mutate(m)} disabled={setModel.isPending} />
         <ThinkingToggle enabled={view.showThinking} onChange={(on) => setThinking.mutate(on)} disabled={setThinking.isPending} />
-        <span className="hidden truncate font-mono text-xs text-muted-foreground xl:inline" title={view.cwd}>
+        <span className="hidden truncate font-mono text-xs text-muted-foreground 2xl:inline" title={view.cwd}>
           {view.cwd}
         </span>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
@@ -149,6 +244,7 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
               working
             </span>
           )}
+          {features.terminals && turns > 0 && <ToTerminal sessionId={sessionId} view={view} tmux={tmux} />}
           <ContextMeter sessionId={sessionId} turns={turns} />
           <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
             {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
@@ -159,23 +255,44 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
           </Button>
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <Transcript
-          view={view}
+      {agent && (
+        <SubagentPanel
+          key={agent.id}
+          sessionId={sessionId}
+          agent={agent}
+          cwd={view.cwd}
+          permission={asks.get(agent.id)}
           deciding={decide.isPending}
+          canStop
           onDecide={(requestId, body) => decide.mutate({ requestId, body })}
-          onRewind={setRewindUuid}
-          onFork={(at) => fork.mutate(at)}
+          onBack={() => setAgentId(null)}
+        />
+      )}
+      {/* kept while a subagent is on screen: a half-written message must still be there afterwards */}
+      <div className={cn('flex min-h-0 flex-1 flex-col', agent && 'hidden')}>
+        <SubagentStrip agents={agents} asks={asks} onOpen={setAgentId} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <Transcript
+            view={view}
+            deciding={decide.isPending}
+            agents={agents}
+            fileUrl={(name) => api.fileUrl(sessionId, name)}
+            onDecide={(requestId, body) => decide.mutate({ requestId, body })}
+            onRewind={setRewindUuid}
+            onFork={(at) => fork.mutate(at)}
+            onOpenAgent={setAgentId}
+          />
+        </div>
+        <Composer
+          running={running}
+          sending={send.isPending}
+          commands={commands}
+          suggestion={view.suggestion}
+          attachments={attachments}
+          onSend={(text, attached) => send.mutateAsync({ text, attached })}
+          onStop={() => stop.mutate()}
         />
       </div>
-      <Composer
-        running={running}
-        sending={send.isPending}
-        commands={commands}
-        suggestion={view.suggestion}
-        onSend={(text, images) => send.mutate({ text, images })}
-        onStop={() => stop.mutate()}
-      />
       <SessionPanel open={panelOpen} onOpenChange={setPanelOpen} sessionId={sessionId} view={view} caps={caps.data} />
       <RewindDialog sessionId={sessionId} userUuid={rewindUuid} onClose={() => setRewindUuid(null)} />
     </div>
@@ -192,10 +309,15 @@ export function SessionPage({ provider, sessionId, onSelect }: { provider: Agent
 }
 
 function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; onSelect: (id: string | null) => void }) {
-  const { api, id, name, Mark, setupHint } = useProvider()
+  const { api, id, name, Mark, features, setupHint } = useProvider()
   const qc = useQueryClient()
   const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
   const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 4000, enabled: health.isSuccess })
+  const terminals = useTerminals()
+  const terminal = terminals.find((t) => t.id === sessionId)
+  // a session that left its terminal may be one of ours now
+  const inTerminals = terminals.map((t) => t.id).join()
+  useEffect(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }), [qc, id, inTerminals])
   const [newOpen, setNewOpen] = useState(false)
   const create = useMutation({
     mutationFn: (body: CreateSessionBody) => api.createSession(body),
@@ -207,6 +329,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
     onError,
   })
 
+  const working = (sessions.data?.filter((x) => x.state === 'running').length ?? 0) + terminals.filter((t) => t.state === 'working').length
   const header = (
     <PageHeader
       crumbs={[{ label: 'SparkMan', to: '/' }, { label: name }]}
@@ -224,10 +347,10 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
               ? [{ text: 'Not available on this host', tone: 'muted' }]
               : sessions.data
                 ? [
-                    sessions.data.some((x) => x.state === 'running')
-                      ? { text: `${sessions.data.filter((x) => x.state === 'running').length} working`, tone: 'info' }
-                      : { text: 'Idle', tone: 'muted' },
-                    { text: `${sessions.data.length} session${sessions.data.length === 1 ? '' : 's'}` },
+                    working > 0 ? { text: `${working} working`, tone: 'info' } : { text: 'Idle', tone: 'muted' },
+                    ...(features.terminals
+                      ? [{ text: `${sessions.data.length} in SparkMan` }, { text: `${terminals.length} in a terminal` }]
+                      : [{ text: `${sessions.data.length} session${sessions.data.length === 1 ? '' : 's'}` }]),
                     { text: 'Runs on this host, not the Sparks' },
                   ]
                 : null
@@ -288,10 +411,27 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
       <PageBody className="pb-6">
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
         <div className="grid h-[calc(100dvh-16.5rem)] min-h-[22rem] gap-4 md:h-[calc(100svh-14rem)] md:min-h-[28rem] lg:grid-cols-[17rem_minmax(0,1fr)]">
-          <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && 'hidden lg:flex')}>{sessions.data ? <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} /> : <Skeleton className="h-40" />}</Card>
+          <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && 'hidden lg:flex')}>
+            {!sessions.data ? (
+              <Skeleton className="h-40" />
+            ) : features.terminals ? (
+              <>
+                <Group title="In a terminal" count={terminals.length}>
+                  <TerminalList sessions={terminals} selected={sessionId} onSelect={onSelect} />
+                </Group>
+                <Group title="In SparkMan" count={sessions.data.length}>
+                  <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
+                </Group>
+              </>
+            ) : (
+              <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
+            )}
+          </Card>
           <Card className={cn('min-h-0 gap-0 overflow-hidden py-0', !sessionId && 'hidden lg:flex')}>
-            {sessionId ? (
-              <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} onOpenSession={onSelect} />
+            {terminal ? (
+              <TerminalPanel key={terminal.id} session={terminal} />
+            ) : sessionId ? (
+              <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} tmux={sessions.data?.find((s) => s.id === sessionId)?.tmux} onOpenSession={onSelect} />
             ) : (
               <div className="grid h-full place-items-center">
                 <EmptyState

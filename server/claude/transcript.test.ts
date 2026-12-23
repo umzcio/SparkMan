@@ -1,0 +1,110 @@
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { AgentEvent, EventEnvelope } from '../../src/host-sessions/protocol.ts'
+import { TranscriptFeed, TranscriptReader } from './transcript.ts'
+
+const read = (lines: object[], opts?: { agent?: boolean }): AgentEvent[] => {
+  const reader = new TranscriptReader(opts)
+  return lines.flatMap((l, i) => reader.read(JSON.stringify(l), i * 10_000)).map((e) => e.event)
+}
+const user = (content: unknown, more: object = {}) => ({ type: 'user', uuid: 'u1', message: { role: 'user', content }, ...more })
+const assistant = (block: object, more: object = {}) => ({ type: 'assistant', uuid: 'a1', message: { id: 'm1', model: 'claude-opus-5-5', content: [block] }, ...more })
+
+describe('TranscriptReader', () => {
+  it('reads a turn: the message, the model, a tool with its result, the answer and the end', () => {
+    expect(
+      read([
+        user('How full is the disk?'),
+        assistant({ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'df' } }),
+        user([{ type: 'tool_result', tool_use_id: 't1', content: '42%' }], { uuid: 'u2' }),
+        assistant({ type: 'text', text: 'It is 42% full.' }, { uuid: 'a2' }),
+        { type: 'system', subtype: 'turn_duration', durationMs: 1500 },
+      ]),
+    ).toEqual([
+      { kind: 'user', text: 'How full is the disk?', uuid: 'u1' },
+      { kind: 'model', model: 'claude-opus-5-5' },
+      { kind: 'tool_use', toolUseId: 't1', name: 'Bash', input: { command: 'df' } },
+      { kind: 'tool_result', toolUseId: 't1', content: '42%', isError: false },
+      { kind: 'assistant_text', messageId: 'm1', text: 'It is 42% full.' },
+      { kind: 'checkpoint', assistantUuid: 'a2' },
+      { kind: 'turn_end', costUsd: 0, durationMs: 1500, isError: false, numTurns: 1 },
+    ])
+  })
+
+  it('shows what a person typed, and leaves out what Claude Code told the model', () => {
+    const text = (l: object) => read([l]).map((e) => ('text' in e ? `${e.kind}: ${e.text}` : e.kind))
+    expect(text(user('<system-reminder>x</system-reminder>', { isMeta: true }))).toEqual([])
+    expect(text(user('Summary of everything', { isCompactSummary: true }))).toEqual([])
+    expect(text(user('<command-name>/model</command-name>\n<command-args>opus</command-args>'))).toEqual(['user: /model opus'])
+    expect(text(user('<local-command-stdout>\u001b[1mSet model\u001b[22m</local-command-stdout>'))).toEqual(['command_output: Set model'])
+    expect(text(user('see <pasted_content id="1">\nlog line\n</pasted_content>'))).toEqual(['user: see log line\n'.trimEnd()])
+    expect(text(user('<task-notification><summary>Agent "x" completed</summary></task-notification>'))).toEqual(['notice: Agent "x" completed'])
+    expect(text(user('[Request interrupted by user]'))).toEqual(['notice: Interrupted'])
+    expect(text(user('hello from-name="docs"', { isMeta: true, origin: { kind: 'peer' } }))).toEqual(['notice: A message from docs arrived'])
+    expect(text({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'and the logs?', commandMode: 'prompt' } })).toEqual(['user: and the logs?'])
+    expect(text({ type: 'file-history-snapshot', snapshot: {} })).toEqual([])
+  })
+
+  it('reads attached files back out of a message, and counts its pictures', () => {
+    const message = 'Look at this\n\nAttached files, saved on this host:\n- /data/files/s1/my notes.csv (12 bytes)'
+    expect(read([user([{ type: 'image', source: {} }, { type: 'text', text: message }])])).toEqual([{ kind: 'user', text: 'Look at this', uuid: 'u1', images: 1, files: [{ name: 'my notes.csv', size: 12 }] }])
+  })
+
+  it('says where the conversation went back to an earlier message', () => {
+    const events = read([user('one', { uuid: 'u1' }), assistant({ type: 'text', text: '1' }, { uuid: 'a1', parentUuid: 'u1' }), user('two', { uuid: 'u2', parentUuid: 'a1' }), user('two again', { uuid: 'u3', parentUuid: 'a1' })])
+    expect(events.map((e) => e.kind)).toEqual(['user', 'model', 'assistant_text', 'user', 'notice', 'user'])
+  })
+
+  it('keeps a subagent’s lines for the subagent', () => {
+    const line = assistant({ type: 'text', text: 'hi' }, { isSidechain: true })
+    expect(read([line])).toEqual([])
+    expect(read([line], { agent: true }).map((e) => e.kind)).toEqual(['model', 'assistant_text'])
+  })
+})
+
+describe('TranscriptFeed', () => {
+  let dir: string
+  let file: string
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'transcript-'))
+    file = path.join(dir, 's.jsonl')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  const say = (text: string) => `${JSON.stringify(assistant({ type: 'text', text }))}\n`
+  const texts = (events: EventEnvelope[]) => events.flatMap((e) => (e.event.kind === 'assistant_text' ? [e.event.text] : []))
+
+  it('follows the file, whole lines only, and numbers an event the same whoever reads it', async () => {
+    writeFileSync(file, say('one'))
+    const feed = new TranscriptFeed(file, { pollMs: 10 })
+    expect(texts(await feed.all())).toEqual(['one'])
+    const seen: EventEnvelope[] = []
+    const stop = feed.subscribe((e) => seen.push(e))
+    const two = say('two')
+    appendFileSync(file, two.slice(0, 40))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(seen).toEqual([])
+    appendFileSync(file, two.slice(40))
+    await expect.poll(() => texts(seen)).toEqual(['two'])
+    stop()
+    const again = await new TranscriptFeed(file).all()
+    expect(again.map((e) => e.seq)).toEqual((await feed.all()).map((e) => e.seq))
+    expect(feed.eventsAfter(seen[0].seq - 1)).toEqual(seen)
+  })
+
+  it('shows the end of a long conversation, and says that there is more', async () => {
+    const filler = `${JSON.stringify({ type: 'progress', data: 'x'.repeat(50_000) })}\n`
+    writeFileSync(file, `${say('first')}${filler.repeat(80)}${Array.from({ length: 70 }, (_, i) => say(`m${i}`)).join('')}`)
+    const events = await new TranscriptFeed(file).all()
+    expect(events[0].event).toMatchObject({ kind: 'notice', source: 'earlier' })
+    expect(texts(events)).toHaveLength(70)
+    expect(events.every((e, i) => i === 0 || e.seq > events[i - 1].seq)).toBe(true)
+  })
+
+  it('goes further back when the end holds next to nothing', async () => {
+    const filler = `${JSON.stringify({ type: 'progress', data: 'x'.repeat(50_000) })}\n`
+    writeFileSync(file, `${say('first')}${filler.repeat(80)}${say('last')}`)
+    expect(texts(await new TranscriptFeed(file).all())).toEqual(['first', 'last'])
+  })
+})

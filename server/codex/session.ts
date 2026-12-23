@@ -1,3 +1,4 @@
+import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { randomUUID } from 'node:crypto'
 import {
   isCodexMode,
@@ -95,13 +96,23 @@ export class CodexSession implements HostSession, ThreadListener {
     return [...this.events]
   }
 
-  send(text: string, images: ImageAttachment[] = []): void {
+  get activity(): { asks: boolean; since: number | null } {
+    return { asks: this.pending.size > 0, since: null }
+  }
+
+  async release(): Promise<void> {
+    throw new UnsupportedError('Moving a session to a terminal')
+  }
+
+  send(text: string, images: ImageAttachment[] = [], saved: { pictures: string[]; files: SavedFile[] } = { pictures: [], files: [] }): void {
     const trimmed = text.trim()
-    if (!trimmed && images.length === 0) throw new Error('Message is empty')
-    if (this.summary.title === 'New session' && trimmed) this.summary.title = trimmed.length > 60 ? `${trimmed.slice(0, 57)}…` : trimmed
+    const { pictures, files } = saved
+    if (!trimmed && images.length + files.length === 0) throw new Error('Message is empty')
+    const title = trimmed || files[0]?.name
+    if (this.summary.title === 'New session' && title) this.summary.title = title.length > 60 ? `${title.slice(0, 57)}…` : title
     const uuid = randomUUID()
-    this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}) })
-    this.queue.push({ text: trimmed, images, uuid })
+    this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) })
+    this.queue.push({ text: withFiles(trimmed, files), images, uuid })
     this.setState('running')
     this.pumpQueue()
   }

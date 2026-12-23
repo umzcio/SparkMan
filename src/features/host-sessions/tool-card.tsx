@@ -64,18 +64,19 @@ export function TodoList({ todos }: { todos: TodoItem[] }) {
   )
 }
 
-export function ToolCard({ name, input, result, elapsedSeconds }: { name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean }; elapsedSeconds?: number }) {
+export function ToolCard({ name, input, result, elapsedSeconds, onOpen }: { name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean }; elapsedSeconds?: number; /** a subagent's card leads to what it says */ onOpen?: () => void }) {
   const [open, setOpen] = useState(false)
   const Icon = toolIcon(name)
   const edits = fileEdits(name, input)
   const todos = name === 'TodoWrite' && Array.isArray(input.todos) ? (input.todos as TodoItem[]) : null
   return (
     <div className={cn('rounded-lg border bg-card text-sm', result?.isError && 'border-level-error/40')} data-testid="tool-card">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/40">
+      <button type="button" onClick={onOpen ?? (() => setOpen((o) => !o))} aria-expanded={onOpen ? undefined : open} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/40">
         <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-(--ease-out-strong)', open && 'rotate-90')} />
         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="font-medium">{name}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{toolSummary(name, input)}</span>
+        {onOpen && <span className="text-xs text-muted-foreground">{result ? 'Open' : 'Read along'}</span>}
         {!result && elapsedSeconds !== undefined && <span className="font-mono text-xs tabular-nums text-muted-foreground">{Math.round(elapsedSeconds)}s</span>}
         {!result && <Loader className="size-3.5 shrink-0 text-level-info motion-safe:animate-spin" aria-label="running" />}
         {result && !result.isError && <span className="enter-fade text-xs text-muted-foreground">done</span>}

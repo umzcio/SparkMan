@@ -6,6 +6,8 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import { isClaudeMode } from '../src/host-sessions/protocol.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
+import { FakeTerminals } from './claude/fake-terminals.ts'
+import { Terminals, type TakenOver } from './claude/terminals.ts'
 import { SessionStore } from './host-sessions/store.ts'
 import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
@@ -50,9 +52,14 @@ if (!['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
   process.exit(1)
 }
 
-const queryFn: QueryFn = fake ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : (query as unknown as QueryFn)
+// the simulated agent gets a home folder of its own, with sessions in terminals and their transcripts
+const fakeHome = fake ? path.join(dataDir, 'home') : null
+const claudeProfiles = fakeHome ? createFakeProfiles(fakeHome) : createProfiles()
+const onTaken = (session: TakenOver) => void store.adopt(session)
+const fakeTerminals = fakeHome ? new FakeTerminals(fakeHome, { profiles: claudeProfiles, onTaken }) : null
+const terminals = fakeTerminals ?? new Terminals({ profiles: claudeProfiles, onTaken })
+const queryFn: QueryFn = fakeTerminals ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120), agents: fakeTerminals }) : (query as unknown as QueryFn)
 
-const claudeProfiles = fake ? createFakeProfiles() : createProfiles()
 const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 
 /** First executable named `bin` on PATH (or `bin` itself when it's a path). */
@@ -121,7 +128,7 @@ if (auth && !auth.hasUsers()) console.warn(`  ${usersFile} has no users: add one
 
 // in dev the UI comes from Vite; only serve the build in production or fake (e2e) mode
 const serveBuild = env.NODE_ENV === 'production' || fake
-const app = createApp({ store, claudeProfiles, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ store, claudeProfiles, terminals, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -139,6 +146,7 @@ function shutdown() {
   // systemd signals the whole group, so pnpm's forwarded SIGTERM arrives as a second one
   if (shuttingDown) return
   shuttingDown = true
+  terminals.close()
   store.closeAll()
   fleet?.stop()
   codexStore?.closeAll()

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { CreateSessionBody, EventEnvelope, HostMode, SessionSummary } from '../../src/host-sessions/protocol.ts'
+import { isClaudeMode, type AgentEvent, type CreateSessionBody, type EventEnvelope, type HostMode, type SessionSummary, type TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import type { HostSession, SessionHooks } from './host-session.ts'
 import { ClaudeSession } from '../claude/session.ts'
 import type { ClaudeProfiles } from '../claude/profiles.ts'
+import type { TakenOver } from '../claude/terminals.ts'
 import type { QueryFn } from '../claude/types.ts'
 
 /** Builds a session for a summary (Codex stores pass one; the default builds a Claude Code session from `queryFn`). */
@@ -57,16 +58,8 @@ export class SessionStore {
     const now = (this.opts.now ?? Date.now)()
     const profile = body.profile ?? this.opts.profiles?.list()[0]?.name
     const summary: SessionSummary = {
-      id: randomUUID(),
-      title: 'New session',
-      cwd: body.cwd?.trim() || this.opts.defaultCwd,
-      model: null,
-      mode: body.mode ?? this.opts.defaultMode ?? 'default',
-      state: 'idle',
-      createdAt: now,
-      updatedAt: now,
-      costUsd: 0,
-      showThinking: true,
+      ...this.blank(randomUUID(), body.cwd?.trim() || this.opts.defaultCwd, now),
+      ...(body.mode ? { mode: body.mode } : {}),
       options: body.options ?? {},
       ...(profile ? { profile } : {}),
     }
@@ -74,6 +67,10 @@ export class SessionStore {
     const session = this.makeSession(summary, [], false)
     this.saveIndex()
     return session
+  }
+
+  private blank(id: string, cwd: string, now: number): SessionSummary {
+    return { id, title: 'New session', cwd, model: null, mode: this.opts.defaultMode ?? 'default', state: 'idle', createdAt: now, updatedAt: now, costUsd: 0, showThinking: true, options: {} }
   }
 
   /**
@@ -90,8 +87,9 @@ export class SessionStore {
     const end = events.findIndex((e, i) => i > at && e.event.kind === 'turn_end')
     const kept = events.slice(0, end < 0 ? at + 1 : end + 1).filter((e) => e.event.kind !== 'status' && e.event.kind !== 'profile')
     const now = (this.opts.now ?? Date.now)()
+    const { tmux: _, inTerminal: __, ...from } = parent.summary
     const summary: SessionSummary = {
-      ...parent.summary,
+      ...from,
       // bypass is never inherited silently: the fork starts in default unless this host allows bypass
       mode: parent.summary.mode === 'bypassPermissions' && this.opts.allowBypass !== true ? 'default' : parent.summary.mode,
       id: randomUUID(),
@@ -117,8 +115,64 @@ export class SessionStore {
     if (!summary) return null
     const events = this.readEvents(id)
     // a session with any persisted assistant activity has an SDK transcript to resume
-    const resumable = events.some((e) => e.event.kind === 'session' || e.event.kind === 'assistant_text' || e.event.kind === 'turn_end')
+    const resumable = events.some((e) => e.event.kind === 'session' || e.event.kind === 'assistant_text' || e.event.kind === 'turn_end' || (e.event.kind === 'notice' && e.event.source === 'terminal'))
     return this.makeSession(summary, events, resumable)
+  }
+
+  has(id: string): boolean {
+    return this.index.has(id)
+  }
+
+  /** The folder with what came with a session's messages. */
+  filesDir(id: string): string {
+    return path.join(this.opts.dir, 'files', id)
+  }
+
+  /** What only a running session knows: whether something waits for an answer, and since when its process runs. */
+  activity(id: string): HostSession['activity'] {
+    return this.live.get(id)?.activity ?? { asks: false, since: null }
+  }
+
+  /** Go on here with a session that left its terminal, or that was in one: what it said there takes the place of what was kept. */
+  adopt(from: TakenOver): HostSession {
+    const now = (this.opts.now ?? Date.now)()
+    const known = this.index.get(from.id)
+    const last = <K extends AgentEvent['kind']>(kind: K) => from.events.findLast((e) => e.event.kind === kind)?.event as Extract<AgentEvent, { kind: K }> | undefined
+    const mode = last('mode')?.mode
+    const { inTerminal: _, tmux: __, ...kept } = known ?? this.blank(from.id, from.cwd, now)
+    const summary: SessionSummary = {
+      ...kept,
+      title: from.title,
+      cwd: from.cwd,
+      profile: from.profile,
+      mode: isClaudeMode(mode) && (mode !== 'bypassPermissions' || this.opts.allowBypass === true) ? mode : (this.opts.defaultMode ?? 'default'),
+      model: last('model')?.model ?? kept.model,
+      state: 'idle',
+      updatedAt: now,
+      ...(from.tmux ? { tmux: from.tmux } : {}),
+    }
+    // a tool that was at work when the terminal's process ended has no result any more
+    const answered = new Set(from.events.flatMap(({ event: e }) => (e.kind === 'tool_result' ? [e.toolUseId] : [])))
+    const cut = from.events.flatMap(({ event: e }): AgentEvent[] => (e.kind === 'tool_use' && !answered.has(e.toolUseId) ? [{ kind: 'tool_result', toolUseId: e.toolUseId, content: 'Stopped', isError: true }] : []))
+    const moved: AgentEvent = { kind: 'notice', level: 'info', source: 'terminal', text: from.tmux ? `Taken over from tmux ${from.tmux.session}` : 'Taken over from the terminal' }
+    const events = [...from.events, ...[...cut, moved].map((event) => ({ ts: now, event }))].map((e, i) => ({ ...e, seq: i + 1 }))
+    this.live.get(from.id)?.close()
+    this.live.delete(from.id)
+    this.index.set(from.id, summary)
+    writeFileSync(this.logPath(from.id), events.map((e) => `${JSON.stringify(e)}\n`).join(''))
+    const session = this.makeSession(summary, events, true)
+    this.saveIndex()
+    return session
+  }
+
+  /** The session went on in a terminal: no process of ours may touch it until it comes back. */
+  leave(id: string, tmux?: TmuxWindow): void {
+    const summary = this.index.get(id)
+    if (!summary || (summary.inTerminal && !tmux)) return
+    this.live.get(id)?.close()
+    this.live.delete(id)
+    this.index.set(id, { ...summary, state: 'idle', inTerminal: true, ...(tmux ? { tmux } : {}) })
+    this.saveIndex()
   }
 
   closeAll(): void {
@@ -136,7 +190,7 @@ export class SessionStore {
     if (this.opts.factory) session = this.opts.factory(summary, events, hooks, resumable)
     else {
       if (!this.opts.queryFn) throw new Error('SessionStore needs a queryFn or a factory')
-      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, allowBypass: this.opts.allowBypass === true }, resumable)
+      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
     }
     this.live.set(summary.id, session)
     return session

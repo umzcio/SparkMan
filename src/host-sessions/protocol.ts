@@ -57,17 +57,35 @@ export interface ImageAttachment {
   data: string
 }
 
+/** Any other file, on its way to the host. */
+export interface FileAttachment {
+  name: string
+  /** base64 */
+  data: string
+}
+
+/** A file that came with a message, as the chat shows it. */
+export interface AttachedFile {
+  name: string
+  size: number
+}
+
+export const MAX_ATTACHMENTS = 10
+/** the API takes 5 MB of base64 per picture, about 3.7 MB of file */
+export const MAX_IMAGE_BASE64 = 5 * 1024 * 1024
+export const MAX_FILE_BYTES = 25 * 1024 * 1024
+
 export type TaskStatus = 'running' | 'completed' | 'failed' | 'stopped'
 export type NoticeLevel = 'info' | 'warning' | 'error'
 
 export type AgentEvent =
   | { kind: 'session'; cwd: string; model: string; mode: HostMode; version: string }
-  | { kind: 'user'; text: string; uuid?: string; images?: number }
+  | { kind: 'user'; text: string; uuid?: string; images?: number; /** names the pictures were saved under */ pictures?: string[]; files?: AttachedFile[] }
   | { kind: 'text_delta'; messageId: string; text: string }
   | { kind: 'assistant_text'; messageId: string; text: string }
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
   | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean }
-  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string }
+  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string }
   | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny' }
   | { kind: 'mode'; mode: HostMode }
   | { kind: 'status'; state: SessionState }
@@ -117,6 +135,61 @@ export interface SessionSummary {
   threadId?: string
   /** Claude: the login it runs as (none on sessions from before there was a choice: the host's own) */
   profile?: string
+  /** Claude: the tmux window it was taken over from */
+  tmux?: TmuxWindow
+  /** Claude: its conversation went on in a terminal, so what is kept here is out of date */
+  inTerminal?: boolean
+  /** Claude: subagents at work right now (only in the list) */
+  subagents?: number
+  /** something waits for an answer (only in the list) */
+  asks?: boolean
+}
+
+export interface TmuxWindow {
+  session: string
+  /** tmux's own id of the pane, such as %3 */
+  pane: string
+}
+
+/** A Claude Code session running in a terminal on the host. */
+export interface TerminalSession {
+  id: string
+  title: string
+  profile: string
+  cwd: string
+  /** none when it runs outside tmux */
+  tmux?: TmuxWindow
+  /** `background`: Claude is done, something it started isn't */
+  state: 'working' | 'background' | 'idle'
+  /** when it got into that state */
+  since: number
+  subagents: number
+  /** it moves here as soon as Claude is done */
+  taking: boolean
+}
+
+/** One subagent of a session. */
+export interface SubagentInfo {
+  id: string
+  name: string
+  type: string
+  model?: string
+  state: 'running' | 'done' | 'stopped'
+  startedAt: number
+  /** when it last did something */
+  lastAt: number
+  /** the tool call that started it */
+  toolUseId?: string
+}
+
+/** A conversation read from Claude Code's own transcript. */
+export interface TranscriptDetail {
+  events: EventEnvelope[]
+}
+
+export interface TakeOverBody {
+  /** false: stop what Claude is doing and take it now */
+  wait: boolean
 }
 
 export interface SessionDetail {
@@ -135,6 +208,7 @@ export interface CreateSessionBody {
 export interface SendMessageBody {
   text: string
   images?: ImageAttachment[]
+  files?: FileAttachment[]
 }
 
 export interface PermissionDecisionBody {

@@ -9,6 +9,9 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, type AuthStore } from './auth.ts'
 import {
   EFFORTS,
+  MAX_ATTACHMENTS,
+  MAX_FILE_BYTES,
+  MAX_IMAGE_BASE64,
   isClaudeMode,
   isCodexMode,
   type HostMode,
@@ -19,6 +22,7 @@ import {
   type ContextUsage,
   type CreateSessionBody,
   type EventEnvelope,
+  type FileAttachment,
   type ForkBody,
   type HealthResponse,
   type ImageAttachment,
@@ -36,8 +40,14 @@ import {
   type SetProfileBody,
   type ClaudeProfile,
   type SetThinkingBody,
+  type SubagentInfo,
+  type TakeOverBody,
+  type TerminalSession,
+  type TranscriptDetail,
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
+import type { Terminals } from './claude/terminals.ts'
+import { pictureType, saveAttachments } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import { mountFleet } from './fleet/routes.ts'
@@ -49,6 +59,8 @@ export interface AppConfig {
   store: SessionStore
   /** the Claude Code logins on this host; without them there is nothing to choose */
   claudeProfiles?: ClaudeProfiles
+  /** the Claude Code sessions in terminals on this host */
+  terminals?: Terminals
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
@@ -108,15 +120,18 @@ function socketIsLoopback(c: Context): boolean {
 }
 
 const HEARTBEAT_MS = 15_000
-const MAX_IMAGES = 4
 // the API's 5 MB image limit applies to the base64 payload
-const MAX_IMAGE_BASE64 = 5 * 1024 * 1024
-const MAX_MESSAGE_BYTES = MAX_IMAGES * MAX_IMAGE_BASE64 + 256 * 1024
+/** a message with everything that comes with it, as base64 */
+const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+const MAX_FILE_BASE64 = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isImage = (v: unknown): v is ImageAttachment =>
   isPlainObject(v) && IMAGE_TYPES.has(v.mediaType as string) && typeof v.data === 'string' && v.data.length > 0 && v.data.length <= MAX_IMAGE_BASE64 && /^[A-Za-z0-9+/]+=*$/.test(v.data)
+const isFile = (v: unknown): v is FileAttachment =>
+  isPlainObject(v) && typeof v.name === 'string' && v.name.trim() !== '' && v.name.length <= 500 && typeof v.data === 'string' && v.data.length <= MAX_FILE_BASE64 && /^[A-Za-z0-9+/]*=*$/.test(v.data)
+const IN_TERMINAL = 'This session is open in a terminal. Take it over there first.'
 
 function isDirectory(p: string): boolean {
   try {
@@ -215,13 +230,63 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   /** The session API for one host agent, mounted under `base`. */
-  function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles): void {
+  /** Sends what a conversation says from `after` on, and then whatever it says next, until the page goes away. */
+  const follow = (c: Context<Env>, source: { eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void): () => void }, after: number) =>
+    streamSSE(c, async (stream) => {
+      const backlog: EventEnvelope[] = source.eventsAfter(after)
+      let wake: (() => void) | null = null
+      let closed = false
+      const unsubscribe = source.subscribe((env) => {
+        backlog.push(env)
+        wake?.()
+      })
+      stream.onAbort(() => {
+        closed = true
+        wake?.()
+      })
+      try {
+        while (!closed) {
+          while (backlog.length > 0 && !closed) {
+            const env = backlog.shift()!
+            await stream.writeSSE({ id: String(env.seq), data: JSON.stringify(env) })
+          }
+          if (closed) break
+          const woke = await new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => resolve(false), HEARTBEAT_MS)
+            wake = () => {
+              clearTimeout(timer)
+              resolve(true)
+            }
+          })
+          wake = null
+          if (!woke && !closed) await stream.writeSSE({ event: 'ping', data: '' })
+        }
+      } finally {
+        unsubscribe()
+      }
+    })
+
+  function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
     app.get(`${base}/health`, (c) => c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true }))
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
     const BYPASS_OFF = `${agent.optInLabel} is disabled on this host (set SPARKMAN_ALLOW_BYPASS=1 to enable it).`
 
-    app.get(`${base}/sessions`, (c) => c.json(store.list()))
+    app.get(`${base}/sessions`, (c) => {
+      const open = new Set(terminals?.list().map((t) => t.id))
+      // somebody went on with one of ours in a terminal: leave it to them, unless it is at work here
+      for (const id of open) if (store.activity(id).since === null) store.leave(id)
+      return c.json(
+        store
+          .list()
+          .filter((x) => !open.has(x.id) || x.state === 'running')
+          .map((x): SessionSummary => {
+            const { asks, since } = store.activity(x.id)
+            const subagents = since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
+            return { ...x, ...(asks ? { asks } : {}), ...(subagents ? { subagents } : {}) }
+          }),
+      )
+    })
 
     app.post(`${base}/sessions`, async (c) => {
       const body = (await c.req.json().catch(() => ({}))) as CreateSessionBody
@@ -238,9 +303,17 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       return c.json(session.summary, 201)
     })
 
-    app.get(`${base}/sessions/:id`, (c) => {
-      const session = store.get(c.req.param('id'))
+    app.get(`${base}/sessions/:id`, async (c) => {
+      const id = c.req.param('id')
+      let session = store.get(id)
       if (!session) return c.json({ error: 'Session not found' }, 404)
+      if (terminals && session.summary.inTerminal) {
+        if (terminals.startedAt(id) !== null) return c.json({ error: IN_TERMINAL }, 409)
+        // it ended in its terminal: go on from what was said there
+        const { title, cwd, profile = profiles?.list()[0]?.name ?? 'claude', tmux } = session.summary
+        const events = (await terminals.feed(id)?.all()) ?? session.allEvents()
+        session = store.adopt({ id, title, cwd, profile, ...(tmux ? { tmux } : {}), events })
+      }
       return c.json<SessionDetail>({ session: session.summary, events: session.allEvents() })
     })
 
@@ -248,39 +321,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const session = store.get(c.req.param('id'))
       if (!session) return c.json({ error: 'Session not found' }, 404)
       const after = Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0)
-      return streamSSE(c, async (stream) => {
-        const backlog: EventEnvelope[] = session.eventsAfter(after)
-        let wake: (() => void) | null = null
-        let closed = false
-        const unsubscribe = session.subscribe((env) => {
-          backlog.push(env)
-          wake?.()
-        })
-        stream.onAbort(() => {
-          closed = true
-          wake?.()
-        })
-        try {
-          while (!closed) {
-            while (backlog.length > 0 && !closed) {
-              const env = backlog.shift()!
-              await stream.writeSSE({ id: String(env.seq), data: JSON.stringify(env) })
-            }
-            if (closed) break
-            const woke = await new Promise<boolean>((resolve) => {
-              const timer = setTimeout(() => resolve(false), HEARTBEAT_MS)
-              wake = () => {
-                clearTimeout(timer)
-                resolve(true)
-              }
-            })
-            wake = null
-            if (!woke && !closed) await stream.writeSSE({ event: 'ping', data: '' })
-          }
-        } finally {
-          unsubscribe()
-        }
-      })
+      return follow(c, session, after)
     })
 
     type Ctx = Context<Env>
@@ -292,6 +333,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const session = store.get(c.req.param('id') ?? '')
       if (!session) return c.json({ error: 'Session not found' }, 404)
       try {
+        // a second process would write the same conversation
+        if (terminals && terminals.startedAt(session.id) !== null) throw new BusyError(IN_TERMINAL)
         return await fn(c, session)
       } catch (err) {
         if (err instanceof UnsupportedError) return c.json({ error: err.message }, 501)
@@ -302,18 +345,40 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
     app.post(
       `${base}/sessions/:id/messages`,
-      bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'Message is too large (at most 4 images of about 3.7 MB each).' }, 413) }),
+      bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'That is too much for one message: about 48 MB of files at most.' }, 413) }),
       withSession(async (c, session) => {
         const body = await readBody<SendMessageBody>(c)
         const images = body.images ?? []
+        const files = body.files ?? []
         if (typeof body.text !== 'string') return c.json({ error: 'Message text is required' }, 400)
-        if (!Array.isArray(images) || images.length > MAX_IMAGES) return c.json({ error: `Attach at most ${MAX_IMAGES} images` }, 400)
+        if (!Array.isArray(images) || !Array.isArray(files) || images.length + files.length > MAX_ATTACHMENTS) return c.json({ error: `Attach at most ${MAX_ATTACHMENTS} files` }, 400)
         if (!images.every(isImage)) return c.json({ error: 'Images must be PNG, JPEG, GIF or WebP, about 3.7 MB at most' }, 400)
-        if (!body.text.trim() && images.length === 0) return c.json({ error: 'Message text is required' }, 400)
-        session.send(body.text, images)
+        if (!files.every(isFile)) return c.json({ error: `Files must have a name and be ${MAX_FILE_BYTES / 1024 / 1024} MB at most` }, 400)
+        if (!body.text.trim() && images.length + files.length === 0) return c.json({ error: 'Message text is required' }, 400)
+        session.send(body.text, images, saveAttachments(store.filesDir(session.id), images, files))
         return c.json({ ok: true }, 202)
       }),
     )
+
+    // the pictures and files that came with messages; only pictures are ever shown, the rest is handed over as a download
+    app.get(`${base}/sessions/:id/files/:name`, (c) => {
+      const { id, name } = c.req.param()
+      if (!store.has(id) || name !== path.basename(name) || name.startsWith('.')) return c.json({ error: 'File not found' }, 404)
+      let data: Buffer
+      try {
+        data = readFileSync(path.join(store.filesDir(id), name))
+      } catch {
+        return c.json({ error: 'File not found' }, 404)
+      }
+      const type = pictureType(name)
+      return c.body(new Uint8Array(data), 200, {
+        'content-type': type ?? 'application/octet-stream',
+        'content-disposition': type ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'cache-control': 'private, max-age=86400',
+      })
+    })
 
     app.post(
       `${base}/sessions/:id/permissions/:requestId`,
@@ -352,6 +417,70 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return c.json(session.summary)
       }),
     )
+
+    if (terminals) {
+      /** since when the session's process runs, in a terminal or here */
+      const since = (id: string) => terminals.startedAt(id) ?? store.activity(id).since
+      const attempt = async (c: Ctx, fn: () => Promise<Response>) => {
+        try {
+          return await fn()
+        } catch (err) {
+          return err instanceof BusyError ? c.json({ error: err.message }, 409) : fail(c, err)
+        }
+      }
+      app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list()))
+      app.post(`${base}/terminals/:id/take`, (c) =>
+        attempt(c, async () => {
+          const body = await readBody<TakeOverBody>(c)
+          if (typeof body.wait !== 'boolean') return c.json({ error: 'wait must be a boolean' }, 400)
+          await terminals.take(c.req.param('id'), body.wait)
+          return c.json({ ok: true })
+        }),
+      )
+      app.post(`${base}/terminals/:id/cancel`, (c) => {
+        terminals.cancel(c.req.param('id'))
+        return c.json({ ok: true })
+      })
+      app.get(`${base}/terminals/:id/subagents`, (c) => c.json<SubagentInfo[]>(terminals.subagents(c.req.param('id'), since(c.req.param('id'))).slice(0, 200)))
+
+      // what a session or one of its subagents says, from Claude Code's own transcript
+      for (const route of [`${base}/transcripts/:id`, `${base}/transcripts/:id/agents/:agent`]) {
+        app.get(route, (c) =>
+          attempt(c, async () => {
+            const feed = terminals.feed(c.req.param('id') ?? '', c.req.param('agent'))
+            return feed ? c.json<TranscriptDetail>({ events: await feed.all() }) : c.json({ error: 'No such conversation on this host' }, 404)
+          }),
+        )
+        app.get(`${route}/stream`, (c) =>
+          attempt(c, async () => {
+            const feed = terminals.feed(c.req.param('id') ?? '', c.req.param('agent'))
+            if (!feed) return c.json({ error: 'No such conversation on this host' }, 404)
+            await feed.all()
+            return follow(c, feed, Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0))
+          }),
+        )
+      }
+
+      // how to go on with a session in a terminal, and doing that in tmux
+      app.get(
+        `${base}/sessions/:id/terminal`,
+        withSession((c, session) => {
+          const { cwd, profile } = session.summary
+          return c.json({ command: `cd '${cwd.replaceAll("'", `'\\''`)}' && ${terminals.command(profile ?? profiles?.list()[0]?.name ?? 'claude')} --resume ${session.id}` })
+        }),
+      )
+      app.post(
+        `${base}/sessions/:id/terminal`,
+        withSession(async (c, session) => {
+          const { id, title, cwd, mode, tmux, profile = profiles?.list()[0]?.name ?? 'claude' } = session.summary
+          if (!session.allEvents().some((e) => e.event.kind === 'assistant_text')) return c.json({ error: 'Nothing has been said here yet: there is nothing to go on with in a terminal.' }, 409)
+          await session.release()
+          const window = await terminals.start({ id, title, profile, cwd, mode: isClaudeMode(mode) ? mode : 'default', ...(tmux ? { tmux } : {}) })
+          store.leave(id, window)
+          return c.json(window)
+        }),
+      )
+    }
 
     if (profiles) {
       app.get(`${base}/profiles`, (c) => c.json<ClaudeProfile[]>(profiles.list()))
@@ -452,7 +581,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     })
   }
 
-  mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles)
+  mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator

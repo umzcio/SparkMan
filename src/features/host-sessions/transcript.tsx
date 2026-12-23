@@ -1,10 +1,10 @@
-import { Brain, ChevronRight, CircleAlert, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
+import { Brain, ChevronRight, CircleAlert, FileText, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { PermissionDecisionBody } from '@/host-sessions/protocol'
+import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { formatCompact, formatDuration, formatUsd } from '@/lib/format'
+import { formatBytes, formatCompact, formatDuration, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Markdown } from './markdown'
 import { PermissionCard } from './permission-card'
@@ -48,13 +48,20 @@ function IconAction({ label, onClick, children, testId }: { label: string; onCli
 }
 
 export function Transcript({
-  view, deciding, onDecide, onRewind, onFork,
+  view, readOnly = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent,
 }: {
   view: SessionView
-  deciding: boolean
-  onDecide: (requestId: string, body: PermissionDecisionBody) => void
-  onRewind: (userUuid: string) => void
-  onFork: (assistantUuid: string) => void
+  /** somebody else's conversation: nothing to answer, rewind or fork */
+  readOnly?: boolean
+  deciding?: boolean
+  /** the session's subagents, which the tool cards that started them lead to */
+  agents?: SubagentInfo[]
+  /** where the pictures and files of a message are */
+  fileUrl?: (name: string) => string
+  onDecide?: (requestId: string, body: PermissionDecisionBody) => void
+  onRewind?: (userUuid: string) => void
+  onFork?: (assistantUuid: string) => void
+  onOpenAgent?: (id: string) => void
 }) {
   const { Mark, name, features } = useProvider()
   const end = useRef<HTMLDivElement>(null)
@@ -63,7 +70,7 @@ export function Transcript({
   const waitingOnOperator = view.items.some((i) => isPendingPermission(i, view))
   const streaming = last?.type === 'assistant' && last.streaming
   const working = view.state === 'running' && !waitingOnOperator && !streaming
-  const idle = view.state === 'idle'
+  const idle = view.state === 'idle' && !readOnly
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
@@ -79,10 +86,10 @@ export function Transcript({
           <div className="mt-3 text-xs">
             {features.cost ? (
               <>
-                Type <kbd className="rounded border px-1 font-mono">/</kbd> for commands and skills · paste images to attach them
+                Type <kbd className="rounded border px-1 font-mono">/</kbd> for commands and skills · drop or paste files to attach them
               </>
             ) : (
-              'Paste images to attach them · plugins and skills are in the session panel'
+              'Drop or paste files to attach them · plugins and skills are in the session panel'
             )}
           </div>
         </div>
@@ -97,18 +104,39 @@ export function Transcript({
           <div key={item.key} className="group ml-auto flex max-w-[80%] items-start gap-1">
             {item.uuid && idle && features.rewind && (
               <span className="mt-1 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
-                <IconAction label="Rewind files to before this message" onClick={() => onRewind(item.uuid!)} testId="rewind-button">
+                <IconAction label="Rewind files to before this message" onClick={() => onRewind?.(item.uuid!)} testId="rewind-button">
                   <Undo2 />
                 </IconAction>
               </span>
             )}
             <div className={cn('enter-pop origin-bottom-right whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-testid="user-message">
-              {item.images ? (
+              {item.pictures && fileUrl ? (
+                <span className="mb-1.5 flex flex-wrap gap-1.5">
+                  {item.pictures.map((p) => (
+                    <a key={p} href={fileUrl(p)} target="_blank" rel="noreferrer">
+                      <img src={fileUrl(p)} alt="Attached picture" loading="lazy" className="max-h-48 max-w-full rounded-lg object-contain" />
+                    </a>
+                  ))}
+                </span>
+              ) : item.images ? (
                 <span className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                   <ImageIcon className="size-3" />
                   {item.images} image{item.images === 1 ? '' : 's'}
                 </span>
               ) : null}
+              {item.files?.map((f) => (
+                <span key={f.name} className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <FileText className="size-3.5 shrink-0" />
+                  {fileUrl ? (
+                    <a href={fileUrl(f.name)} download={f.name} className="truncate underline-offset-2 hover:underline">
+                      {f.name}
+                    </a>
+                  ) : (
+                    <span className="truncate">{f.name}</span>
+                  )}
+                  <span className="shrink-0">{formatBytes(f.size)}</span>
+                </span>
+              ))}
               {item.text}
             </div>
           </div>
@@ -129,14 +157,16 @@ export function Transcript({
             <Thinking text={item.text} />
           </div>
         ) : null
-      case 'tool':
+      case 'tool': {
         // AskUserQuestion / ExitPlanMode are shown by their permission card
         if ((item.name === 'AskUserQuestion' || item.name === 'ExitPlanMode') && view.items.some((i) => i.type === 'permission' && i.toolUseId === item.toolUseId)) return null
+        const agent = onOpenAgent && agents?.find((a) => a.toolUseId === item.toolUseId)
         return (
           <div key={item.key} className="enter-fade-up ml-7">
-            <ToolCard name={item.name} input={item.input} result={item.result} elapsedSeconds={item.elapsedSeconds} />
+            <ToolCard onOpen={agent ? () => onOpenAgent(agent.id) : undefined} name={item.name} input={item.input} result={item.result} elapsedSeconds={item.elapsedSeconds} />
           </div>
         )
+      }
       case 'permission':
         return (
           <div key={item.key} className="enter-pop ml-7">
@@ -144,10 +174,11 @@ export function Transcript({
               toolName={item.toolName}
               input={item.input}
               reason={item.reason}
+              subagent={item.agentId && (agents?.find((a) => a.id === item.agentId)?.name ?? view.tasks.find((t) => t.taskId === item.agentId)?.description ?? 'subagent')}
               resolution={item.resolution}
               pending={isPendingPermission(item, view)}
               busy={deciding}
-              onDecide={(body) => onDecide(item.requestId, body)}
+              onDecide={(body) => onDecide?.(item.requestId, body)}
             />
           </div>
         )
@@ -156,11 +187,13 @@ export function Transcript({
           <div key={item.key} className="group flex items-center gap-3 text-xs text-muted-foreground" data-testid="turn-end">
             <span className="draw-x h-px flex-1 origin-right bg-border" />
             <span className="enter-fade font-mono tabular-nums">
-              {item.isError ? 'stopped' : 'done'} · {formatDuration(item.durationMs)} · {item.tokens !== undefined && !features.cost ? `${formatCompact(item.tokens)} tokens` : `${formatUsd(item.costUsd)} total`}
+              {item.isError ? 'stopped' : 'done'} · {formatDuration(item.durationMs)}
+              {/* a terminal's transcript doesn't say what a turn cost */}
+              {item.tokens !== undefined && !features.cost ? ` · ${formatCompact(item.tokens)} tokens` : item.costUsd > 0 ? ` · ${formatUsd(item.costUsd)} total` : ''}
             </span>
             {item.checkpoint && idle && features.fork && (
               <span className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
-                <IconAction label="Fork a new session from here" onClick={() => onFork(item.checkpoint!)} testId="fork-button">
+                <IconAction label="Fork a new session from here" onClick={() => onFork?.(item.checkpoint!)} testId="fork-button">
                   <GitBranch />
                 </IconAction>
               </span>

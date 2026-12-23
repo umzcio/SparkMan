@@ -70,7 +70,8 @@ describe('session start options', () => {
       thinking: { type: 'adaptive', display: 'summarized' },
       effort: 'high',
       maxBudgetUsd: 5,
-      additionalDirectories: ['/data'],
+      // and the folder with the files people attach
+      additionalDirectories: ['/data', expect.stringContaining(s.id)],
       sessionId: s.id,
     })
   })

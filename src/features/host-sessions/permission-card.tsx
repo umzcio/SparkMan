@@ -18,6 +18,8 @@ interface CardProps {
   toolName: string
   input: Record<string, unknown>
   reason?: string
+  /** the subagent that asks; the agent itself when left out */
+  subagent?: string
   resolution?: 'allow' | 'deny'
   pending: boolean
   busy: boolean
@@ -49,13 +51,13 @@ function Shell({ icon, title, pending, resolution, labels, children, actions }: 
 
 const iconCls = (pending: boolean) => cn('size-4 shrink-0', pending ? 'text-level-warn' : 'text-muted-foreground')
 
-function ToolPermission({ toolName, input, reason, resolution, pending, busy, onDecide }: CardProps) {
+function ToolPermission({ toolName, input, reason, subagent, resolution, pending, busy, onDecide }: CardProps) {
   const { name, features } = useProvider()
   const edits = fileEdits(toolName, input)
   return (
     <Shell
       icon={<ShieldAlert className={iconCls(pending)} />}
-      title={`${name} wants to use ${toolName}`}
+      title={`${subagent ? `Subagent “${subagent}”` : name} wants to use ${toolName}`}
       pending={pending}
       resolution={resolution}
       actions={

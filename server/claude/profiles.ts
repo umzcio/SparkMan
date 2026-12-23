@@ -11,6 +11,8 @@ export interface ClaudeProfiles {
   list(): ClaudeProfile[]
   /** null when there is no such profile (any more) */
   env(name: string): Env | null
+  /** where each keeps its files; `plain`: the one Claude Code uses when nothing names another */
+  folders(): { name: string; dir: string; plain: boolean }[]
 }
 
 /** Logins that would win over a profile's own when Claude Code finds them in its environment. */
@@ -99,6 +101,7 @@ export function createProfiles(opts: { home?: string; env?: Env } = {}): ClaudeP
         const projects = path.join(dir, 'projects')
         return { name: nameOf(dir), ...accountOf(dir), history: existsSync(projects) ? realpathOr(projects) : projects }
       }),
+    folders: () => dirs().map((dir) => ({ name: nameOf(dir), dir, plain: dir === plain })),
     env(name) {
       const dir = dirs().find((d) => nameOf(d) === name)
       if (!dir) return null
@@ -113,14 +116,15 @@ export function createProfiles(opts: { home?: string; env?: Env } = {}): ClaudeP
 }
 
 /** Two logins that share their history and one that doesn't, for the simulated agent. */
-export function createFakeProfiles(): ClaudeProfiles {
+export function createFakeProfiles(home = '/home/ops'): ClaudeProfiles {
   const profiles: ClaudeProfile[] = [
-    { name: 'claude', email: 'ops@example.com', plan: 'Max', history: '/home/ops/.claude/projects' },
-    { name: 'claude-work', email: 'ops@example.com', organization: 'Example Labs', plan: 'Enterprise', history: '/home/ops/.claude/projects' },
-    { name: 'claude-guest', email: 'guest@example.com', organization: 'Example Labs', plan: 'Team', history: '/home/ops/.claude-guest/projects' },
+    { name: 'claude', email: 'ops@example.com', plan: 'Max', history: path.join(home, '.claude/projects') },
+    { name: 'claude-work', email: 'ops@example.com', organization: 'Example Labs', plan: 'Enterprise', history: path.join(home, '.claude/projects') },
+    { name: 'claude-guest', email: 'guest@example.com', organization: 'Example Labs', plan: 'Team', history: path.join(home, '.claude-guest/projects') },
   ]
   return {
     list: () => profiles.map((p) => ({ ...p })),
-    env: (name) => (profiles.some((p) => p.name === name) ? { ...process.env, CLAUDE_CONFIG_DIR: `/home/ops/.${name}` } : null),
+    env: (name) => (profiles.some((p) => p.name === name) ? { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, `.${name}`) } : null),
+    folders: () => profiles.map(({ name }) => ({ name, dir: path.join(home, `.${name}`), plain: name === 'claude' })),
   }
 }

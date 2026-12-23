@@ -19,6 +19,8 @@ import {
   type SessionSummary,
 } from '../../src/host-sessions/protocol.ts'
 import { toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
+import { mkdirSync } from 'node:fs'
+import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession } from '../host-sessions/host-session.ts'
 import { InputQueue } from './input-queue.ts'
 import { normalize, type NormalizeContext } from './normalize.ts'
@@ -35,6 +37,8 @@ export interface SessionDeps {
   now?: () => number
   /** close an idle Claude Code process after this long (default 10 min) */
   idleMs?: number
+  /** folder for the files that come with this session's messages */
+  filesDir?: string
   /** persist one event (live-only events are never persisted) */
   persist: (sessionId: string, env: EventEnvelope) => void
   /** summary changed (title, state, mode, cost, model) */
@@ -76,6 +80,8 @@ export class ClaudeSession implements HostSession {
   /** a user message went to the current process (errors from read-only starts aren't persisted) */
   private sentToProcess = false
   private idleTimer: ReturnType<typeof setTimeout> | null = null
+  /** when the current process started */
+  private since: number | null = null
 
   constructor(summary: SessionSummary, events: EventEnvelope[], deps: SessionDeps, resumable: boolean) {
     this.summary = summary
@@ -111,14 +117,21 @@ export class ClaudeSession implements HostSession {
     return [...this.events]
   }
 
-  send(text: string, images: ImageAttachment[] = []): void {
+  get activity(): { asks: boolean; since: number | null } {
+    return { asks: this.pending.size > 0, since: this.since }
+  }
+
+  send(text: string, images: ImageAttachment[] = [], saved: { pictures: string[]; files: SavedFile[] } = { pictures: [], files: [] }): void {
     const trimmed = text.trim()
-    if (!trimmed && images.length === 0) throw new Error('Message is empty')
+    const { pictures, files } = saved
+    if (!trimmed && images.length + files.length === 0) throw new Error('Message is empty')
     // before the message is written down: a profile that is gone must not leave it there without an answer
     this.ensureLive()
-    if (this.summary.title === 'New session' && trimmed) this.summary.title = trimmed.length > 60 ? `${trimmed.slice(0, 57)}…` : trimmed
+    const title = trimmed || files[0]?.name
+    if (this.summary.title === 'New session' && title) this.summary.title = title.length > 60 ? `${title.slice(0, 57)}…` : title
     const uuid = randomUUID()
-    this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}) })
+    this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) })
+    const message = withFiles(trimmed, files)
     this.sentToProcess = true
     this.clearIdleTimer()
     this.outstandingTurns += 1
@@ -126,9 +139,9 @@ export class ClaudeSession implements HostSession {
     const content = images.length
       ? [
           ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType, data: i.data } })),
-          ...(trimmed ? [{ type: 'text' as const, text: trimmed }] : []),
+          ...(message ? [{ type: 'text' as const, text: message }] : []),
         ]
-      : trimmed
+      : message
     this.queue!.push({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null })
   }
 
@@ -173,9 +186,20 @@ export class ClaudeSession implements HostSession {
   /** The login is fixed for the life of a Claude Code process: end this one, and the next message resumes under the new one. */
   async setProfile(profile: string): Promise<void> {
     if (profile === this.summary.profile) return
-    if (this.switching) throw new BusyError('The profile is already being changed.')
-    if (this.summary.state === 'running') throw new BusyError('Claude is working. Stop it or wait for the answer, then change the profile.')
-    if (this.runningTasks.size > 0) throw new BusyError('A background task of this session is still running. Stop it or wait for it, then change the profile.')
+    await this.endProcess('change the profile')
+    this.summary.profile = profile
+    this.emit({ kind: 'profile', profile })
+    this.changed()
+  }
+
+  release(): Promise<void> {
+    return this.endProcess('move it to the terminal')
+  }
+
+  private async endProcess(why: string): Promise<void> {
+    if (this.switching) throw new BusyError('This session is already being moved.')
+    if (this.summary.state === 'running') throw new BusyError(`Claude is working. Stop it or wait for the answer, then ${why}.`)
+    if (this.runningTasks.size > 0) throw new BusyError(`A background task of this session is still running. Stop it or wait for it, then ${why}.`)
     this.switching = true
     try {
       this.clearIdleTimer()
@@ -185,9 +209,6 @@ export class ClaudeSession implements HostSession {
     } finally {
       this.switching = false
     }
-    this.summary.profile = profile
-    this.emit({ kind: 'profile', profile })
-    this.changed()
   }
 
   async setShowThinking(enabled: boolean): Promise<void> {
@@ -267,7 +288,7 @@ export class ClaudeSession implements HostSession {
 
   /** The running query, starting the Claude Code process first if needed. */
   private ensureLive(): AgentQuery {
-    if (this.switching) throw new BusyError('The profile is being changed. Try again in a moment.')
+    if (this.switching) throw new BusyError('This session is being moved. Try again in a moment.')
     if (this.query) {
       if (this.summary.state === 'idle') this.scheduleIdleClose()
       return this.query
@@ -285,6 +306,11 @@ export class ClaudeSession implements HostSession {
     const { options } = this.summary
     const fork = this.summary.forkAt && this.summary.forkedFrom ? { resume: this.summary.forkedFrom, forkSession: true, sessionId: this.id, resumeSessionAt: this.summary.forkAt } : null
     const model = this.summary.model ?? this.deps.model
+    const { filesDir } = this.deps
+    // it may open what people attach without asking for each file
+    if (filesDir) mkdirSync(filesDir, { recursive: true, mode: 0o700 })
+    const directories = [...(options.additionalDirectories ?? []), ...(filesDir ? [filesDir] : [])]
+    this.since = Date.now()
     const query = this.deps.queryFn({
       prompt: this.queue,
       options: {
@@ -302,7 +328,7 @@ export class ClaudeSession implements HostSession {
         ...(model ? { model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
         ...(options.maxBudgetUsd ? { maxBudgetUsd: options.maxBudgetUsd } : {}),
-        ...(options.additionalDirectories?.length ? { additionalDirectories: options.additionalDirectories } : {}),
+        ...(directories.length ? { additionalDirectories: directories } : {}),
         ...(fork ?? (this.resumable ? { resume: this.id } : { sessionId: this.id })),
       },
     })
@@ -383,6 +409,7 @@ export class ClaudeSession implements HostSession {
       if (this.query === query) {
         this.query = null
         this.queue = null
+        this.since = null
         this.clearIdleTimer()
       }
       for (const [taskId, description] of this.runningTasks) this.emit({ kind: 'task', taskId, status: 'stopped', description, summary: 'Claude Code process ended' })
@@ -393,7 +420,7 @@ export class ClaudeSession implements HostSession {
     }
   }
 
-  private canUseTool: CanUseTool = (toolName, input, { signal, toolUseID, decisionReason }) =>
+  private canUseTool: CanUseTool = (toolName, input, { signal, toolUseID, decisionReason, agentID }) =>
     new Promise<PermissionResult>((resolve) => {
       if (signal.aborted) {
         resolve({ behavior: 'deny', message: 'Request cancelled.' })
@@ -413,7 +440,7 @@ export class ClaudeSession implements HostSession {
         },
       })
       signal.addEventListener('abort', onAbort, { once: true })
-      this.emit({ kind: 'permission_request', requestId, toolUseId: toolUseID, toolName, input, ...(decisionReason ? { reason: decisionReason } : {}) })
+      this.emit({ kind: 'permission_request', requestId, toolUseId: toolUseID, toolName, input, ...(decisionReason ? { reason: decisionReason } : {}), ...(agentID ? { agentId: agentID } : {}) })
     })
 
   private denyAllPending(message: string): void {
