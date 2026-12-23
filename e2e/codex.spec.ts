@@ -57,9 +57,9 @@ test('Codex asks in "Ask every time", answers questions, and shows patches', asy
 
 test('Codex session panel lists models, plan limits, MCP and installs plugins; full access needs opt-in', async ({ page }) => {
   await newSession(page)
-  await page.getByRole('combobox', { name: 'Model' }).click()
-  await page.getByRole('option', { name: /GPT-6.1-Mini/ }).click()
-  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveText('GPT-6.1-Mini')
+  await page.getByTestId('model-menu').click()
+  await page.getByRole('radio', { name: /GPT-6.1-Mini/ }).click()
+  await expect(page.getByTestId('model-menu')).toContainText('GPT-6.1-Mini')
 
   await page.getByRole('combobox', { name: 'Permission mode' }).click()
   await page.getByRole('option', { name: /Full access/ }).click()

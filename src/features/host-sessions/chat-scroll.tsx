@@ -16,6 +16,7 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
   const content = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
   const last = useRef(0)
+  const height = useRef(0)
   /** what the end looked like when they left it */
   const [left, setLeft] = useState<string | null>(null)
   const now = useRef(latest)
@@ -33,6 +34,7 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
     const [outer, inner] = [box.current, content.current]
     if (!outer || !inner) return
     const stay = () => {
+      height.current = outer.clientHeight
       if (atEnd.current) outer.scrollTop = outer.scrollHeight
     }
     stay()
@@ -48,7 +50,8 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
 
   const onScroll = () => {
     const el = box.current
-    if (!el || el.clientHeight === 0) return
+    // the browser moves it, too, when the message box below grows or shrinks: that isn't the reader
+    if (!el || el.clientHeight === 0 || el.clientHeight !== height.current) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR
     // more text below isn't leaving: only going up is
     if (near) {

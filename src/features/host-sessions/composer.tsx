@@ -1,9 +1,8 @@
-import { CornerDownRight, FileText, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ArrowUp, CornerDownRight, FileText, Plus, Square, X } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useProvider } from './providers'
@@ -22,8 +21,17 @@ export function matchCommands(commands: MenuCommand[], query: string): MenuComma
   return [...prefix, ...rest].slice(0, 8)
 }
 
+/** The row below the message box: what the session runs as, and with. */
+export function SessionBar({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-0.5 px-0.5 pt-1 md:gap-1 md:px-1" data-testid="session-bar">
+      {children}
+    </div>
+  )
+}
+
 export function Composer({
-  running, commands, suggestion, attachments, placeholder, blocked, onSend, onStop,
+  running, commands, suggestion, attachments, placeholder, blocked, bar, onSend, onStop,
 }: {
   running: boolean
   commands: MenuCommand[]
@@ -33,11 +41,13 @@ export function Composer({
   placeholder?: string
   /** why nothing can be sent right now; what is written stays */
   blocked?: string
+  /** the row below the box: what the session runs as, and with */
+  bar?: ReactNode
   /** settles once the host has the message; it comes back into the box when that fails */
   onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
 }) {
-  const { name } = useProvider()
+  const { name, accent } = useProvider()
   const [text, setText] = useState('')
   const { items } = attachments
   const [active, setActive] = useState(0)
@@ -68,14 +78,15 @@ export function Composer({
     box.current?.focus()
   }
 
+  const empty = !text.trim() && items.length === 0
   return (
-    <div className="relative border-t">
+    <div className="relative px-2 pb-1.5 md:px-4 md:pb-2">
       {menuOpen && (
         <ul
           role="listbox"
           id="slash-menu"
           aria-label="Commands"
-          className="absolute inset-x-3 bottom-full mb-1 max-h-72 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          className="absolute inset-x-2 bottom-full z-10 mb-1 max-h-72 md:inset-x-4 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
           data-testid="slash-menu"
         >
           {matches.map((c, i) => (
@@ -100,7 +111,7 @@ export function Composer({
         </ul>
       )}
       {suggestion && !text && !running && (
-        <div className="px-3 pt-2">
+        <div className="pb-2">
           <button
             type="button"
             onClick={() => {
@@ -116,35 +127,8 @@ export function Composer({
           </button>
         </div>
       )}
-      {items.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-3 pt-2" data-testid="attachments">
-          {items.map((a) => (
-            <div key={a.id} className="enter-pop relative flex h-14 max-w-56 items-center overflow-hidden rounded-md border" title={a.name}>
-              {a.kind === 'image' ? (
-                <img src={a.url} alt={a.name} className="size-14 object-cover" />
-              ) : (
-                <span className="flex min-w-0 items-center gap-2 py-1 pr-8 pl-2.5 text-xs">
-                  <FileText className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0">
-                    <span className="block truncate">{a.name}</span>
-                    <span className="block text-muted-foreground">{formatBytes(a.size)}</span>
-                  </span>
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => attachments.remove(a.id)}
-                className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground"
-                aria-label={`Remove ${a.name}`}
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
       <form
-        className="flex items-end gap-2 p-3"
+        className="rounded-2xl border border-foreground/10 bg-surface-2 transition-colors duration-150 focus-within:border-foreground/25 dark:bg-foreground/[0.09]"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
@@ -160,10 +144,34 @@ export function Composer({
             e.target.value = ''
           }}
         />
-        <Button type="button" variant="ghost" size="icon" onClick={() => fileInput.current?.click()} aria-label="Attach files">
-          <Paperclip />
-        </Button>
-        <Textarea
+        {items.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-3 pt-3" data-testid="attachments">
+            {items.map((a) => (
+              <div key={a.id} className="enter-pop relative flex h-14 max-w-56 items-center overflow-hidden rounded-md border" title={a.name}>
+                {a.kind === 'image' ? (
+                  <img src={a.url} alt={a.name} className="size-14 object-cover" />
+                ) : (
+                  <span className="flex min-w-0 items-center gap-2 py-1 pr-8 pl-2.5 text-xs">
+                    <FileText className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
+                      <span className="block truncate">{a.name}</span>
+                      <span className="block text-muted-foreground">{formatBytes(a.size)}</span>
+                    </span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => attachments.remove(a.id)}
+                  className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground"
+                  aria-label={`Remove ${a.name}`}
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <textarea
           ref={box}
           value={text}
           onChange={(e) => {
@@ -206,24 +214,32 @@ export function Composer({
               submit()
             }
           }}
-          placeholder={blocked ?? placeholder ?? (running ? `${name} is working — messages you send now are queued` : commands.length ? `Message ${name} on this host — / for commands` : `Message ${name} on this host`)}
+          placeholder={blocked ?? placeholder ?? (running ? `${name} is working. Messages wait.` : commands.length ? `Message ${name}, or type / for commands` : `Message ${name}`)}
           aria-label={`Message ${name}`}
           aria-controls={menuOpen ? 'slash-menu' : undefined}
           aria-activedescendant={menuOpen ? `slash-${matches[activeIdx].name}` : undefined}
           aria-autocomplete="list"
           autoFocus
-          rows={2}
-          className="max-h-48 min-h-11 resize-none"
+          rows={1}
+          className="field-sizing-content block max-h-52 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:min-h-14 md:text-[15px]"
         />
-        {running && (
-          <Button type="button" variant="outline" size="icon" onClick={onStop} aria-label="Stop">
-            <Square />
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <Button type="button" variant="ghost" size="icon" className="rounded-lg" onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
+            <Plus className="size-5" />
           </Button>
-        )}
-        <Button type="submit" size="icon" disabled={(!text.trim() && items.length === 0) || Boolean(blocked)} aria-label="Send">
-          <SendHorizontal />
-        </Button>
+          <span className="ml-auto flex items-center gap-1.5">
+            {running && (
+              <Button type="button" variant="ghost" size="icon" className="rounded-lg" onClick={onStop} aria-label="Stop" title="Stop">
+                <Square className="size-3.5 fill-current" />
+              </Button>
+            )}
+            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg', !empty && accent)} aria-label="Send" title="Send">
+              <ArrowUp className="size-5" />
+            </Button>
+          </span>
+        </div>
       </form>
+      {bar && <SessionBar>{bar}</SessionBar>}
     </div>
   )
 }

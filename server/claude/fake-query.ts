@@ -28,9 +28,11 @@ const INIT = {
   output_style: 'default',
   available_output_styles: ['default', 'Explanatory'],
   models: [
-    { value: 'default', displayName: 'Default (recommended)', description: 'Opus 5.5 · most capable', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-    { value: 'sonnet', displayName: 'Sonnet', description: 'Sonnet 5.5 · fast everyday model', supportedEffortLevels: ['low', 'medium', 'high'] },
-    { value: 'haiku', displayName: 'Haiku', description: 'Haiku 5.5 · fastest' },
+    { value: 'default', displayName: 'Default (recommended)', description: 'Opus 5.5 · For complex work and everyday tasks', resolvedModel: 'claude-opus-5-5', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'opus', displayName: 'Opus 5.5', description: 'For complex work and everyday tasks', resolvedModel: 'claude-opus-5-5', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'sonnet', displayName: 'Sonnet 5.5', description: 'Most efficient for simpler tasks', resolvedModel: 'claude-sonnet-5-5', supportedEffortLevels: ['low', 'medium', 'high'] },
+    { value: 'haiku', displayName: 'Haiku 4.5', description: 'Fastest for quick answers', resolvedModel: 'claude-haiku-4-5' },
+    { value: 'claude-opus-4-8', displayName: 'Opus 4.8', description: 'For complex work and everyday tasks', resolvedModel: 'claude-opus-4-8', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
   ],
   account: { email: 'ops@example.com', subscriptionType: 'max', apiProvider: 'firstParty' },
 } as unknown as Init
@@ -236,6 +238,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       setModel: async (m) => {
         model = m ?? 'claude-opus-5-5'
       },
+      applyFlagSettings: async () => {},
       setMaxThinkingTokens: async (_max, display) => {
         showThinking = display !== 'omitted'
       },

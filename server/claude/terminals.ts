@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
-import type { ClaudeMode, EventEnvelope, SubagentInfo, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
+import type { ClaudeMode, Effort, EventEnvelope, SubagentInfo, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
 import { Pane, type PaneScreen, type Tmux } from './pane.ts'
@@ -446,6 +446,14 @@ export class Terminals {
   /** Answers what the window shows, if it still shows what `screen` names. */
   answer(id: string, screen: string, key: string, words?: string): Promise<TerminalScreen> {
     return this.inWindow(id, async (pane) => toScreen(await pane.answer(screen, key, words)))
+  }
+
+  /** Another model or effort for a session in tmux, from Claude's next answer on; new sessions aren't affected. */
+  async pick(id: string, want: { model?: string; effort?: Effort }): Promise<void> {
+    const got = await this.inWindow(id, (pane) => pane.pick(want))
+    const feed = this.feed(id)
+    await feed?.all()
+    feed?.picked(got)
   }
 
   /** Stops what Claude is doing in the window, as Escape does there. */

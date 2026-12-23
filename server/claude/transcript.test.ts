@@ -37,7 +37,9 @@ describe('TranscriptReader', () => {
     const text = (l: object) => read([l]).map((e) => ('text' in e ? `${e.kind}: ${e.text}` : e.kind))
     expect(text(user('<system-reminder>x</system-reminder>', { isMeta: true }))).toEqual([])
     expect(text(user('Summary of everything', { isCompactSummary: true }))).toEqual([])
-    expect(text(user('<command-name>/model</command-name>\n<command-args>opus</command-args>'))).toEqual(['user: /model opus'])
+    expect(text(user('<command-name>/compact</command-name>\n<command-args>the tests</command-args>'))).toEqual(['user: /compact the tests'])
+    // what came of it says enough
+    expect(text(user('<command-name>/model</command-name>\n<command-args>opus</command-args>'))).toEqual([])
     expect(text(user('<local-command-stdout>\u001b[1mSet model\u001b[22m</local-command-stdout>'))).toEqual(['command_output: Set model'])
     expect(text(user('see <pasted_content id="1">\nlog line\n</pasted_content>'))).toEqual(['user: see log line\n'.trimEnd()])
     expect(text(user('<task-notification><summary>Agent "x" completed</summary></task-notification>'))).toEqual(['notice: Agent "x" completed'])
@@ -128,6 +130,58 @@ describe('what a session runs with', () => {
       { kind: 'mode', mode: 'plan' },
     ])
     expect(read([mode('auto')])).toEqual([{ kind: 'mode', mode: 'auto' }])
+  })
+
+  describe('after somebody picked something else', () => {
+    const out = (text: string) => user(`<local-command-stdout>${text}</local-command-stdout>`)
+    const picks = (lines: object[]) => read(lines).filter((e) => e.kind === 'picked')
+    const by = (id: string, model: string, effort: string) => ({ ...assistant({ type: 'text', text: 'ok' }), effort, message: { id, model, content: [{ type: 'text', text: 'ok' }] } })
+
+    it('knows it from what /model and /effort say, until an answer shows it', () => {
+      expect(picks([out('Set model to `Sonnet 5.6` for this session only with `medium` effort'), by('m2', 'claude-sonnet-5-6', 'medium')])).toEqual([{ kind: 'picked', model: 'Sonnet 5.6', effort: 'medium' }, { kind: 'picked' }])
+      expect(picks([out('Set model to `Opus 5.6 (default)` and saved as your default for new sessions · `max` effort for this session only')])).toEqual([{ kind: 'picked', model: 'Opus 5.6', effort: 'max' }])
+      expect(picks([out('Set model to `Opus 5.5` and saved as your default for new sessions')])).toEqual([{ kind: 'picked', model: 'Opus 5.5' }])
+      expect(picks([out('Set effort level to high (this session only): Comprehensive implementation')])).toEqual([{ kind: 'picked', effort: 'high' }])
+      expect(picks([out('Set model to `Haiku 5.5` for this session only'), out('Set effort level to low (saved as your default for new sessions)')]).at(-1)).toEqual({ kind: 'picked', model: 'Haiku 5.5', effort: 'low' })
+      expect(picks([out('Kept model as `Haiku 5.5`'), user('Set model to `Opus 5.5` for this session only')])).toEqual([])
+    })
+
+    it('believes the next answer, whatever that ran with', () => {
+      expect(picks([out('Set model to `Sonnet 5.6` for this session only'), by('m2', 'claude-opus-5-5', 'high')]).at(-1)).toEqual({ kind: 'picked' })
+    })
+
+    it('lets an answer pass that was on its way already when it was picked from here', () => {
+      const reader = new TranscriptReader()
+      const next = (line: object) => reader.read(JSON.stringify(line), 0).flatMap((e) => (e.event.kind === 'picked' ? [e.event] : []))
+      reader.picked({ model: 'Sonnet 5.6', effort: 'low' })
+      expect(next(by('m1', 'claude-opus-5-5', 'high'))).toEqual([])
+      expect(next(by('m1', 'claude-opus-5-5', 'high'))).toEqual([])
+      expect(reader.waiting).toEqual({ kind: 'picked', model: 'Sonnet 5.6', effort: 'low' })
+      expect(next(by('m2', 'claude-sonnet-5-6', 'low'))).toEqual([{ kind: 'picked' }])
+      expect(reader.waiting).toBe(null)
+      // a second one that doesn't fit: it runs with something else after all
+      reader.picked({ model: 'Opus 5.6' })
+      expect(next(by('m3', 'claude-sonnet-5-6', 'low'))).toEqual([])
+      expect(next(by('m4', 'claude-sonnet-5-6', 'low'))).toEqual([{ kind: 'picked' }])
+    })
+
+    it('keeps an effort that was picked while Claude works until the next message, which is the first to run with it', () => {
+      const reader = new TranscriptReader()
+      const next = (line: object) => reader.read(JSON.stringify(line), 0).flatMap((e) => (e.event.kind === 'picked' ? [e.event] : []))
+      next(user('Go through the tests.'))
+      reader.picked({ model: 'Sonnet 5.6', effort: 'high' })
+      expect(next(by('m1', 'claude-opus-5-5', 'low'))).toEqual([])
+      expect(next(by('m2', 'claude-sonnet-5-6', 'low'))).toEqual([])
+      expect(next(by('m3', 'claude-sonnet-5-6', 'low'))).toEqual([])
+      expect(reader.waiting).toEqual({ kind: 'picked', model: 'Sonnet 5.6', effort: 'high' })
+      next(user('And the docs.'))
+      expect(next(by('m4', 'claude-sonnet-5-6', 'high'))).toEqual([{ kind: 'picked' }])
+      // or with something else after all
+      reader.picked({ model: 'Sonnet 5.6', effort: 'max' })
+      expect(next(by('m5', 'claude-sonnet-5-6', 'high'))).toEqual([])
+      next(user('Thanks.'))
+      expect(next(by('m6', 'claude-sonnet-5-6', 'high'))).toEqual([{ kind: 'picked' }])
+    })
   })
 
   it('leaves out Claude Code’s own filler, which used nothing', () => {

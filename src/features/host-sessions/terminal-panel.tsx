@@ -1,23 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye, FolderOpen, Hand, Paperclip, SquareTerminal, UserRound } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lucide-react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import { type HostMode, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
+import { modelLabel, type HostMode, type PickModelBody, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import type { SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { CopyButton } from '@/components/copy-button'
 import { EmptyState } from '@/components/query-state'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { ChatScroll } from './chat-scroll'
-import { Composer } from './composer'
+import { Composer, SessionBar } from './composer'
 import { useProvider } from './providers'
-import { TerminalContext } from './session-controls'
-import { modelLabel, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
+import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
+import { PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalQuestion } from './terminal-question'
 import { Transcript } from './transcript'
 import { useAttachments } from './use-attachments'
@@ -82,7 +82,7 @@ function useScreen(session: TerminalSession) {
 }
 
 /** Writes to a session in tmux and answers what it asks there: the same Claude serves the window and this page. */
-function TmuxControls({ session, tmux, onSend }: { session: TerminalSession; tmux: TmuxWindow; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
+function TmuxControls({ session, tmux, view, past, onSend }: { session: TerminalSession; tmux: TmuxWindow; view: SessionView | null; past: ReactNode; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
   const { api, id, name } = useProvider()
   const qc = useQueryClient()
   const attachments = useAttachments()
@@ -103,8 +103,11 @@ function TmuxControls({ session, tmux, onSend }: { session: TerminalSession; tmu
   })
   const stop = useMutation({ mutationFn: () => api.stopTerminal(session.id), onSuccess: refresh, onError })
   const blocked = screen.data?.blocked ?? (screen.isError ? screen.error.message : undefined)
-  const open = screen.data && !screen.data.ready && !blocked ? screen.data : null
+  const pick = useMutation({ mutationFn: (body: PickModelBody) => api.pickModel(session.id, body), onSettled: refresh, onError })
+  // the list it is picked from is on screen for a moment: that isn't a question
+  const open = screen.data && !screen.data.ready && !blocked && !pick.isPending ? screen.data : null
   const working = session.state === 'working'
+  const wait = blocked ?? (open ? (session.state === 'waiting' ? 'Answer the question first' : `Close what is open in ${place} first`) : undefined)
   return (
     <div className="relative flex min-h-0 flex-col" {...attachments.drop}>
       {attachments.dragging && (
@@ -122,8 +125,9 @@ function TmuxControls({ session, tmux, onSend }: { session: TerminalSession; tmu
           commands={[]}
           suggestion={null}
           attachments={attachments}
-          placeholder={working ? `${name} is working. Your message waits its turn.` : `Message ${name} in ${place}`}
-          blocked={blocked ?? (open ? (session.state === 'waiting' ? 'Answer the question first' : `Close what is open in ${place} first`) : undefined)}
+          placeholder={working ? `${name} is working. Messages wait.` : `Message ${name}`}
+          blocked={wait}
+          bar={view && <TerminalBar session={session} view={view} past={past} pick={{ now: pick.isPending ? pick.variables : null, not: wait, on: pick.mutate }} />}
           onSend={onSend}
           onStop={() => stop.mutate()}
         />
@@ -133,7 +137,7 @@ function TmuxControls({ session, tmux, onSend }: { session: TerminalSession; tmu
 }
 
 /** A session outside tmux: nothing can be typed into it from here, but it can move here. */
-function TakeOver({ session, subagents }: { session: TerminalSession; subagents: number }) {
+function TakeOver({ session, view, past, subagents }: { session: TerminalSession; view: SessionView | null; past: ReactNode; subagents: number }) {
   const { api, id } = useProvider()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(false)
@@ -148,7 +152,8 @@ function TakeOver({ session, subagents }: { session: TerminalSession; subagents:
   })
   const cancel = useMutation({ mutationFn: () => api.cancelTake(session.id), onSuccess: refresh, onError })
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+    <div className="shrink-0 px-2 pb-1.5 md:px-4 md:pb-2">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
       <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
         {session.taking
           ? 'It moves here as soon as Claude is done.'
@@ -166,38 +171,107 @@ function TakeOver({ session, subagents }: { session: TerminalSession; subagents:
       )}
       <TakeOverDialog session={session} subagents={subagents} open={asking} taking={take.isPending} onOpenChange={setAsking} onTake={(wait) => take.mutate(wait)} />
     </div>
+    {view && (
+      <SessionBar>
+        <TerminalBar session={session} view={view} past={past} />
+      </SessionBar>
+    )}
+    </div>
   )
 }
 
 /** The names Claude Code has for them in its own window. */
 const MODE_NAMES: Partial<Record<HostMode, string>> = { default: 'Manual mode', acceptEdits: 'Accept edits', plan: 'Plan mode', auto: 'Auto mode', dontAsk: 'Don’t ask', bypassPermissions: 'Bypass permissions' }
 
-/** What Claude Code runs with in a terminal, as its last answer says; the mode is the one its window shows. */
-function Facts({ session, view, model }: { session: TerminalSession; view: SessionView; model: string }) {
+/** Where a session runs: its window, login and folder. */
+function Place({ session: { tmux, profile, cwd } }: { session: TerminalSession }) {
+  const attach = tmux && `tmux attach -t ${/^[\w-]+$/.test(tmux.session) ? tmux.session : `'${tmux.session.replaceAll("'", `'\\''`)}'`}`
+  const facts = [
+    ['Runs in', tmux ? `tmux ${tmux.session}` : 'a terminal'],
+    ['Profile', profile],
+    ['Folder', cwd],
+  ]
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className={cn(barButton, 'sm:shrink')} aria-label="Where it runs">
+          {tmux ? <SquareTerminal className="size-4 shrink-0" /> : <Eye className="size-4 shrink-0" />}
+          <span className="hidden truncate text-foreground sm:inline">{tmux ? `tmux ${tmux.session}` : 'Watching a terminal'}</span>
+          <ChevronDown className="hidden size-3.5 shrink-0 sm:block" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={12} className="w-80 max-w-[calc(100vw-1.5rem)]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          {facts.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="min-w-0 break-all">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {attach && (
+          <div className="flex items-center gap-2 rounded-md border bg-surface-2 py-1 pr-1 pl-2.5 font-mono text-xs">
+            <span className="min-w-0 flex-1 break-all">{attach}</span>
+            <CopyButton value={attach} />
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** What Claude Code runs as and with in a terminal, as its last answer says; the mode is the one its window shows. */
+function TerminalBar({ session, view, past, pick }: { session: TerminalSession; view: SessionView; past: ReactNode; /** only in tmux: `now` is on its way, `not` says why it can't be changed */ pick?: { now: PickModelBody | null; not?: string; on: (body: PickModelBody) => void } }) {
+  const { api, id } = useProvider()
   const now = useScreen(session).data?.mode
   // a question covers it
   const [mode, setMode] = useState<HostMode | undefined>(now)
   if (now && now !== mode) setMode(now)
   const shown = now ?? mode ?? view.mode
+  const models = useQuery({ queryKey: [id, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: pick !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
+  // the latest word on it: what is being changed, what was picked, and else what the last answer ran with
+  const model = pick?.now?.model ?? view.picked?.model
+  const label = model ?? (view.model ? modelLabel(view.model) : 'Model')
+  const effort = pick?.now?.effort ?? view.picked?.effort ?? (model ? null : view.effort)
+  const list = models.data ?? (models.isError ? [] : undefined)
+  const current = model ? list?.find((m) => m.displayName === model) : view.model ? currentModel(list ?? [], view.model) : undefined
   return (
-    <span className="flex flex-1 items-center gap-3" data-testid="terminal-facts">
-      <span className="text-foreground" title={model}>
-        {modelLabel(model)}
+    <>
+      <Place session={session} />
+      <span className="hidden min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground md:flex" title="Profile">
+        <UserRound className="size-4 shrink-0" />
+        <span className="truncate">{session.profile}</span>
       </span>
-      {view.effort && <span title="How hard Claude thinks before it answers">{view.effort} effort</span>}
-      <span title="Permission mode">
-        {MODE_NAMES[shown] ?? shown}
+      <span className="truncate px-1.5 text-[13px] text-muted-foreground sm:px-2" title="Permission mode">
+        {(MODE_NAMES[shown] ?? shown).replace(/ mode$/, '')}
+        {/ mode$/.test(MODE_NAMES[shown] ?? '') && <span className="hidden sm:inline"> mode</span>}
       </span>
-      <span className="-mr-2 ml-auto">
-        <TerminalContext sessionId={session.id} model={model} tokens={view.contextTokens} />
+      {past}
+      <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 md:gap-1">
+        {pick ? (
+          <ModelMenu
+            label={label}
+            effort={effort}
+            models={list}
+            current={current}
+            disabled={pick.not}
+            busy={pick.now !== null}
+            hint="Only for this session. A new effort counts from your next message. After a switch to another model, the next answer takes longer."
+            onModel={(m) => pick.on({ model: m.displayName })}
+            onEffort={(e) => pick.on({ effort: e })}
+          />
+        ) : (
+          view.model && <ModelText label={label} effort={effort} />
+        )}
+        {view.model && <TerminalContext sessionId={session.id} model={view.model} tokens={view.contextTokens} />}
       </span>
-    </span>
+    </>
   )
 }
 
 /** A session in a terminal: read along, look at its subagents, and write to it when it runs in tmux. */
 export function TerminalPanel({ session }: { session: TerminalSession }) {
-  const { api, id, Mark } = useProvider()
+  const { api, id } = useProvider()
   const qc = useQueryClient()
   const sessionId = session.id
   // the host says at once when a session starts, asks or gets done: the looks at it every few seconds are only for the rest
@@ -235,33 +309,10 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
+  const past = <PastSubagents agents={agents} onOpen={setAgentId} />
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="terminal-panel">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5 text-xs text-muted-foreground">
-        <Badge variant="outline" className="gap-1.5 border-level-info/40 text-level-info">
-          {session.tmux ? <SquareTerminal className="size-3" /> : <Eye className="size-3" />}
-          {session.tmux ? `tmux ${session.tmux.session}` : 'Watching a terminal'}
-        </Badge>
-        <span className="flex items-center gap-1.5">
-          <UserRound className="size-3.5" />
-          {session.profile}
-        </span>
-        <span className="hidden min-w-0 items-center gap-1.5 font-mono sm:flex">
-          <FolderOpen className="size-3.5 shrink-0" />
-          <span className="truncate">{session.cwd}</span>
-        </span>
-        {!agent && <PastSubagents agents={agents} onOpen={setAgentId} />}
-        <span className="flex w-full items-center gap-3 whitespace-nowrap sm:ml-auto sm:w-auto">
-          {session.state === 'working' && (
-            <span className="hidden items-center gap-1.5 text-claude sm:flex" data-testid="session-running">
-              <Mark className="spin-slow size-3" label={null} />
-              working
-            </span>
-          )}
-          {view?.model && <Facts session={session} view={view} model={view.model} />}
-        </span>
-      </div>
       {agent && <SubagentPanel key={agent.id} sessionId={session.id} agent={agent} cwd={session.cwd} deciding={false} canStop={false} onDecide={() => undefined} onBack={() => setAgentId(null)} />}
       {/* kept while a subagent is on screen: a half-written message must still be there afterwards */}
       <div className={cn('flex min-h-0 flex-1 flex-col', agent && 'hidden')}>
@@ -271,7 +322,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
           {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
           {load.status === 'ready' && <Transcript key={sessionId} view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} />}
         </ChatScroll>
-        {session.tmux ? <TmuxControls session={session} tmux={session.tmux} onSend={send} /> : <TakeOver session={session} subagents={agents.filter((a) => a.state === 'running').length} />}
+        {session.tmux ? <TmuxControls session={session} tmux={session.tmux} view={view} past={past} onSend={send} /> : <TakeOver session={session} view={view} past={past} subagents={agents.filter((a) => a.state === 'running').length} />}
       </div>
     </div>
   )

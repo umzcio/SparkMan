@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { ClaudeMode, TerminalKey, TerminalOption, TerminalScreen } from '../../src/host-sessions/protocol.ts'
+import { EFFORTS, type ClaudeMode, type Effort, type TerminalKey, type TerminalOption, type TerminalScreen } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 
 export type Tmux = (args: string[], input?: string) => Promise<string>
@@ -103,6 +103,26 @@ function modeOf(lines: Line[]): ClaudeMode | undefined {
     if (m) return MODES[m[1]]
   }
   return undefined
+}
+
+/** What `/model` opens: one model per line, a mark on one of them, and how hard that one thinks. */
+export interface ModelMenu {
+  rows: Array<{ label: string; here: boolean; /** the line older models are folded behind */ folded: boolean }>
+  effort: string | null
+  /** has a key that leaves the default for new sessions alone */
+  once: boolean
+}
+
+const MODEL_ROW = /^\s*(❯)?\s*(?:\d+\.|([▸▾]))\s+(\S.*?)(?: ✔)?(?:\s{2,}.*)?$/
+const MODEL_EFFORT = /^\s*\S\s+(\w+) effort\b.*←\/→/
+
+export function readModelMenu(lines: string[]): ModelMenu | null {
+  if (!/^\s*Select model\s*$/.test(lines[0] ?? '')) return null
+  const rows = lines.flatMap((l) => {
+    const m = MODEL_ROW.exec(l)
+    return m ? [{ label: m[3], here: m[1] !== undefined, folded: m[2] === '▸' }] : []
+  })
+  return { rows, effort: lines.flatMap((l) => MODEL_EFFORT.exec(l)?.[1].toLowerCase() ?? [])[0] ?? null, once: lines.some((l) => /\bs to use this session only\b/.test(l)) }
 }
 
 /** What a Claude Code window shows: its message box, or something that has to be answered or closed first. */
@@ -218,16 +238,93 @@ export class Pane {
     return new BusyError(`${this.name} shows something that has to be answered or closed first.`)
   }
 
-  /** Writes a message into the box and sends it. What somebody left there half-written comes back afterwards. */
-  async send(message: string, pictures: string[]): Promise<void> {
+  /** An empty message box: what somebody left there half-written is set aside, and comes back after the next message. */
+  private async clearBox(): Promise<void> {
     const before = await this.screen()
     if (!before.ready) throw this.notReady()
-    if (before.draft) {
-      if (before.stashed) throw new BusyError(`Two half-written messages are in ${this.name}. Send or clear one there first.`)
-      // Claude Code's own way to set one aside: it puts it back after the next message
-      await this.key('C-s')
-      if (!(await this.until((s) => s.ready && !s.draft)).ok) throw new BusyError(`There is a half-written message in ${this.name}. Send or clear it there first.`)
+    if (!before.draft) return
+    if (before.stashed) throw new BusyError(`Two half-written messages are in ${this.name}. Send or clear one there first.`)
+    // Claude Code's own way to do that
+    await this.key('C-s')
+    if (!(await this.until((s) => s.ready && !s.draft)).ok) throw new BusyError(`There is a half-written message in ${this.name}. Send or clear it there first.`)
+  }
+
+  /** Picks another model or effort in the list `/model` opens, for this session only; says what it runs with then. */
+  async pick(want: { model?: string; effort?: Effort }): Promise<{ model: string; effort?: string }> {
+    await this.clearBox()
+    await this.put('/model ')
+    // a hint for its argument stands behind it: "/model [model]"
+    const typed = await this.until((s) => s.ready && /^\/model(?:\s+\[[^\]]*\])?$/.test(s.draft))
+    if (!typed.ok) throw new BusyError(`Nothing was changed: ${this.name} has something else in its message box. Look there first.`)
+    await this.key('Enter')
+    try {
+      return await this.choose(want)
+    } catch (err) {
+      // the window goes back to what it was: nothing is picked with Escape
+      for (let i = 0; i < 3 && !(await this.screen()).ready; i++) {
+        await this.key('Escape')
+        await this.until((s) => s.ready, 10)
+      }
+      throw err
     }
+  }
+
+  /** The list is open or about to be. Every key is only pressed on what it is meant for: Enter would send a message elsewhere. */
+  private async choose({ model, effort }: { model?: string; effort?: Effort }): Promise<{ model: string; effort?: string }> {
+    const failed = (why: string) => new BusyError(`Nothing was changed: ${why}`)
+    const menuOf = (s: PaneScreen) => (s.ready ? null : readModelMenu(s.lines))
+    let screen = (await this.until((s) => menuOf(s)?.rows.some((r) => r.here) === true)).screen
+    const menu = (): ModelMenu => {
+      const m = menuOf(screen)
+      if (!m) throw failed(`${this.name} shows something else by now.`)
+      return m
+    }
+    const press = async (key: string) => {
+      menu()
+      await this.key(key)
+      const next = await this.until((s) => s.ready || s.id !== screen.id, 20)
+      if (!next.ok) throw failed(`${this.name} didn’t react.`)
+      screen = next.screen
+    }
+    const at = () => menu().rows.findIndex((r) => r.here)
+    const passed = new Set<string>()
+    for (;;) {
+      const { rows } = menu()
+      const here = rows[at()]
+      if (!here) throw failed(`the list in ${this.name} looks different than expected.`)
+      if (model === undefined || here.label === model) break
+      const there = rows.findIndex((r) => r.label === model)
+      if (there >= 0) await press(there < at() ? 'Up' : 'Down')
+      else if (here.folded) await press('Enter')
+      else {
+        // the list is a circle
+        if (passed.has(here.label)) throw failed(`${model} isn’t in the list there.`)
+        passed.add(here.label)
+        await press('Down')
+      }
+    }
+    const level = (e: string | null) => EFFORTS.indexOf(e as Effort)
+    for (let i = 0; effort !== undefined && menu().effort !== effort; i++) {
+      const now = menu().effort
+      if (now === null || i >= EFFORTS.length) throw failed(`${menu().rows[at()].label} can’t run with ${effort} effort.`)
+      await press(level(now) < level(effort) ? 'Right' : 'Left')
+    }
+    const { rows, effort: its, once } = menu()
+    if (!once) throw failed('this version of Claude Code can only change the default for all new sessions there.')
+    const picked = { model: rows[at()].label, ...(its ? { effort: its } : {}) }
+    await press('s')
+    // asked when there is a conversation the other model hasn't read yet
+    if (!screen.ready && /^\s*Switch model\?/.test(screen.lines[0] ?? '') && screen.lines.some((l) => /^\s*❯ 1\. Yes\b/.test(l))) {
+      await this.key('Enter')
+      screen = (await this.until((s) => s.ready)).screen
+    }
+    if (!screen.ready) throw failed(`${this.name} asks something else first. Look there.`)
+    return picked
+  }
+
+  /** Writes a message into the box and sends it. What somebody left there half-written comes back afterwards. */
+  async send(message: string, pictures: string[]): Promise<void> {
+    await this.clearBox()
     // a path on its own turns into the picture
     for (const [i, file] of pictures.entries()) {
       await this.put(file)

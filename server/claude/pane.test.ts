@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { FakePane } from './fake-pane.ts'
-import { Pane, pieces, readScreen, typeable, type Tmux } from './pane.ts'
+import { FakePane, type FakeModel } from './fake-pane.ts'
+import { Pane, pieces, readModelMenu, readScreen, typeable, type Tmux } from './pane.ts'
 
 const RULE = '─'.repeat(80)
 const FAINT = '\u001b[2m'
@@ -68,6 +68,40 @@ describe('readScreen', () => {
     const [a, b] = ['one', 'two'].map((l) => readScreen(dialog(`  ${l}`, '  ❯ 1. Yes')).id)
     expect(a).not.toBe(b)
     expect(readScreen(dialog('  one', '  ❯ 1. Yes')).id).toBe(a)
+  })
+})
+
+// as Claude Code 2.1.357 draws it in a window of 80 columns, with the older models unfolded
+describe('readModelMenu', () => {
+  const menu = (...lines: string[]) => readModelMenu(readScreen(['❯ hello', '● Hi.', '▔'.repeat(80), '  Select model', '  Your pick is the default for new sessions. For other models, use --model.', '', ...lines].join('\n')).lines)
+
+  it('reads the models, the marked one, and how hard that one thinks', () => {
+    expect(menu('    ↑ 1 more', '    2.  Opus 5.6               For complex work and everyday tasks', '    5.  Haiku 5.5 ✔            Fastest for quick answers', '    ▾   More models', '  ❯ 12. Fable 5                For your toughest challenges', '    ↓ 3 more', '', '  ◉ xHigh effort ←/→ to adjust', '', '  Use /fast to turn on fast mode (Opus 5.5).', '  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel')).toEqual({
+      rows: [
+        { label: 'Opus 5.6', here: false, folded: false },
+        { label: 'Haiku 5.5', here: false, folded: false },
+        { label: 'More models', here: false, folded: false },
+        { label: 'Fable 5', here: true, folded: false },
+      ],
+      effort: 'xhigh',
+      once: true,
+    })
+  })
+
+  it('reads the line the older ones are folded behind, and descriptions over two lines', () => {
+    expect(menu('    1. Default (recommended)  Use the default model (currently Opus 5.6) · $4/$20 per Mtok', '    2. Haiku ✔                Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok', '                              over 100k)', '  ❯ ▸   More models', '', '  ↑/↓ to navigate · enter to expand · esc to cancel')).toEqual({
+      rows: [
+        { label: 'Default (recommended)', here: false, folded: false },
+        { label: 'Haiku', here: false, folded: false },
+        { label: 'More models', here: true, folded: true },
+      ],
+      effort: null,
+      once: false,
+    })
+  })
+
+  it('is nothing else that has numbers', () => {
+    expect(readModelMenu(readScreen(dialog('  Which sizes?', '  ❯ 1. Small', '    2. Large')).lines)).toBe(null)
   })
 })
 
@@ -144,6 +178,69 @@ describe('Pane', () => {
     await pane.send('hello', [])
     expect(calls.filter((c) => c[0] === 'send-keys').map((c) => c.at(-1))).toEqual(['cancel', 'Enter'])
     expect(sent).toEqual(['hello'])
+  })
+
+  describe('picking a model', () => {
+    const MODELS: FakeModel[] = [
+      { label: 'Opus 5.6', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { label: 'Sonnet 5.6', efforts: ['low', 'medium', 'high'] },
+      { label: 'Haiku 4.5', efforts: [] },
+      { label: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'max'], older: true },
+    ]
+    const window = (over: Partial<FakePane> = {}) => {
+      const picked: string[] = []
+      const made = make()
+      const fake = new FakePane({ send: (t) => made.sent.push(t), stop: () => made.sent.push('(stop)'), pick: (m, effort, once) => picked.push(`${m.label} ${effort} ${once ? 'once' : 'ALWAYS'}`) })
+      Object.assign(made.window, { screen: () => fake.screen(), key: (k: string) => fake.key(k), paste: (t: string) => fake.paste(t) })
+      Object.assign(fake, { models: MODELS, ...over })
+      return { ...made, fake, picked }
+    }
+
+    it('goes to it and its effort, and changes this session only', async () => {
+      const { pane, picked, sent, fake } = window()
+      expect(await pane.pick({ model: 'Sonnet 5.6', effort: 'medium' })).toEqual({ model: 'Sonnet 5.6', effort: 'medium' })
+      // the other way round, and only the effort
+      expect(await pane.pick({ model: 'Opus 5.6' })).toEqual({ model: 'Opus 5.6', effort: 'medium' })
+      expect(await pane.pick({ effort: 'max' })).toEqual({ model: 'Opus 5.6', effort: 'max' })
+      expect(picked).toEqual(['Sonnet 5.6 medium once', 'Opus 5.6 medium once', 'Opus 5.6 max once'])
+      expect(sent).toEqual([])
+      expect(fake.box).toBe('')
+    })
+
+    it('unfolds the older ones, and takes one that can’t be told how hard to think', async () => {
+      const { pane, picked } = window()
+      await pane.pick({ model: 'Opus 5.5', effort: 'low' })
+      expect(await pane.pick({ model: 'Haiku 4.5' })).toEqual({ model: 'Haiku 4.5' })
+      expect(picked).toEqual(['Opus 5.5 low once', 'Haiku 4.5 low once'])
+    })
+
+    it('never sends what somebody left half-written, whether the switch is asked about or not', async () => {
+      const { pane, sent, fake } = window({ box: 'not done yet' })
+      await pane.pick({ model: 'Sonnet 5.6' })
+      expect(fake.box).toBe('not done yet')
+      await pane.pick({ effort: 'low' })
+      expect(fake.box).toBe('not done yet')
+      expect(sent).toEqual([])
+    })
+
+    it('leaves the window as it was when it isn’t there', async () => {
+      const { pane, picked, sent, fake } = window({ box: 'not done yet' })
+      await expect(pane.pick({ model: 'Fable 9' })).rejects.toThrow('Fable 9 isn’t in the list')
+      await expect(pane.pick({ model: 'Opus 5.5', effort: 'xhigh' })).rejects.toThrow('can’t run with xhigh effort')
+      await expect(pane.pick({ model: 'Haiku 4.5', effort: 'low' })).rejects.toThrow('can’t run with low effort')
+      expect(fake.box).toBe('not done yet')
+      expect(readScreen(fake.screen()).ready).toBe(true)
+      expect([picked, sent]).toEqual([[], []])
+    })
+
+    it('doesn’t touch the default when the list has no key for one session', async () => {
+      const { pane, picked, fake } = window()
+      const drawn = fake.screen.bind(fake)
+      fake.screen = () => drawn().replace('s to use this session only · ', '')
+      await expect(pane.pick({ model: 'Sonnet 5.6' })).rejects.toThrow('only change the default')
+      expect(picked).toEqual([])
+      expect(readScreen(fake.screen()).ready).toBe(true)
+    })
   })
 
   it('types nothing while something is asked, and answers only that', async () => {

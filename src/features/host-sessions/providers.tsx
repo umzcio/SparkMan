@@ -11,6 +11,8 @@ export interface AgentProvider {
   description: string
   /** `mono` inherits currentColor (on a coloured button) */
   Mark: ComponentType<{ className?: string; label?: string | null; mono?: boolean }>
+  /** the button that sends, once there is something to send */
+  accent: string
   api: SessionApi
   modes: { value: HostMode; label: string; hint: string }[]
   /** the no-guardrails mode, only offered when the host opts in */
@@ -44,6 +46,7 @@ export const CLAUDE: AgentProvider = {
   name: 'Claude',
   description: 'Claude Code running on this SparkMan host — not the Spark nodes',
   Mark: ClaudeMark,
+  accent: 'bg-claude text-white hover:bg-claude/85 hover:text-white dark:hover:bg-claude/85',
   api: claudeApi,
   modes: CLAUDE_MODES,
   optInMode: 'bypassPermissions',
@@ -62,6 +65,7 @@ export const CODEX: AgentProvider = {
   name: 'Codex',
   description: 'OpenAI Codex CLI running on this SparkMan host — not the Spark nodes',
   Mark: CodexMark,
+  accent: 'bg-foreground text-background hover:bg-foreground/85 hover:text-background dark:hover:bg-foreground/85',
   api: codexApi,
   modes: CODEX_MODES,
   optInMode: 'full-access',

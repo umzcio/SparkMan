@@ -26,7 +26,7 @@ describe('a session in tmux, used from here', () => {
     const profiles = createFakeProfiles(path.join(home, 'home'))
     terminals = new FakeTerminals(path.join(home, 'home'), { profiles, onTaking: () => undefined, onTaken: () => undefined, onStarted: () => undefined })
     store = new SessionStore({ dir: path.join(home, 'data'), queryFn: createFakeQuery(), defaultCwd: '/', profiles })
-    app = createApp({ store, claudeProfiles: profiles, terminals, contextWindow: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
+    app = createApp({ store, claudeProfiles: profiles, terminals, claudeModels: { window: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), list: async (profile) => (profile === 'claude-work' ? [{ value: 'opus', displayName: 'Opus 5.5', description: '' }] : []) }, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
   })
   afterEach(() => {
     terminals.close()
@@ -106,6 +106,27 @@ describe('a session in tmux, used from here', () => {
   it('says how much fits into the context of the model that answered last', async () => {
     expect((await call(`/terminals/${DOCS}/context-window`)).body).toEqual({ maxTokens: 1_000_000 })
     expect((await call('/terminals/11111111-2222-4333-8444-555555555555/context-window')).body).toEqual({ maxTokens: null })
+  })
+
+  it('changes model and effort of the one session, also while Claude works', async () => {
+    const picked = async (id: string) => (await said(id)).filter((e) => e.kind === 'picked').at(-1)
+    expect((await call(`/terminals/${DOCS}/models`)).body).toEqual([{ value: 'opus', displayName: 'Opus 5.5', description: '' }])
+    expect(await call(`/terminals/${DOCS}/model`, { model: 'Sonnet 5.5', effort: 'low' })).toMatchObject({ status: 200 })
+    expect(await picked(DOCS)).toEqual({ kind: 'picked', model: 'Sonnet 5.5', effort: 'low' })
+    await call(`/terminals/${DOCS}/messages`, { text: 'Go on.' })
+    await expect.poll(() => picked(DOCS), { timeout: 4000 }).toEqual({ kind: 'picked' })
+    expect((await said(DOCS)).filter((e) => e.kind === 'model').at(-1)).toEqual({ kind: 'model', model: 'claude-sonnet-5-5' })
+
+    // nothing is written down then: it's known here all the same
+    expect(await state(SUITE)).toBe('working')
+    expect((await call(`/terminals/${SUITE}/model`, { model: 'Opus 4.8' })).status).toBe(200)
+    expect(await picked(SUITE)).toEqual({ kind: 'picked', model: 'Opus 4.8', effort: 'high' })
+    expect(await state(SUITE)).toBe('working')
+
+    expect(await call(`/terminals/${DOCS}/model`, { model: 'Fable 9' })).toMatchObject({ status: 409, body: { error: 'Nothing was changed: Fable 9 isn’t in the list there.' } })
+    expect((await screen(DOCS)).ready).toBe(true)
+    expect(await call(`/terminals/${OUTSIDE}/model`, { model: 'Sonnet 5.5' })).toMatchObject({ status: 409 })
+    for (const body of [{}, { model: '' }, { model: 5 }, { effort: 'hardest' }]) expect((await call(`/terminals/${DOCS}/model`, body)).status).toBe(400)
   })
 
   it('says why it can’t', async () => {

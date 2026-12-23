@@ -1,5 +1,5 @@
 import { open, stat, type FileHandle } from 'node:fs/promises'
-import { isClaudeMode, type AgentEvent, type EventEnvelope } from '../../src/host-sessions/protocol.ts'
+import { isClaudeMode, modelLabel, type AgentEvent, type EventEnvelope } from '../../src/host-sessions/protocol.ts'
 import { splitFiles } from '../host-sessions/files.ts'
 import { clip, resultText } from './normalize.ts'
 
@@ -47,12 +47,33 @@ const info = (source: string, text: string): AgentEvent => ({ kind: 'notice', le
 
 const fromSession = (s: string): AgentEvent => info('message', `A message from ${/from-name="([^"]{1,60})"/.exec(s)?.[1] ?? 'another session'} arrived`)
 
+/** A model by its name in Claude Code's list, or an effort: what somebody picked. */
+export interface Pick {
+  model?: string
+  effort?: string
+}
+
+/** ``Set model to `Opus 5.6 (default)` for this session only with `high` effort``, and what `/effort` says. */
+function pickIn(d: Line): Pick | null {
+  const raw = typeof d.message?.content === 'string' ? d.message.content : typeof d.content === 'string' ? d.content : ''
+  const out = tag(raw.replace(ANSI, ''), 'local-command-stdout')?.replaceAll('`', '')
+  if (!out) return null
+  const effort = /^Set effort level to (\w+)/.exec(out)?.[1]
+  if (effort) return { effort: effort.toLowerCase() }
+  const model = /^Set model to (.+?)(?: \(default\))?(?: for this session only| and saved| with \w+ effort| ·|$)/.exec(out)?.[1]
+  const its = / (\w+) effort\b/.exec(out)?.[1]
+  return model ? { model, ...(its ? { effort: its.toLowerCase() } : {}) } : null
+}
+
 /** What a user line says: the person's own words, a command and its output, or a note from Claude Code itself. */
 function userText(raw: string, uuid: string | undefined, images = 0): AgentEvent[] {
   const s = raw.replace(ANSI, '').trim()
   const command = tag(s, 'command-name')
+  // opened from the page, too: what came of it follows
+  if (command === '/model' || command === '/effort') return []
   if (command) return [{ kind: 'user', text: [command, tag(s, 'command-args')].filter(Boolean).join(' ') }]
   const out = tag(s, 'local-command-stdout') ?? tag(s, 'local-command-stderr')
+  if (out !== undefined && /^(?:Set model to|Set effort level to|Kept model as) /.test(out)) return /^Kept/.test(out) ? [] : [info('model', out.replaceAll('`', '').replace(/: .*$/s, ''))]
   if (out !== undefined) return out ? [{ kind: 'command_output', text: clip(out) }] : []
   if (s.startsWith('<task-notification>')) return [info('task', tag(s, 'summary') ?? 'A background task ended')]
   if (s.startsWith('[Request interrupted by user')) return [info('interrupted', 'Interrupted')]
@@ -139,6 +160,8 @@ export class TranscriptReader {
   private mode = ''
   private told = false
   private context = { tokens: 0, effort: '' }
+  /** counts until an answer shows it; `turn`: the one it was picked in, when Claude may have been working */
+  private pick: (Pick & { turn?: number; passed?: string }) | null = null
   /** messages Claude hasn't got to */
   private queued: Array<{ raw: string; text: string }> = []
   /** the last thing said in a terminal, not in a session run by a program: when, and which number it has */
@@ -146,6 +169,32 @@ export class TranscriptReader {
 
   constructor(opts: { agent?: boolean } = {}) {
     this.agent = opts.agent === true
+  }
+
+  /** Somebody picked something in the window, which Claude Code doesn't write down while Claude works. */
+  picked(pick: Pick): void {
+    this.pick = { ...this.pick, ...pick, turn: this.turn, passed: undefined }
+  }
+
+  /** What was picked and hasn't shown in an answer yet. */
+  get waiting(): AgentEvent | null {
+    return this.pick && { kind: 'picked', ...(this.pick.model ? { model: this.pick.model } : {}), ...(this.pick.effort ? { effort: this.pick.effort } : {}) }
+  }
+
+  /** An answer says what it was made with: then that counts again. */
+  private answered(id: string, model: string, effort: string): AgentEvent[] {
+    const p = this.pick
+    if (!p) return []
+    const itsModel = !p.model || p.model.replace(/ \(.*$/, '') === modelLabel(model)
+    if (p.turn !== undefined && !itsModel && (p.passed ?? id) === id) {
+      // it was on its way already
+      p.passed = id
+      return []
+    }
+    // unlike a model, an effort only counts from the next message on
+    if (p.turn === this.turn && itsModel && p.effort && p.effort !== effort) return []
+    this.pick = null
+    return [{ kind: 'picked' }]
   }
 
   private queue(d: Line): AgentEvent[] {
@@ -193,7 +242,7 @@ export class TranscriptReader {
     const events = [...this.changedMode(d), ...this.arrived(d, this.events(d))]
     if (d.uuid) this.turnOf.set(d.uuid, this.turn)
     const ts = Date.parse(d.timestamp ?? '') || 0
-    if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.some((e) => e.kind !== 'context' && e.kind !== 'mode')) this.terminal = { ts, seq: at + events.length }
+    if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.some((e) => e.kind !== 'context' && e.kind !== 'mode' && e.kind !== 'picked')) this.terminal = { ts, seq: at + events.length }
     return events.map((event, i) => ({ seq: at + 1 + i, ts, event }))
   }
 
@@ -207,6 +256,14 @@ export class TranscriptReader {
     return [{ kind: 'mode', mode: d.permissionMode }]
   }
 
+  private saidPicked(d: Line): AgentEvent[] {
+    const pick = this.agent ? null : pickIn(d)
+    if (!pick) return []
+    // the next answer is one that began after it
+    this.pick = { ...(pick.model ? {} : this.pick), ...pick, turn: undefined, passed: undefined }
+    return this.waiting ? [this.waiting] : []
+  }
+
   private events(d: Line): AgentEvent[] {
     switch (d.type) {
       case 'attachment': {
@@ -218,7 +275,7 @@ export class TranscriptReader {
       case 'queue-operation':
         return this.queue(d)
       case 'user': {
-        const out = userLine(d)
+        const out = [...userLine(d), ...this.saidPicked(d)]
         if (!out.some((e) => e.kind === 'user')) {
           // a finished tool call belongs to the turn: a fork before it would lose it
           if (d.uuid && out.some((e) => e.kind === 'tool_result')) this.lastAssistant = d.uuid
@@ -242,10 +299,10 @@ export class TranscriptReader {
         }
         if (model !== this.model) out.unshift({ kind: 'model', model })
         this.model = model
-        return out
+        return [...out, ...this.answered(d.message?.id ?? '', model, effort)]
       }
       case 'system': {
-        const out = systemLine(d)
+        const out = [...systemLine(d), ...(d.subtype === 'local_command' ? this.saidPicked(d) : [])]
         if (d.subtype === 'compact_boundary') {
           this.context.tokens = 0
           out.push({ kind: 'context', tokens: null })
@@ -322,7 +379,18 @@ export class TranscriptFeed {
   /** What the file says up to now. */
   async all(): Promise<EventEnvelope[]> {
     await this.refresh()
-    return [...this.events]
+    return [...this.events, ...this.waiting()]
+  }
+
+  private waiting(): EventEnvelope[] {
+    const event = this.reader.waiting
+    return event ? [{ seq: this.events.at(-1)?.seq ?? 0, ts: Date.now(), event }] : []
+  }
+
+  /** Somebody picked another model or effort for the session from here. */
+  picked(pick: Pick): void {
+    this.reader.picked(pick)
+    for (const env of this.waiting()) for (const fn of this.listeners) fn(env)
   }
 
   /** The last thing said in a terminal, as far as the file has been read. */
@@ -336,7 +404,7 @@ export class TranscriptFeed {
   }
 
   eventsAfter(after: number): EventEnvelope[] {
-    return this.events.filter((e) => e.seq > after)
+    return [...this.events.filter((e) => e.seq > after), ...this.waiting()]
   }
 
   subscribe(fn: (env: EventEnvelope) => void): () => void {

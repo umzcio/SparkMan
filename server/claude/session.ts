@@ -8,6 +8,7 @@ import {
   type PluginInfo,
   type Capabilities,
   type ContextUsage,
+  type Effort,
   type EventEnvelope,
   type ImageAttachment,
   type McpActionBody,
@@ -183,6 +184,13 @@ export class ClaudeSession implements HostSession {
     if (this.query) await this.query.setModel(model)
     this.summary.model = model
     this.emit({ kind: 'model', model })
+    this.changed()
+  }
+
+  async setEffort(effort: Effort): Promise<void> {
+    if (this.query) await this.query.applyFlagSettings({ effortLevel: effort })
+    this.summary.options = { ...this.summary.options, effort }
+    this.emit({ kind: 'effort', effort })
     this.changed()
   }
 

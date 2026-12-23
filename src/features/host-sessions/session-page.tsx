@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import type { CreateSessionBody, HostMode, PermissionDecisionBody, SessionSummary, TerminalSession, TmuxWindow } from '@/host-sessions/protocol'
+import { modelLabel, type CreateSessionBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { StatusLine } from '@/components/status-line'
@@ -22,7 +22,7 @@ import { NewSessionDialog } from './new-session-dialog'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { ProviderProvider, useProvider, type AgentProvider } from './providers'
 import { RewindDialog } from './rewind-dialog'
-import { ContextMeter, ModelPicker, ThinkingToggle } from './session-controls'
+import { ContextMeter, currentModel, ModelMenu } from './session-controls'
 import { SessionPanel } from './session-panel'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
@@ -139,7 +139,7 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
 }
 
 function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId: string; allowBypass: boolean; tmux?: TmuxWindow; onOpenSession: (id: string) => void }) {
-  const { api, id, Mark, features } = useProvider()
+  const { api, id, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
   const [panelOpen, setPanelOpen] = useState(false)
@@ -185,6 +185,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
   const onDecide = useCallback((requestId: string, body: PermissionDecisionBody) => decideNow({ requestId, body }), [decideNow])
   const setMode = useMutation({ mutationFn: (mode: HostMode) => api.setMode(sessionId, mode), onSuccess: refreshList, onError })
   const setModel = useMutation({ mutationFn: (model: string) => api.setModel(sessionId, model), onError })
+  const setEffort = useMutation({ mutationFn: (effort: Effort) => api.setEffort(sessionId, effort), onError })
   const setProfile = useMutation({ mutationFn: (name: string) => api.setProfile(sessionId, name), onSuccess: refreshList, onError })
   const setThinking = useMutation({ mutationFn: (enabled: boolean) => api.setThinking(sessionId, enabled), onError })
   const stop = useMutation({ mutationFn: () => api.interrupt(sessionId), onError })
@@ -212,6 +213,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
   const turns = view.items.filter((i) => i.type === 'turn').length
   const runningTasks = view.tasks.filter((t) => t.status === 'running').length
   const asks = asking(view)
+  const model = currentModel(caps.data?.models ?? [], view.model)
   const agent = agents.find((a) => a.id === agentId)
   const lastTokens = [...view.items].reverse().find((i) => i.type === 'turn' && i.tokens !== undefined)
   return (
@@ -234,26 +236,12 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
-        <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
-        {profiles.length > 1 && (
-          <ProfilePicker profile={profile} profiles={profiles} started={view.items.some((i) => i.type === 'user')} disabled={running || setProfile.isPending} onChange={(p) => setProfile.mutate(p)} />
-        )}
-        <ModelPicker model={view.model} models={caps.data?.models ?? []} onChange={(m) => setModel.mutate(m)} disabled={setModel.isPending} />
-        <ThinkingToggle enabled={view.showThinking} onChange={(on) => setThinking.mutate(on)} disabled={setThinking.isPending} />
-        <span className="hidden truncate font-mono text-xs text-muted-foreground 2xl:inline" title={view.cwd}>
+      <div className="flex items-center gap-2 border-b py-1.5 pr-2 pl-4">
+        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={view.cwd}>
           {view.cwd}
         </span>
-        {!agent && <PastSubagents agents={agents} onOpen={setAgentId} />}
-        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-          {running && (
-            <span className="enter-fade mr-1 flex items-center gap-1.5 text-claude" data-testid="session-running">
-              <Mark className="spin-slow size-3" label={null} />
-              working
-            </span>
-          )}
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
           {features.terminals && turns > 0 && <ToTerminal sessionId={sessionId} view={view} tmux={tmux} />}
-          <ContextMeter sessionId={sessionId} turns={turns} />
           <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
             {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
           </span>
@@ -297,6 +285,29 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
           commands={commands}
           suggestion={view.suggestion}
           attachments={attachments}
+          placeholder={turns === 0 && !running ? 'Describe a task or ask a question' : undefined}
+          bar={
+            <>
+              {profiles.length > 1 && (
+                <ProfilePicker profile={profile} profiles={profiles} started={view.items.some((i) => i.type === 'user')} disabled={running || setProfile.isPending} onChange={(p) => setProfile.mutate(p)} />
+              )}
+              <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
+              <PastSubagents agents={agents} onOpen={setAgentId} />
+              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 md:gap-1">
+                <ModelMenu
+                  label={model?.displayName ?? (view.model ? modelLabel(view.model) : 'Model')}
+                  effort={view.effort}
+                  models={caps.data?.models ?? (caps.isError ? [] : undefined)}
+                  current={model}
+                  busy={setModel.isPending || setEffort.isPending}
+                  thinking={{ on: view.showThinking, busy: setThinking.isPending, onChange: (on) => setThinking.mutate(on) }}
+                  onModel={(m) => setModel.mutate(m.value)}
+                  onEffort={(e) => setEffort.mutate(e)}
+                />
+                <ContextMeter sessionId={sessionId} turns={turns} />
+              </span>
+            </>
+          }
           onSend={sendNow}
           onStop={() => stop.mutate()}
         />

@@ -2,6 +2,7 @@ import type { SavedFile } from './files.ts'
 import type {
   Capabilities,
   ContextUsage,
+  Effort,
   EventEnvelope,
   HostMode,
   ImageAttachment,
@@ -47,6 +48,8 @@ export interface HostSession {
   decide(requestId: string, body: PermissionDecisionBody): boolean
   setMode(mode: HostMode): Promise<void>
   setModel(model: string): Promise<void>
+  /** counts from the next answer on */
+  setEffort(effort: Effort): Promise<void>
   /** go on under another login; the conversation stays */
   setProfile(profile: string): Promise<void>
   setShowThinking(enabled: boolean): Promise<void>

@@ -20,9 +20,16 @@ match, and the commit is tagged `v<version>`.
   on here. **To tmux** moves a session from here into a tmux window. API: `GET /api/claude/terminals`,
   `GET /api/claude/terminals/:id/screen`, `POST /api/claude/terminals/:id/messages`, `/answer`, `/stop` and `/take`,
   `POST /api/claude/sessions/:id/terminal`.
-- Claude: a session in a terminal shows its **model, effort, permission mode and how full its context is** at the top of
-  its chat; clicking the ring gives the tokens. Model, effort and context are those of Claude's last answer, the mode of a
-  session in tmux is the one its window shows. API: `GET /api/claude/terminals/:id/context-window`.
+- Claude: a session in a terminal shows its **model, effort, permission mode and how full its context is** below the
+  message box; clicking the ring gives the tokens. Model, effort and context are those of Claude's last answer, the mode
+  of a session in tmux is the one its window shows. API: `GET /api/claude/terminals/:id/context-window`.
+- Claude: **change model and effort** from one menu, also while Claude works. For a session in tmux SparkMan picks them in
+  the list `/model` opens in its window, for that session only: the default for new sessions stays as it is. API:
+  `GET /api/claude/terminals/:id/models`, `POST /api/claude/terminals/:id/model`, `POST /api/claude/sessions/:id/effort`.
+- Claude and Codex: a **new message box**, one rounded field with the attach button, Stop and Send inside. Login,
+  permission mode, finished subagents, model, effort and context are in a row below it instead of a bar above the chat,
+  and **Show thinking** is in the model menu. Where a session in a terminal runs, and the command that attaches to its
+  tmux window, are behind the first button of that row.
 - Claude: sessions here run **the Claude Code installed on the host**, the one its terminals use, instead of the older copy
   inside the Agent SDK, so they know the same models and context sizes. `SPARKMAN_CLAUDE_BIN` names another one.
 - Claude: **subagents**. Those at work are named above the chat, in the session list as a count, and each can be opened to
@@ -291,6 +298,7 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude and Codex: a chat stays at its latest message when the message box grows or shrinks with what is typed.
 - Claude: reloading the page, or opening a direct link, in a session in a terminal no longer looks for it among SparkMan's
   own sessions first, which failed before the right one opened.
 - Deployments: requests **running, waiting and preempted** count only what clients sent. TensorFold can also queue tasks of

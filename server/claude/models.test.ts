@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { createContextWindows } from './context-window.ts'
+import { createModelFacts } from './models.ts'
 import { createFakeProfiles, type ClaudeProfiles } from './profiles.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
@@ -15,14 +15,15 @@ beforeEach(() => {
 afterEach(() => rmSync(home, { recursive: true, force: true }))
 
 const asked: Parameters<QueryFn>[0]['options'][] = []
-const answering = (answer: () => Promise<{ maxTokens: number }>) => {
+const answering = (answer: () => Promise<{ maxTokens: number }>, models: () => Promise<unknown> = async () => ({ models: [] })) => {
   asked.length = 0
   let closed = 0
   const queryFn = (({ options }) => {
     asked.push(options)
-    return { getContextUsage: answer, close: () => void closed++ } as unknown as AgentQuery
+    return { getContextUsage: answer, initializationResult: models, close: () => void closed++ } as unknown as AgentQuery
   }) as QueryFn
-  return { windows: createContextWindows({ queryFn, profiles, cwd: '/', executable: () => '/bin/claude' }), closed: () => closed }
+  const facts = createModelFacts({ queryFn, profiles, cwd: '/', executable: () => '/bin/claude' })
+  return { windows: facts.window, list: facts.list, closed: () => closed }
 }
 
 it('asks Claude Code once per model and login, and starts nothing that stays', async () => {
@@ -44,4 +45,25 @@ it('doesn’t know when Claude Code can’t say, and asks again later', async ()
   works = true
   expect(await windows('claude-haiku', 'claude')).toBe(200_000)
   expect(await windows('claude-haiku', 'nobody')).toBe(null)
+})
+
+it('lists the models of a login, and asks again when there was no answer', async () => {
+  let works = false
+  const { list, closed } = answering(
+    async () => ({ maxTokens: 0 }),
+    async () => {
+      if (!works) throw new Error('not signed in')
+      return { models: [{ value: 'opus', displayName: 'Opus 5.6', description: 'For complex work', resolvedModel: 'claude-opus-5-6', supportedEffortLevels: ['low', 'high'] }, { value: 'claude-haiku-4-5', displayName: 'Haiku 4.5', description: 'Fastest' }] }
+    },
+  )
+  expect(await list('claude')).toEqual([])
+  works = true
+  expect(await list('claude')).toEqual([
+    { value: 'opus', displayName: 'Opus 5.6', description: 'For complex work', resolved: 'claude-opus-5-6', supportedEffortLevels: ['low', 'high'] },
+    { value: 'claude-haiku-4-5', displayName: 'Haiku 4.5', description: 'Fastest' },
+  ])
+  await list('claude')
+  expect(asked).toHaveLength(2)
+  expect(asked[1]).not.toHaveProperty('model')
+  expect(closed()).toBe(2)
 })

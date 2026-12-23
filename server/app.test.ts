@@ -177,7 +177,7 @@ describe('SDK feature routes', () => {
     const app = makeApp()
     const { id } = await create(app)
     const get = async <T,>(p: string) => (await (await app.request(`/api/claude/sessions/${id}${p}`)).json()) as T
-    expect((await get<{ models: unknown[] }>('/capabilities')).models).toHaveLength(3)
+    expect((await get<{ models: unknown[] }>('/capabilities')).models).toHaveLength(5)
     expect((await get<{ maxTokens: number }>('/context')).maxTokens).toBe(200_000)
     expect((await get<{ available: boolean }>('/usage')).available).toBe(true)
     expect((await get<{ name: string }[]>('/mcp')).map((m) => m.name)).toEqual(['github', 'linear'])
@@ -185,6 +185,8 @@ describe('SDK feature routes', () => {
     const post = (p: string, body: unknown) => app.request(`/api/claude/sessions/${id}${p}`, json(body))
     expect(((await (await post('/model', { model: 'sonnet' })).json()) as SessionSummary).model).toBe('sonnet')
     expect((await post('/model', { model: 'rm -rf /' })).status).toBe(400)
+    expect(((await (await post('/effort', { effort: 'low' })).json()) as SessionSummary).options).toEqual({ effort: 'low' })
+    expect((await post('/effort', { effort: 'hardest' })).status).toBe(400)
     expect(((await (await post('/thinking', { enabled: false })).json()) as SessionSummary).showThinking).toBe(false)
     expect((await post('/thinking', { enabled: 'no' })).status).toBe(400)
     const mcp = (await (await post('/mcp/github', { action: 'disable' })).json()) as { name: string; status: string }[]

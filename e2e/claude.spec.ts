@@ -120,17 +120,32 @@ test('shows an edit diff for approval, todos, thinking and a follow-up suggestio
   await page.getByTestId('suggestion').click()
   await expect(page.getByRole('textbox', { name: 'Message Claude' })).toHaveValue('Check /data too')
 
+  await page.getByTestId('model-menu').click()
   await page.getByRole('switch', { name: 'Show thinking' }).click()
   await expect(page.getByTestId('thinking')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await send(page, 'make a todo list')
   await expect(page.getByTestId('todo-list').first()).toContainText('Rotating old logs')
 })
 
-test('switches model, inspects context, and manages MCP, skills and tasks from the session panel', async ({ page }) => {
+test('switches model and effort, inspects context, and manages MCP, skills and tasks from the session panel', async ({ page }) => {
   await newSession(page)
-  await page.getByRole('combobox', { name: 'Model' }).click()
-  await page.getByRole('option', { name: /Sonnet/ }).click()
-  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveText('Sonnet')
+  await expect(page.getByPlaceholder('Describe a task or ask a question')).toBeVisible()
+  const model = page.getByTestId('model-menu')
+  await expect(model).toHaveText('Opus 5.5')
+  await model.click()
+  // the one that only says "Default" is the same as one with a name
+  await expect(page.getByRole('radio', { name: /Default/ })).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: /Opus 5\.5/ })).toBeChecked()
+  await expect(page.getByRole('radio', { name: /Opus 4\.8/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'More models' }).click()
+  await expect(page.getByRole('radio', { name: /Opus 4\.8/ })).toBeVisible()
+  await page.getByRole('radio', { name: 'xHigh' }).click()
+  await expect(model).toHaveText('Opus 5.5xHigh')
+  await page.getByRole('radio', { name: /Sonnet/ }).click()
+  await expect(model).toContainText('Sonnet 5.5')
+  await page.reload()
+  await expect(model).toHaveText('Sonnet 5.5xHigh')
 
   await page.getByTestId('context-meter').click()
   await expect(page.getByTestId('context-breakdown')).toContainText('System tools')
@@ -278,6 +293,13 @@ test('stays where somebody reads back, and follows the chat again from its end',
   await expect(latest).toHaveCount(0)
   await say('third news')
   await expect(page.getByText('third news')).toBeInViewport()
+  // the message box takes more room, all at once
+  const field = page.getByRole('textbox', { name: 'Message Claude' })
+  await field.fill('one')
+  for (const lines of [7, 1, 5]) {
+    await field.fill(Array(lines).fill('line').join('\n'))
+    await expect.poll(() => box.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))).toBeLessThan(2)
+  }
 })
 
 test('draws the end of a long chat, and the rest while somebody reads back', async ({ page }) => {
@@ -332,10 +354,14 @@ test.describe('sessions in terminals', () => {
     await item.click()
     const panel = page.getByTestId('terminal-panel')
     await expect(panel).toContainText('tmux evals')
-    await expect(page.getByTestId('terminal-facts')).toContainText('Opus 5.5')
-    await expect(page.getByTestId('terminal-facts')).toContainText('high effort')
+    const bar = page.getByTestId('session-bar')
+    await expect(bar).toContainText('Opus 5.5High')
     // what the window says, not what the conversation said last
-    await expect(page.getByTestId('terminal-facts')).toContainText('Manual mode')
+    await expect(bar).toContainText('Manual mode')
+    await page.getByRole('button', { name: 'Where it runs' }).click()
+    await expect(page.getByRole('dialog')).toContainText('/srv/evals')
+    await expect(page.getByRole('dialog')).toContainText('tmux attach -t evals')
+    await page.keyboard.press('Escape')
     await expect(page.getByTestId('context-meter')).toHaveText(/^3\d%$/)
     await page.getByTestId('context-meter').click()
     await expect(page.getByTestId('context-breakdown')).toContainText(/6\d\.\dK \/ 200/)
@@ -369,12 +395,12 @@ test.describe('sessions in terminals', () => {
     const panel = page.getByTestId('terminal-panel')
     await expect(panel).toContainText('tmux docs')
     await expect(page.getByRole('button', { name: 'Take over' })).toHaveCount(0)
-    await expect(page.getByPlaceholder('Message Claude in tmux docs')).toBeVisible()
+    await expect(page.getByPlaceholder('Message Claude')).toBeVisible()
     await page.locator('input[type=file]').setInputFiles({ name: 'my notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
     await send(page, 'Fix the links, too.')
     await expect(panel.getByTestId('user-message').last()).toContainText('Fix the links, too.')
     await expect(panel.getByTestId('user-message').last().getByRole('link', { name: /my notes\.txt/ })).toBeVisible()
-    await expect(page.getByTestId('session-running')).toBeVisible()
+    await expect(page.getByTestId('agent-working')).toBeVisible()
     await expect(panel.getByTestId('assistant-message').last()).toContainText('Done, in this terminal.')
     await expect(page.getByTestId('terminal-item').filter({ hasText: 'docs' })).toBeVisible()
     await expect(page.getByTestId('session-item').filter({ hasText: 'docs' })).toHaveCount(0)
@@ -406,6 +432,31 @@ test.describe('sessions in terminals', () => {
     await expect(page.getByTestId('assistant-message').last()).toContainText('two thirds, then.')
   })
 
+  test('changes model and effort of a session in tmux', async ({ page }) => {
+    await page.goto('/claude')
+    await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
+    const model = page.getByTestId('model-menu')
+    await expect(model).toHaveText('Opus 5.5High')
+    await model.click()
+    await expect(page.getByTestId('model-choices')).toContainText('Only for this session.')
+    await page.getByRole('radio', { name: /Sonnet 5\.5/ }).click()
+    await expect(model).toHaveText('Sonnet 5.5High')
+    await expect(page.getByTestId('notice').last()).toContainText('Set model to Sonnet 5.5 for this session only with high effort')
+    // the list is on screen in the window for a moment: nobody is asked anything
+    await expect(page.getByTestId('terminal-question')).toHaveCount(0)
+    await model.click()
+    // this one goes no higher
+    await expect(page.getByRole('radio', { name: 'xHigh' })).toHaveCount(0)
+    await page.getByRole('radio', { name: 'Low' }).click()
+    await expect(model).toHaveText('Sonnet 5.5Low')
+    await page.keyboard.press('Escape')
+    await send(page, 'And the glossary.')
+    await expect(page.getByTestId('assistant-message').last()).toContainText('Done, in this terminal.')
+    await expect(model).toHaveText('Sonnet 5.5Low')
+    await page.reload()
+    await expect(model).toHaveText('Sonnet 5.5Low')
+  })
+
   test('stays with the window when it starts another conversation', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
@@ -428,14 +479,17 @@ test.describe('sessions in terminals', () => {
     await expect(page.getByTestId('user-message').filter({ hasText: 'Then write it up.' })).toBeVisible()
     await expect(page.getByTestId('queued-message')).toHaveCount(0)
     await page.getByRole('button', { name: 'Stop' }).click()
-    await expect(page.getByTestId('session-running')).toHaveCount(0)
+    await expect(page.getByTestId('agent-working')).toHaveCount(0)
     await expect(page.getByTestId('notice').last()).toContainText('Interrupted')
   })
 
   test('takes over a session outside tmux as soon as Claude is done, and moves it to tmux', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()
-    await expect(page.getByTestId('terminal-facts')).toContainText('Accept edits')
+    await expect(page.getByTestId('session-bar')).toContainText('Accept edits')
+    // only a session in tmux can be told from here
+    await expect(page.getByTestId('model-text')).toHaveText('Opus 5.5High')
+    await expect(page.getByTestId('model-menu')).toHaveCount(0)
     await expect(page.getByTestId('terminal-panel')).toContainText('Watching a terminal')
     await expect(page.getByRole('textbox', { name: 'Message Claude' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Take over' }).click()

@@ -44,7 +44,7 @@ export interface ClaudeProfile {
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
-/** Fixed at session start (the SDK only takes these when the Claude Code process launches). */
+/** What a session starts with; only the effort can be changed later. */
 export interface SessionOptions {
   effort?: Effort
   maxBudgetUsd?: number
@@ -103,6 +103,9 @@ export type AgentEvent =
   | { kind: 'model'; model: string }
   /** how many tokens Claude's last answer took up, and how hard it thought; `tokens: null` until the next answer says */
   | { kind: 'context'; tokens: number | null; effort?: string }
+  /** somebody picked another model (by its name) or effort in a terminal, which no answer has shown yet; neither once one has */
+  | { kind: 'picked'; model?: string; effort?: string }
+  | { kind: 'effort'; effort: Effort }
   /** the session goes on under another Claude Code login */
   | { kind: 'profile'; profile: string }
   | { kind: 'show_thinking'; enabled: boolean }
@@ -111,7 +114,7 @@ export type AgentEvent =
 
 /** Live-only events reuse the current seq, are never persisted, and are never deduped by seq. */
 export const isLiveOnly = (e: AgentEvent): boolean =>
-  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed'
+  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'picked'
 
 export interface EventEnvelope {
   seq: number
@@ -286,7 +289,16 @@ export interface ModelOption {
   value: string
   displayName: string
   description: string
+  /** the model a short name such as `opus` stands for */
+  resolved?: string
   supportedEffortLevels?: Effort[]
+}
+
+/** `claude-opus-5-5` → "Opus 5.5" */
+export function modelLabel(model: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(model)
+  if (!m) return model.charAt(0).toUpperCase() + model.slice(1)
+  return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
 }
 
 export interface AgentDef {
@@ -371,6 +383,17 @@ export interface PluginActionBody {
 
 export interface SetModelBody {
   model: string
+}
+
+export interface SetEffortBody {
+  effort: Effort
+}
+
+/** For a session in tmux; what is left out stays as it is. */
+export interface PickModelBody {
+  /** its `displayName`: that is what the list in the window shows */
+  model?: string
+  effort?: Effort
 }
 
 export interface SetProfileBody {

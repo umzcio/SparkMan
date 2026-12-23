@@ -9,6 +9,13 @@ export interface FakeQuestion {
   done: (answer: string[] | null) => void
 }
 
+export interface FakeModel {
+  label: string
+  efforts: string[]
+  /** behind "More models" */
+  older?: boolean
+}
+
 const RULE = '─'.repeat(60)
 const FAINT = '\u001b[2m'
 const PLAIN = '\u001b[0m'
@@ -18,6 +25,12 @@ export class FakePane {
   box = ''
   stash: string | null = null
   question: FakeQuestion | null = null
+  /** what `/model` lists; without any there is no such list */
+  models: FakeModel[] = []
+  model = 0
+  effort = 'high'
+  mode = 'manual mode'
+  private menu: { at: number; effort: string; open: boolean; sure?: boolean } | null = null
   private at = 0
   private picked = new Set<number>()
   private words: string | null = null
@@ -25,9 +38,9 @@ export class FakePane {
   private images = 0
   /** lines that fit */
   height = 40
-  private readonly on: { send: (text: string) => void; stop: () => void }
+  private readonly on: { send: (text: string) => void; stop: () => void; pick?: (model: FakeModel, effort: string, once: boolean) => void }
 
-  constructor(on: { send: (text: string) => void; stop: () => void }) {
+  constructor(on: FakePane['on']) {
     this.on = on
   }
 
@@ -42,12 +55,59 @@ export class FakePane {
     return this.drawn().split('\n').slice(-this.height).join('\n')
   }
 
+  /** the lines of the list, `null` being the one the older models are behind */
+  private rows(): Array<FakeModel | null> {
+    const older = this.models.filter((m) => m.older)
+    return [...this.models.filter((m) => !m.older), ...(older.length > 0 ? [null, ...(this.menu?.open ? older : [])] : [])]
+  }
+
+  private drawnMenu(menu: NonNullable<FakePane['menu']>): string {
+    const rows = this.rows()
+    const on = rows[menu.at]
+    if (menu.sure) return ['● Something said before', '▔'.repeat(60), '  Switch model?', '  Your next response will be slower and use more tokens', '', `  ❯ 1. Yes, switch to ${on?.label}`, '    2. No, go back', '', '  enter to confirm · esc to cancel'].join('\n')
+    let n = 0
+    const lines = rows.map((m, i) => `  ${i === menu.at ? '❯' : ' '} ${m ? `${`${++n}.`.padEnd(4)}${`${m.label}${m === this.models[this.model] ? ' ✔' : ''}`.padEnd(26)} For one thing or another` : `${menu.open ? '▾' : '▸'}   More models`}`)
+    const effort = !on ? [] : on.efforts.length > 0 ? [`  ● ${menu.effort === 'xhigh' ? 'xHigh' : menu.effort.charAt(0).toUpperCase() + menu.effort.slice(1)} effort ←/→ to adjust`] : [`  ○ Effort not supported for ${on.label}`]
+    return ['● Something said before', '▔'.repeat(60), '  Select model', '  Your pick is the default for new sessions. For other models, use --model.', '', ...lines, '', ...effort, '', on ? '  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel' : '  ↑/↓ to navigate · enter to expand · esc to cancel'].join('\n')
+  }
+
+  private menuKey(menu: NonNullable<FakePane['menu']>, key: string): void {
+    const rows = this.rows()
+    const on = rows[menu.at]
+    const take = (once: boolean) => {
+      if (!on) return
+      const fresh = on !== this.models[this.model]
+      if (fresh && !menu.sure) return void (menu.sure = true)
+      this.model = this.models.indexOf(on)
+      this.effort = menu.effort
+      this.close()
+      this.on.pick?.(on, menu.effort, once)
+    }
+    if (key === 'Escape') this.close()
+    else if (menu.sure) {
+      if (key === 'Enter' || key === '1') take(true)
+    } else if (key === 'Up' || key === 'Down') menu.at = (menu.at + (key === 'Up' ? rows.length - 1 : 1)) % rows.length
+    else if ((key === 'Left' || key === 'Right') && on) menu.effort = on.efforts[Math.max(0, Math.min(on.efforts.length - 1, on.efforts.indexOf(menu.effort) + (key === 'Left' ? -1 : 1)))] ?? menu.effort
+    else if (key === 'Enter' && !on) menu.open = !menu.open
+    else if (key === 'Enter' || key === 's') take(key === 's')
+  }
+
+  /** what was set aside comes back */
+  private close(): void {
+    this.menu = null
+    this.box = this.stash ?? ''
+    this.stash = null
+  }
+
   private drawn(): string {
+    if (this.menu) return this.drawnMenu(this.menu)
     const q = this.question
     if (!q) {
       const [first, ...rest] = this.box.split('\n')
-      const box = this.box ? [`❯ ${first}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
-      return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, '  ⏸ manual mode on', ''].join('\n')
+      // as the real one: what the command takes stands behind it, in gray
+      const hint = this.box === '/model ' ? `\u001b[38;5;248m[model]${PLAIN}` : ''
+      const box = this.box ? [`❯ ${first}${hint}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
+      return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
     }
     const last = q.options.length - 1
     const options = q.options.flatMap((o, i) => [`  ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
@@ -66,9 +126,13 @@ export class FakePane {
   }
 
   key(key: string): void {
+    if (this.menu) return this.menuKey(this.menu, key)
     const q = this.question
     if (!q) {
-      if (key === 'Enter' && this.box.trim()) {
+      if (key === 'Enter' && this.box.trim() === '/model' && this.models.length > 0) {
+        this.box = ''
+        this.menu = { at: this.model, effort: this.effort, open: false }
+      } else if (key === 'Enter' && this.box.trim()) {
         const text = this.box.trim()
         this.box = this.stash ?? ''
         this.stash = null

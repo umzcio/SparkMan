@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Bot, Check, ChevronLeft, Square } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
+import { modelLabel, type PermissionDecisionBody, type SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { EmptyState } from '@/components/query-state'
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { PermissionCard } from './permission-card'
 import { useProvider } from './providers'
 import { ChatScroll } from './chat-scroll'
+import { barButton } from './session-controls'
 import { Transcript } from './transcript'
 
 type Permission = Extract<TranscriptItem, { type: 'permission' }>
@@ -27,13 +28,6 @@ export function useSubagents(sessionId: string): SubagentInfo[] {
 
 /** What waits for an answer, by the subagent that asks. */
 export const asking = (view: SessionView): Map<string, Permission> => new Map(view.items.flatMap((i) => (i.type === 'permission' && i.agentId && isPendingPermission(i, view) ? [[i.agentId, i] as const] : [])))
-
-/** `claude-opus-5-5` → "Opus 5.5" */
-export function modelLabel(model: string): string {
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(model)
-  if (!m) return model.charAt(0).toUpperCase() + model.slice(1)
-  return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
-}
 
 const took = (a: SubagentInfo) => {
   const ms = Math.max(0, (a.state === 'running' ? Date.now() : a.lastAt) - a.startedAt)
@@ -49,14 +43,15 @@ function State({ agent, asks }: { agent: SubagentInfo; asks: boolean }) {
 }
 
 /** The subagents of a session that are done, behind their number. */
-function Finished({ agents, short, onOpen }: { agents: SubagentInfo[]; /** only the number on a phone */ short?: boolean; onOpen: (id: string) => void }) {
+function Finished({ agents, inBar, onOpen }: { agents: SubagentInfo[]; /** one of the small buttons below the message box: only the number on a phone */ inBar?: boolean; onOpen: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className="shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted/50">
+        <button type="button" className={inBar ? cn(barButton, 'gap-1') : 'shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted/50'}>
+          {inBar && <Bot className="size-4 shrink-0" />}
           {agents.length}
-          <span className={cn(short && 'sr-only sm:not-sr-only')}> finished</span>
+          <span className={cn(inBar && 'sr-only lg:not-sr-only')}> finished</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="max-h-80 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-1">
@@ -82,13 +77,12 @@ function Finished({ agents, short, onOpen }: { agents: SubagentInfo[]; /** only 
 
 const isRunning = (a: SubagentInfo) => a.state === 'running'
 
-/** While no subagent is at work, the finished ones don't need a row of their own: this goes into the bar at the top. */
+/** While no subagent is at work, the finished ones don't need a row of their own: this goes into the row below the message box. */
 export function PastSubagents({ agents, onOpen }: { agents: SubagentInfo[]; onOpen: (id: string) => void }) {
   if (agents.length === 0 || agents.some(isRunning)) return null
   return (
-    <span className="flex items-center gap-1.5 text-xs" role="group" aria-label="Subagents" data-testid="subagents">
-      <Bot className="size-3.5 shrink-0 text-muted-foreground" />
-      <Finished agents={agents} short onOpen={onOpen} />
+    <span className="flex shrink-0 items-center text-xs" role="group" aria-label="Subagents" data-testid="subagents">
+      <Finished agents={agents} inBar onOpen={onOpen} />
     </span>
   )
 }

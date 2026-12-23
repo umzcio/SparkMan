@@ -30,7 +30,9 @@ import {
   type ImageAttachment,
   type McpActionBody,
   type McpServerInfo,
+  type ModelOption,
   type PermissionDecisionBody,
+  type PickModelBody,
   type PlanUsage,
   type RewindBody,
   type RewindResult,
@@ -38,6 +40,7 @@ import {
   type SessionDetail,
   type SessionSummary,
   type SetModeBody,
+  type SetEffortBody,
   type SetModelBody,
   type SetProfileBody,
   type ClaudeProfile,
@@ -50,7 +53,7 @@ import {
   type TranscriptDetail,
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
-import type { ContextWindows } from './claude/context-window.ts'
+import type { ModelFacts } from './claude/models.ts'
 import type { Terminals } from './claude/terminals.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
@@ -66,8 +69,8 @@ export interface AppConfig {
   claudeProfiles?: ClaudeProfiles
   /** the Claude Code sessions in terminals on this host */
   terminals?: Terminals
-  /** how much fits into the context of a model */
-  contextWindow?: ContextWindows
+  /** which models a Claude Code login can use, and how much fits into their context */
+  claudeModels?: ModelFacts
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
@@ -497,6 +500,16 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       }),
     )
 
+    app.post(
+      `${base}/sessions/:id/effort`,
+      withSession(async (c, session) => {
+        const { effort } = await readBody<SetEffortBody>(c)
+        if (!effort || !EFFORTS.includes(effort)) return c.json({ error: 'Unknown effort level' }, 400)
+        await session.setEffort(effort)
+        return c.json(session.summary)
+      }),
+    )
+
     if (terminals) {
       /** since when the session's process runs, in a terminal or here */
       const since = (id: string) => terminals.startedAt(id) ?? store.activity(id).since
@@ -581,8 +594,23 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         await feed?.all()
         const model = feed?.model
         const profile = terminals.list().find((t) => t.id === id)?.profile
-        return c.json<ContextWindow>({ maxTokens: model && profile && cfg.contextWindow ? await cfg.contextWindow(model, profile) : null })
+        return c.json<ContextWindow>({ maxTokens: model && profile && cfg.claudeModels ? await cfg.claudeModels.window(model, profile) : null })
       })
+
+      app.get(`${base}/terminals/:id/models`, async (c) => {
+        const profile = terminals.list().find((t) => t.id === c.req.param('id'))?.profile
+        return c.json<ModelOption[]>(profile && cfg.claudeModels ? await cfg.claudeModels.list(profile) : [])
+      })
+      app.post(`${base}/terminals/:id/model`, (c) =>
+        attempt(c, async () => {
+          const { model, effort } = await readBody<PickModelBody>(c)
+          if (model === undefined && effort === undefined) return c.json({ error: 'model or effort is required' }, 400)
+          if (model !== undefined && (typeof model !== 'string' || !model || model.length > 100)) return c.json({ error: 'Unknown model' }, 400)
+          if (effort !== undefined && !EFFORTS.includes(effort)) return c.json({ error: 'Unknown effort level' }, 400)
+          await terminals.pick(c.req.param('id'), { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
+          return c.json({ ok: true })
+        }),
+      )
 
       /** why a session can't go on in a terminal right now */
       const notYet = (session: Session): string | null => {

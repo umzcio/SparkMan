@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { FakePane } from './fake-pane.ts'
+import { FakePane, type FakeModel } from './fake-pane.ts'
 import { Terminals, type TerminalsOptions } from './terminals.ts'
 import type { TranscriptFeed } from './transcript.ts'
 
@@ -45,6 +45,16 @@ interface Terminal {
 }
 
 const HAIKU = 'claude-haiku-4-5'
+
+/** what `/model` lists in a window here: the same as the login's, in `fake-query.ts` */
+const ALL = ['low', 'medium', 'high', 'xhigh', 'max']
+const MODELS: Array<FakeModel & { id: string }> = [
+  { label: 'Default (recommended)', efforts: ALL, id: 'claude-opus-5-5' },
+  { label: 'Opus 5.5', efforts: ALL, id: 'claude-opus-5-5' },
+  { label: 'Sonnet 5.5', efforts: ALL.slice(0, 3), id: 'claude-sonnet-5-5' },
+  { label: 'Haiku 4.5', efforts: [], id: HAIKU },
+  { label: 'Opus 4.8', efforts: ALL, older: true, id: 'claude-opus-4-8' },
+]
 
 const TERMINALS: Terminal[] = [
   {
@@ -176,11 +186,17 @@ export class FakeTerminals extends Terminals {
     const write = (...lines: Entry[]) => this.write(t.id, t.cwd, lines)
     const later = (fn: () => void, ms = 700) => void setTimeout(() => this.closed || fn(), ms).unref()
     const finish = (text: string) => {
-      write(answer(text), turn(1400))
+      write({ ...answer(text, MODELS[pane.model].id), effort: pane.effort }, turn(1400))
       busy = false
       status('idle')
     }
     const pane: FakePane = new FakePane({
+      // Claude Code only writes it down between two turns
+      pick: (model, effort, once) => {
+        if (busy) return
+        const how = `Set model to \`${model.label}\` ${once ? 'for this session only' : 'and saved as your default for new sessions'}${model.efforts.length > 0 ? ` with \`${effort}\` effort` : ''}`
+        write(task('<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>'), task(`<local-command-stdout>${how}</local-command-stdout>`))
+      },
       stop: () => {
         if (!busy) return
         write(task('[Request interrupted by user]'))
@@ -220,6 +236,8 @@ export class FakeTerminals extends Terminals {
         } else later(() => finish('Done, in this terminal.'), 1400)
       },
     })
+    pane.models = MODELS
+    pane.model = 1
     return pane
   }
 

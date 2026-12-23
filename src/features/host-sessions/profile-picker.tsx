@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { UserRound } from 'lucide-react'
 import type { ClaudeProfile } from '@/host-sessions/protocol'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 import { useProvider } from './providers'
+import { barSelect } from './session-controls'
 
 /** The Claude Code logins on the host. Empty for Codex, and on a server without them. */
 export function useProfiles(): ClaudeProfile[] {
@@ -60,9 +62,11 @@ export function ProfilePicker({ profile, profiles, started, disabled, onChange }
   const canMove = (p: ClaudeProfile) => !started || !current || p.history === current.history
   return (
     <Select value={current ? name : ''} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger size="sm" className="max-w-44 text-xs" aria-label="Profile">
-        <UserRound className="size-3.5" />
-        <SelectValue placeholder={name}>{name}</SelectValue>
+      <SelectTrigger size="sm" className={cn(barSelect, 'max-w-44')} aria-label="Profile">
+        <UserRound className="size-4" />
+        <SelectValue placeholder={name}>
+          <span className="hidden truncate sm:inline">{name}</span>
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         {profiles.map((p) => (

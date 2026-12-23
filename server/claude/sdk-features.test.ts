@@ -110,7 +110,7 @@ describe('live controls', () => {
     expect(caps.commands.map((c) => c.name)).toContain('compact')
     // before the init message arrives, skills fall back to the non-builtin commands
     expect(caps.skills).toEqual(['deploy-check'])
-    expect(caps.models.map((m) => m.value)).toEqual(['default', 'sonnet', 'haiku'])
+    expect(caps.models.map((m) => m.value)).toEqual(['default', 'opus', 'sonnet', 'haiku', 'claude-opus-4-8'])
     expect(caps.agents[1]).toEqual({ name: 'Explore', description: 'Read-only search agent', model: 'haiku' })
     expect(caps.account?.subscriptionType).toBe('max')
     await waitFor(s, 'session').catch(() => {})

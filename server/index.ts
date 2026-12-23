@@ -4,7 +4,7 @@ import path from 'node:path'
 import { serve } from '@hono/node-server'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { isClaudeMode } from '../src/host-sessions/protocol.ts'
-import { createContextWindows } from './claude/context-window.ts'
+import { createModelFacts } from './claude/models.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
@@ -86,7 +86,7 @@ const claudeBin = () => {
 
 const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 const stopWatching = keepApart(store, terminals)
-const contextWindow = createContextWindows({ queryFn, profiles: claudeProfiles, cwd: defaultCwd, executable: claudeBin })
+const claudeModels = createModelFacts({ queryFn, profiles: claudeProfiles, cwd: defaultCwd, executable: claudeBin })
 
 // Codex on the host: one shared `codex app-server`, sessions stored next to Claude's
 const codexBin = env.SPARKMAN_CODEX === '0' ? null : fake ? 'fake' : findBinary(env.SPARKMAN_CODEX_BIN ?? 'codex')
@@ -140,7 +140,7 @@ if (auth && !auth.hasUsers()) console.warn(`  ${usersFile} has no users: add one
 
 // in dev the UI comes from Vite; only serve the build in production or fake (e2e) mode
 const serveBuild = env.NODE_ENV === 'production' || fake
-const app = createApp({ store, claudeProfiles, terminals, contextWindow, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

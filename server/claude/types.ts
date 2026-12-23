@@ -8,6 +8,7 @@ export type AgentQuery = AsyncIterable<SDKMessage> &
     | 'interrupt'
     | 'close'
     | 'setModel'
+    | 'applyFlagSettings'
     | 'setMaxThinkingTokens'
     | 'initializationResult'
     | 'supportedCommands'

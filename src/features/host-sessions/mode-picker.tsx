@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useProvider } from './providers'
+import { barSelect } from './session-controls'
 
 export function ModePicker({ mode, disabled, allowBypass, onChange }: { mode: HostMode; disabled?: boolean; allowBypass: boolean; onChange: (mode: HostMode) => void }) {
   const { modes, optInMode, optInConfirm } = useProvider()
@@ -18,7 +19,7 @@ export function ModePicker({ mode, disabled, allowBypass, onChange }: { mode: Ho
           else onChange(v as HostMode)
         }}
       >
-        <SelectTrigger size="sm" className="w-40" aria-label="Permission mode">
+        <SelectTrigger size="sm" className={barSelect} aria-label="Permission mode">
           <SelectValue>{modes.find((m) => m.value === mode)?.label}</SelectValue>
         </SelectTrigger>
         <SelectContent>

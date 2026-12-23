@@ -1,5 +1,5 @@
 import type { McpServerStatus, RewindFilesResult, SDKControlGetContextUsageResponse, SDKControlGetUsageResponse, SDKControlInitializeResponse, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, RewindResult, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
+import type { Capabilities, ContextUsage, Effort, McpServerInfo, ModelOption, PlanUsage, RewindResult, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
 
 /** Maps from Agent SDK control-API shapes to the UI wire protocol (keeps SDK types off the wire). */
 
@@ -11,18 +11,22 @@ export const toCommand = (c: SlashCommand): SlashCommandInfo => ({
   ...(c.builtin !== undefined ? { builtin: c.builtin } : {}),
 })
 
+export const toModels = (models: SDKControlInitializeResponse['models']): ModelOption[] =>
+  models.map((m) => ({
+    value: m.value,
+    displayName: m.displayName,
+    description: m.description,
+    ...(m.resolvedModel ? { resolved: m.resolvedModel } : {}),
+    ...(m.supportedEffortLevels ? { supportedEffortLevels: m.supportedEffortLevels as Effort[] } : {}),
+  }))
+
 export function toCapabilities(init: SDKControlInitializeResponse, extra: { skills: string[]; terminalCommands: string[]; commands?: SlashCommand[] }): Capabilities {
   return {
     commands: (extra.commands ?? init.commands).map(toCommand),
     terminalCommands: extra.terminalCommands.map((n) => n.replace(/^\//, '')),
     // the raw init message (first turn) names skills; before that, non-builtin commands are skills and custom commands
     skills: extra.skills.length ? extra.skills : (extra.commands ?? init.commands).filter((c) => c.builtin !== true).map((c) => toCommand(c).name),
-    models: init.models.map((m) => ({
-      value: m.value,
-      displayName: m.displayName,
-      description: m.description,
-      ...(m.supportedEffortLevels ? { supportedEffortLevels: m.supportedEffortLevels as Effort[] } : {}),
-    })),
+    models: toModels(init.models),
     agents: init.agents.map((a) => ({ name: a.name, description: a.description, ...(a.model ? { model: a.model } : {}) })),
     account: init.account
       ? { email: init.account.email, organization: init.account.organization, subscriptionType: init.account.subscriptionType, apiProvider: init.account.apiProvider }

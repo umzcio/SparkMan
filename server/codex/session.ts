@@ -7,6 +7,7 @@ import {
   type Capabilities,
   type CodexMode,
   type ContextUsage,
+  type Effort,
   type EventEnvelope,
   type HostMode,
   type ImageAttachment,
@@ -152,6 +153,12 @@ export class CodexSession implements HostSession, ThreadListener {
   async setModel(model: string): Promise<void> {
     this.summary.model = model
     this.emit({ kind: 'model', model })
+    this.changed()
+  }
+
+  async setEffort(effort: Effort): Promise<void> {
+    this.summary.options = { ...this.summary.options, effort }
+    this.emit({ kind: 'effort', effort })
     this.changed()
   }
 
