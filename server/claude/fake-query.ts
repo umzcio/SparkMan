@@ -1,5 +1,5 @@
 import type { PermissionResult, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentMode } from '../../src/agent/protocol.ts'
+import type { ClaudeMode } from '../../src/host-sessions/protocol.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
 type Q = AgentQuery
@@ -46,7 +46,7 @@ export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
   const sleep = (n = 1) => (delay > 0 ? new Promise((r) => setTimeout(r, delay * n)) : Promise.resolve())
 
   return ({ prompt, options }) => {
-    let mode = (options.permissionMode ?? 'default') as AgentMode
+    let mode = (options.permissionMode ?? 'default') as ClaudeMode
     let model = options.model ?? 'claude-opus-5-5'
     let showThinking = options.thinking?.type !== 'adaptive' || options.thinking.display !== 'omitted'
     let interrupted = false
@@ -62,7 +62,7 @@ export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
       ({ session_id: sessionId, uuid: `${sessionId}-${Math.random().toString(36).slice(2)}`, parent_tool_use_id: null, ...m }) as unknown as SDKMessage
     const ask = async (tool: string, input: Record<string, unknown>, toolUseId: string): Promise<PermissionResult> => {
       const d = (await options.canUseTool!(tool, input, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_${toolUseId}` })) ?? { behavior: 'deny', message: 'No decision' }
-      if (d.behavior === 'allow') for (const u of d.updatedPermissions ?? []) if (u.type === 'setMode') mode = u.mode as AgentMode
+      if (d.behavior === 'allow') for (const u of d.updatedPermissions ?? []) if (u.type === 'setMode') mode = u.mode as ClaudeMode
       return d
     }
     const denial = (d: PermissionResult) => (d.behavior === 'deny' ? d.message : 'Denied')

@@ -28,6 +28,6 @@
   },
   "include": [
     "server",
-    "src/agent/protocol.ts"
+    "src/host-sessions/protocol.ts"
   ]
 }

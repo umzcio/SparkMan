@@ -12,7 +12,7 @@ import type {
   PluginInfo,
   RewindResult,
   SessionSummary,
-} from '../../src/agent/protocol.ts'
+} from '../../src/host-sessions/protocol.ts'
 
 /** A capability this agent doesn't have (the HTTP layer answers 501). */
 export class UnsupportedError extends Error {

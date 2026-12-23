@@ -1,5 +1,5 @@
 import type { McpServerStatus, RewindFilesResult, SDKControlGetContextUsageResponse, SDKControlGetUsageResponse, SDKControlInitializeResponse, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, RewindResult, SlashCommandInfo } from '../../src/agent/protocol.ts'
+import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, RewindResult, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
 
 /** Maps from Agent SDK control-API shapes to the UI wire protocol (keeps SDK types off the wire). */
 

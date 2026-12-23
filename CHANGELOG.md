@@ -182,6 +182,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- **The Claude page is at `/claude`** (it was `/agent`), beside `/codex`, and its API at `/api/claude`. The old addresses are
+  gone and don't forward, so `/agent` is free for something else; change your bookmarks. In Settings the section is now
+  **Claude & Codex**. When you update, rename these in the settings file: `SPARKMAN_AGENT_CWD` is now
+  `SPARKMAN_SESSION_CWD`, `SPARKMAN_AGENT_MODE` `SPARKMAN_CLAUDE_MODE`, and `SPARKMAN_AGENT_MODEL` `SPARKMAN_CLAUDE_MODEL`. The
+  server warns at the start when it finds an old name. Sessions are kept in `~/.sparkman/host-sessions` unless
+  `SPARKMAN_DATA_DIR` says otherwise: move the old `agent` folder there to keep them.
 - **Deployments: a new page with two tabs.** **Running** has every node once, with the model on it and who uses it: people and
   tools by the name of their API key (requests in the last hour, when the last one ended), a job on this host with its
   progress, SparkMan's own benches, or requests that skipped the gateway. Beside that, its speed over the last hour and

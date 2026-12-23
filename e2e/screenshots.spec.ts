@@ -47,7 +47,7 @@ const SHOTS: { name: string; run: (page: Page) => Promise<void> }[] = [
   {
     name: 'claude',
     run: async (p) => {
-      await p.goto('/agent')
+      await p.goto('/claude')
       await p.getByRole('button', { name: 'New session' }).first().click()
       await p.getByRole('button', { name: 'Start session' }).click()
       const box = p.getByRole('textbox', { name: 'Message Claude' })

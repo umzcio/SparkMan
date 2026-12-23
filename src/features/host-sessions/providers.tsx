@@ -1,6 +1,6 @@
 import { createContext, useContext, type ComponentType } from 'react'
-import { agentApi, codexApi, type AgentApi } from '@/agent/agent-api'
-import { AGENT_MODES, CODEX_MODES, type HostMode } from '@/agent/protocol'
+import { claudeApi, codexApi, type SessionApi } from '@/host-sessions/session-api'
+import { CLAUDE_MODES, CODEX_MODES, type HostMode } from '@/host-sessions/protocol'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
 
@@ -11,7 +11,7 @@ export interface AgentProvider {
   description: string
   /** `mono` inherits currentColor (on a coloured button) */
   Mark: ComponentType<{ className?: string; label?: string | null; mono?: boolean }>
-  api: AgentApi
+  api: SessionApi
   modes: { value: HostMode; label: string; hint: string }[]
   /** the no-guardrails mode, only offered when the host opts in */
   optInMode: HostMode
@@ -40,8 +40,8 @@ export const CLAUDE: AgentProvider = {
   name: 'Claude',
   description: 'Claude Code running on this SparkMan host — not the Spark nodes',
   Mark: ClaudeMark,
-  api: agentApi,
-  modes: AGENT_MODES,
+  api: claudeApi,
+  modes: CLAUDE_MODES,
   optInMode: 'bypassPermissions',
   optInConfirm: {
     title: 'Bypass all permission checks?',

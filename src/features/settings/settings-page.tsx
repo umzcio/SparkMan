@@ -3,8 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Sun, type LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
-import { agentApi, codexApi } from '@/agent/agent-api'
-import type { HealthResponse } from '@/agent/protocol'
+import { claudeApi, codexApi } from '@/host-sessions/session-api'
+import type { HealthResponse } from '@/host-sessions/protocol'
 import { useFailures, useFleetConfig, useGatewayInfo, useNodes, useSetFailures } from '@/api/hooks'
 import { BrandFigure } from '@/components/brand-mark'
 import { ClaudeMark } from '@/components/claude-mark'
@@ -32,7 +32,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette, blurb: 'How SparkMan looks in this browser.' },
   { id: 'fleet', label: 'Fleet connection', icon: Network, blurb: 'How SparkMan reaches the Sparks: agentless, over SSH, reading the DGX Spark manageability tools’ JSON.' },
   { id: 'gateway', label: 'Gateway', icon: Plug, blurb: 'Defaults for the OpenAI-compatible endpoint your coding agents point at.' },
-  { id: 'agents', label: 'Host agents', icon: KeyRound, blurb: 'Claude Code and Codex running on this SparkMan host, and who may use them.' },
+  { id: 'claude-codex', label: 'Claude & Codex', icon: KeyRound, blurb: 'Claude Code and Codex running on this SparkMan host, and who may use them.' },
   { id: 'simulator', label: 'Simulator', icon: FlaskConical, blurb: 'Inject failures to exercise offline, error and incident states. Resets on page reload.' },
   { id: 'about', label: 'About', icon: Info, blurb: 'Where this console’s data comes from.' },
 ] as const satisfies readonly { id: string; label: string; icon: LucideIcon; blurb: string }[]
@@ -190,7 +190,7 @@ function Gateway() {
   )
 }
 
-function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof ClaudeMark; health: UseQueryResult<HealthResponse>; to: '/agent' | '/codex' }) {
+function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof ClaudeMark; health: UseQueryResult<HealthResponse>; to: '/claude' | '/codex' }) {
   return (
     <Row
       label={name}
@@ -224,14 +224,14 @@ function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof Cl
   )
 }
 
-function Agents() {
-  const claude = useQuery({ queryKey: ['claude', 'health'], queryFn: agentApi.health, retry: false })
+function ClaudeAndCodex() {
+  const claude = useQuery({ queryKey: ['claude', 'health'], queryFn: claudeApi.health, retry: false })
   const codex = useQuery({ queryKey: ['codex', 'health'], queryFn: codexApi.health, retry: false })
   const h = claude.data ?? codex.data
   return (
     <>
-      <Group title="Agents">
-        <AgentStatus name="Claude Code" Mark={ClaudeMark} health={claude} to="/agent" />
+      <Group title="Sessions">
+        <AgentStatus name="Claude Code" Mark={ClaudeMark} health={claude} to="/claude" />
         <AgentStatus name="Codex" Mark={CodexMark} health={codex} to="/codex" />
       </Group>
       <Group title="Access">
@@ -331,7 +331,7 @@ function About() {
           {source}
         </Badge>
       </Row>
-      <Row label="Host agents" hint="The Claude and Codex pages are real: they run on this host.">
+      <Row label="Claude &amp; Codex" hint="The Claude and Codex pages are real: they run on this host.">
         <Badge variant="outline" className="border-brand/40 text-brand">live</Badge>
       </Row>
       <Row label="Source" hint="Private repository.">
@@ -348,7 +348,7 @@ const BODY: Record<SettingsSection, () => ReactNode> = {
   appearance: Appearance,
   fleet: Fleet,
   gateway: Gateway,
-  agents: Agents,
+  'claude-codex': ClaudeAndCodex,
   simulator: Simulator,
   about: About,
 }

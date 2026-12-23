@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { CanUseTool, PermissionResult, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import {
-  isAgentMode,
+  isClaudeMode,
   isLiveOnly,
   type AgentEvent,
   type HostMode,
@@ -17,9 +17,9 @@ import {
   type RewindResult,
   type SessionState,
   type SessionSummary,
-} from '../../src/agent/protocol.ts'
+} from '../../src/host-sessions/protocol.ts'
 import { toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
-import { UnsupportedError, type HostSession } from './host-session.ts'
+import { UnsupportedError, type HostSession } from '../host-sessions/host-session.ts'
 import { InputQueue } from './input-queue.ts'
 import { normalize, type NormalizeContext } from './normalize.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
@@ -47,7 +47,7 @@ const DENIED_BY_OPERATOR = 'Denied by the operator in SparkMan.'
 const FORK_REJECTED = 'Resume rejected'
 const IDLE_MS = 10 * 60_000
 
-export class AgentSession implements HostSession {
+export class ClaudeSession implements HostSession {
   readonly summary: SessionSummary
   private readonly deps: SessionDeps
   private readonly events: EventEnvelope[]
@@ -149,7 +149,7 @@ export class AgentSession implements HostSession {
   }
 
   async setMode(mode: HostMode): Promise<void> {
-    if (!isAgentMode(mode)) throw new Error(`Unknown permission mode: ${mode}`)
+    if (!isClaudeMode(mode)) throw new Error(`Unknown permission mode: ${mode}`)
     if (this.query) await this.query.setPermissionMode(mode)
     this.summary.mode = mode
     this.emit({ kind: 'mode', mode })
@@ -258,7 +258,7 @@ export class AgentSession implements HostSession {
       prompt: this.queue,
       options: {
         cwd: this.summary.cwd,
-        permissionMode: isAgentMode(this.summary.mode) ? this.summary.mode : 'default',
+        permissionMode: isClaudeMode(this.summary.mode) ? this.summary.mode : 'default',
         allowDangerouslySkipPermissions: this.deps.allowBypass === true,
         includePartialMessages: true,
         promptSuggestions: true,
@@ -346,7 +346,7 @@ export class AgentSession implements HostSession {
       const message = err instanceof Error ? err.message : String(err)
       // a process started only to answer a read-only request (capabilities, context…) shouldn't litter the transcript
       if (!this.closing && this.sentToProcess) this.emit({ kind: 'error', message })
-      else if (!this.closing) console.warn(`[agent ${this.id}] ${message}`)
+      else if (!this.closing) console.warn(`[claude ${this.id}] ${message}`)
     } finally {
       if (this.query === query) {
         this.query = null

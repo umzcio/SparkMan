@@ -1,6 +1,6 @@
 import { Bot, CheckCircle2, ChevronRight, Circle, CircleDot, FilePen, FileText, Globe, ListTodo, Loader, MessageCircleQuestion, NotebookPen, Search, Terminal, Wrench, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
-import type { TodoItem } from '@/agent/reduce-events'
+import type { TodoItem } from '@/host-sessions/reduce-events'
 import { cn } from '@/lib/utils'
 import { DiffView, fileEdits } from './diff-view'
 

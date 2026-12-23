@@ -1,6 +1,6 @@
 import { Check, MessageCircleQuestion, NotebookPen, ShieldAlert, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import type { PermissionDecisionBody } from '@/agent/protocol'
+import type { PermissionDecisionBody } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'

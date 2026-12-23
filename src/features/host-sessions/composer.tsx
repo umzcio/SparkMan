@@ -1,7 +1,7 @@
 import { CornerDownRight, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type { ImageAttachment, SlashCommandInfo } from '@/agent/protocol'
+import type { ImageAttachment, SlashCommandInfo } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'

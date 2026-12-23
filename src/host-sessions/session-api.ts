@@ -26,8 +26,8 @@ async function request<T>(base: string, path: string, init?: RequestInit): Promi
   return body as T
 }
 
-/** HTTP client for one host agent's session API (Claude Code at /api/agent, Codex at /api/codex). */
-export function createAgentApi(base: string) {
+/** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex). */
+export function createSessionApi(base: string) {
   const call = <T>(path: string, init?: RequestInit) => request<T>(base, path, init)
   const post = <T>(path: string, body: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body) })
   return {
@@ -56,7 +56,7 @@ export function createAgentApi(base: string) {
   }
 }
 
-export type AgentApi = ReturnType<typeof createAgentApi>
+export type SessionApi = ReturnType<typeof createSessionApi>
 
-export const agentApi = createAgentApi('/api/agent')
-export const codexApi = createAgentApi('/api/codex')
+export const claudeApi = createSessionApi('/api/claude')
+export const codexApi = createSessionApi('/api/codex')

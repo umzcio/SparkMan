@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { AgentEvent, EventEnvelope } from '../../src/agent/protocol.ts'
+import type { AgentEvent, EventEnvelope } from '../../src/host-sessions/protocol.ts'
 import { createFakeQuery } from './fake-query.ts'
-import { SessionStore } from './store.ts'
+import { SessionStore } from '../host-sessions/store.ts'
 import type { QueryFn } from './types.ts'
 
 let dir: string
@@ -32,7 +32,7 @@ function collect(session: { subscribe: (fn: (e: EventEnvelope) => void) => () =>
   })
 }
 
-describe('AgentSession + SessionStore', () => {
+describe('ClaudeSession + SessionStore', () => {
   it('runs a turn: streams text, asks permission, applies the decision, reports cost', async () => {
     const store = makeStore()
     const s = store.create()

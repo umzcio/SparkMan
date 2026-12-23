@@ -166,7 +166,7 @@ Node 22+ and pnpm 10.
 ```bash
 pnpm install
 pnpm dev          # UI on http://localhost:5173
-pnpm server       # host agents (Claude + Codex) on 127.0.0.1:4100 — Vite proxies /api/agent and /api/codex
+pnpm server       # host agents (Claude + Codex) on 127.0.0.1:4100 — Vite proxies /api/claude and /api/codex
 pnpm server:fake  # scripted agents for UI work, no tokens spent
 ```
 
@@ -297,10 +297,10 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_ALLOWED_HOSTS` | (empty) | Extra Host names to accept (loopback names and `*.ts.net` always are) |
 | `SPARKMAN_ALLOW_BYPASS` | (off) | `1` offers Claude's Bypass and Codex's Full access |
 | `SPARKMAN_PORT` / `SPARKMAN_HOST` | `4100` / `127.0.0.1` | Listen address (loopback only) |
-| `SPARKMAN_AGENT_CWD` | home dir | Default working directory for new sessions |
-| `SPARKMAN_AGENT_MODE` | `default` | Default Claude permission mode |
-| `SPARKMAN_AGENT_MODEL` | Claude Code's default | Claude model override |
-| `SPARKMAN_DATA_DIR` | `~/.sparkman/agent` | Session index and event logs (Codex sessions in `codex/` inside it) |
+| `SPARKMAN_SESSION_CWD` | home dir | Default working directory for new Claude and Codex sessions |
+| `SPARKMAN_CLAUDE_MODE` | `default` | Default Claude permission mode |
+| `SPARKMAN_CLAUDE_MODEL` | Claude Code's default | Claude model override |
+| `SPARKMAN_DATA_DIR` | `~/.sparkman/host-sessions` | Session index and event logs (Codex sessions in `codex/` inside it) |
 | `SPARKMAN_CODEX_BIN` | `codex` on PATH | Codex CLI to run as `codex app-server` |
 | `SPARKMAN_CODEX_MODEL` | Codex's default | Model for new Codex threads |
 | `SPARKMAN_CODEX` | (on) | `0` hides the Codex page |

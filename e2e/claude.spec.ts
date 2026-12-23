@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 
 async function newSession(page: Page) {
-  await page.goto('/agent')
+  await page.goto('/claude')
   await page.getByRole('button', { name: 'New session' }).first().click()
   await page.getByRole('button', { name: 'Start session' }).click()
   await expect(page).toHaveURL(/session=/)

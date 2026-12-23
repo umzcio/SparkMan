@@ -3,7 +3,7 @@ import { ClaudeIcon } from '@/components/claude-mark'
 import { CodexIcon } from '@/components/codex-mark'
 import { Bell, Boxes, ChartColumn, Fan, HardDrive, House, KeyRound, Network, PackageCheck, Plug, ScrollText, Server, Settings, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 
-export type NavPath = '/' | '/nodes' | '/cooling' | '/network' | '/storage' | '/gateway' | '/deployments' | '/benchmarks' | '/usage' | '/keys' | '/logs' | '/jobs' | '/alerts' | '/updates' | '/settings' | '/agent' | '/codex'
+export type NavPath = '/' | '/nodes' | '/cooling' | '/network' | '/storage' | '/gateway' | '/deployments' | '/benchmarks' | '/usage' | '/keys' | '/logs' | '/jobs' | '/alerts' | '/updates' | '/settings' | '/claude' | '/codex'
 
 export interface NavItem {
   to: NavPath
@@ -30,5 +30,5 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { label: 'Observe', items: [{ to: '/logs', label: 'Logs', icon: ScrollText }, { to: '/jobs', label: 'Jobs', icon: SquareTerminal }, { to: '/alerts', label: 'Alerts', icon: Bell }] },
   { label: 'Maintain', items: [{ to: '/updates', label: 'Updates', icon: PackageCheck }, { to: '/settings', label: 'Settings', icon: Settings }] },
-  { label: 'Host', items: [{ to: '/agent', label: 'Claude', icon: ClaudeIcon }, { to: '/codex', label: 'Codex', icon: CodexIcon }] },
+  { label: 'Host', items: [{ to: '/claude', label: 'Claude', icon: ClaudeIcon }, { to: '/codex', label: 'Codex', icon: CodexIcon }] },
 ]

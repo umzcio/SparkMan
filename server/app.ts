@@ -9,7 +9,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, type AuthStore } from './auth.ts'
 import {
   EFFORTS,
-  isAgentMode,
+  isClaudeMode,
   isCodexMode,
   type HostMode,
   type PluginActionBody,
@@ -34,9 +34,9 @@ import {
   type SetModeBody,
   type SetModelBody,
   type SetThinkingBody,
-} from '../src/agent/protocol.ts'
-import { UnsupportedError } from './agent/host-session.ts'
-import { ForkError, type SessionStore } from './agent/store.ts'
+} from '../src/host-sessions/protocol.ts'
+import { UnsupportedError } from './host-sessions/host-session.ts'
+import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
 import { opencodeManifest, publicBase } from './gateway/proxy.ts'
@@ -77,7 +77,7 @@ interface AgentRoutes {
   canFork: boolean
 }
 
-const CLAUDE_ROUTES: AgentRoutes = { isMode: isAgentMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
+const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: false }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
@@ -313,7 +313,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       withSession(async (c, session) => {
         const body = await readBody<PermissionDecisionBody>(c)
         if (body.behavior !== 'allow' && body.behavior !== 'deny') return c.json({ error: 'behavior must be allow or deny' }, 400)
-        if (body.mode !== undefined && !(isAgentMode(body.mode) && modeAllowed(body.mode))) return c.json({ error: isAgentMode(body.mode) && agent.isMode(body.mode) ? BYPASS_OFF : 'Unknown permission mode' }, 400)
+        if (body.mode !== undefined && !(isClaudeMode(body.mode) && modeAllowed(body.mode))) return c.json({ error: isClaudeMode(body.mode) && agent.isMode(body.mode) ? BYPASS_OFF : 'Unknown permission mode' }, 400)
         if (body.updatedInput !== undefined && !isPlainObject(body.updatedInput)) return c.json({ error: 'updatedInput must be an object' }, 400)
         const ok = session.decide(c.req.param('requestId') ?? '', {
           behavior: body.behavior,
@@ -426,7 +426,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     })
   }
 
-  mountAgent('/api/agent', cfg.store, CLAUDE_ROUTES)
+  mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator

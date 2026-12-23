@@ -26,7 +26,7 @@ if [ "$(id -u)" -eq 0 ]; then
   mkdir -p /etc/sparkman /var/lib/sparkman
   ENV_FILE=/etc/sparkman/sparkman.env
   if [ ! -f "$ENV_FILE" ]; then
-    sed -e "s#^SPARKMAN_AGENT_CWD=.*#SPARKMAN_AGENT_CWD=/root#" -e "s#^SPARKMAN_DATA_DIR=.*#SPARKMAN_DATA_DIR=/var/lib/sparkman/agent#" deploy/sparkman.env.example > "$ENV_FILE"
+    sed -e "s#^SPARKMAN_SESSION_CWD=.*#SPARKMAN_SESSION_CWD=/root#" -e "s#^SPARKMAN_DATA_DIR=.*#SPARKMAN_DATA_DIR=/var/lib/sparkman/host-sessions#" deploy/sparkman.env.example > "$ENV_FILE"
     echo "SPARKMAN_FLEET_DB_DIR=/var/lib/sparkman" >> "$ENV_FILE"
     chmod 600 "$ENV_FILE"
     warn "Created $ENV_FILE"
@@ -49,7 +49,7 @@ fi
 mkdir -p "$HOME/.config/sparkman" "$HOME/.config/systemd/user"
 ENV_FILE="$HOME/.config/sparkman/sparkman.env"
 if [ ! -f "$ENV_FILE" ]; then
-  sed -e "s#^SPARKMAN_AGENT_CWD=.*#SPARKMAN_AGENT_CWD=$HOME#" -e "s#^SPARKMAN_DATA_DIR=.*#SPARKMAN_DATA_DIR=$HOME/.sparkman/agent#" deploy/sparkman.env.example > "$ENV_FILE"
+  sed -e "s#^SPARKMAN_SESSION_CWD=.*#SPARKMAN_SESSION_CWD=$HOME#" -e "s#^SPARKMAN_DATA_DIR=.*#SPARKMAN_DATA_DIR=$HOME/.sparkman/host-sessions#" deploy/sparkman.env.example > "$ENV_FILE"
   warn "Created $ENV_FILE — set SPARKMAN_ALLOWED_USERS to your Tailscale login, then: systemctl --user restart sparkman"
 fi
 

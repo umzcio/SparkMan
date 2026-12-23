@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Brain } from 'lucide-react'
-import type { ContextUsage, ModelOption } from '@/agent/protocol'
+import type { ContextUsage, ModelOption } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'

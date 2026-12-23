@@ -16,7 +16,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "server": "tsx server/index.ts",
-    "server:fake": "SPARKMAN_AGENT_FAKE=1 tsx server/index.ts",
+    "server:fake": "SPARKMAN_FAKE=1 tsx server/index.ts",
     "start": "pnpm build && NODE_ENV=production tsx server/index.ts",
     "serve": "NODE_ENV=production tsx server/index.ts",
     "gateway": "NODE_ENV=production tsx server/gateway/main.ts",

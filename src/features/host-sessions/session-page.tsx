@@ -3,8 +3,8 @@ import { ChevronLeft, GitBranch, PanelRight, Plus } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import type { CreateSessionBody, HostMode, ImageAttachment, PermissionDecisionBody, SessionSummary } from '@/agent/protocol'
-import { useAgentSession } from '@/agent/use-agent-session'
+import type { CreateSessionBody, HostMode, ImageAttachment, PermissionDecisionBody, SessionSummary } from '@/host-sessions/protocol'
+import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { StatusLine } from '@/components/status-line'
 import { EmptyState } from '@/components/query-state'
@@ -67,7 +67,7 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
 
 function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: string; allowBypass: boolean; onOpenSession: (id: string) => void }) {
   const { api, id, Mark, features } = useProvider()
-  const { load, reconnect } = useAgentSession(api, sessionId)
+  const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
   const [panelOpen, setPanelOpen] = useState(false)
   const [rewindUuid, setRewindUuid] = useState<string | null>(null)
@@ -132,7 +132,7 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
         </span>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           {running && (
-            <span className="enter-fade mr-1 flex items-center gap-1.5 text-claude" data-testid="agent-running">
+            <span className="enter-fade mr-1 flex items-center gap-1.5 text-claude" data-testid="session-running">
               <Mark className="spin-slow size-3" label={null} />
               working
             </span>
@@ -171,15 +171,15 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
 }
 
 /** The chat page for one host agent (Claude Code or Codex). */
-export function AgentPage({ provider, sessionId, onSelect }: { provider: AgentProvider; sessionId: string | null; onSelect: (id: string | null) => void }) {
+export function SessionPage({ provider, sessionId, onSelect }: { provider: AgentProvider; sessionId: string | null; onSelect: (id: string | null) => void }) {
   return (
     <ProviderProvider value={provider}>
-      <AgentPageBody sessionId={sessionId} onSelect={onSelect} />
+      <SessionPageBody sessionId={sessionId} onSelect={onSelect} />
     </ProviderProvider>
   )
 }
 
-function AgentPageBody({ sessionId, onSelect }: { sessionId: string | null; onSelect: (id: string | null) => void }) {
+function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; onSelect: (id: string | null) => void }) {
   const { api, id, name, Mark, setupHint } = useProvider()
   const qc = useQueryClient()
   const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { CreateSessionBody, EventEnvelope, HostMode, SessionSummary } from '../../src/agent/protocol.ts'
+import type { CreateSessionBody, EventEnvelope, HostMode, SessionSummary } from '../../src/host-sessions/protocol.ts'
 import type { HostSession, SessionHooks } from './host-session.ts'
-import { AgentSession } from './session.ts'
-import type { QueryFn } from './types.ts'
+import { ClaudeSession } from '../claude/session.ts'
+import type { QueryFn } from '../claude/types.ts'
 
 /** Builds a session for a summary (Codex stores pass one; the default builds a Claude Code session from `queryFn`). */
 export type SessionFactory = (summary: SessionSummary, events: EventEnvelope[], hooks: SessionHooks, resumable: boolean) => HostSession
@@ -131,7 +131,7 @@ export class SessionStore {
     if (this.opts.factory) session = this.opts.factory(summary, events, hooks, resumable)
     else {
       if (!this.opts.queryFn) throw new Error('SessionStore needs a queryFn or a factory')
-      session = new AgentSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, allowBypass: this.opts.allowBypass === true }, resumable)
+      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, allowBypass: this.opts.allowBypass === true }, resumable)
     }
     this.live.set(summary.id, session)
     return session

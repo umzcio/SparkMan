@@ -18,8 +18,8 @@ import {
   type RewindResult,
   type SessionState,
   type SessionSummary,
-} from '../../src/agent/protocol.ts'
-import { UnsupportedError, type HostSession, type SessionHooks } from '../agent/host-session.ts'
+} from '../../src/host-sessions/protocol.ts'
+import { UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
 import type { CodexHost, ThreadListener } from './host.ts'
 import { toCapabilities, toContextUsage, toMcpServers, toPlanUsage, toPlugins } from './info.ts'
 import { normalizeCodex, type CodexNormalizeContext } from './normalize.ts'

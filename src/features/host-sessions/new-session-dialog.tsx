@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, type CreateSessionBody, type Effort, type HostMode, type SessionOptions } from '@/agent/protocol'
+import { EFFORTS, type CreateSessionBody, type Effort, type HostMode, type SessionOptions } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -57,13 +57,13 @@ export function NewSessionDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="agent-cwd">Working directory</Label>
-            <Input id="agent-cwd" value={cwd} onChange={(e) => setCwd(e.target.value)} className="font-mono" spellCheck={false} />
+            <Label htmlFor="session-cwd">Working directory</Label>
+            <Input id="session-cwd" value={cwd} onChange={(e) => setCwd(e.target.value)} className="font-mono" spellCheck={false} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="agent-mode">Permission mode</Label>
+            <Label htmlFor="session-mode">Permission mode</Label>
             <Select value={mode} onValueChange={(v) => setMode(v as HostMode)}>
-              <SelectTrigger id="agent-mode" className="w-full">
+              <SelectTrigger id="session-mode" className="w-full">
                 <SelectValue>{provider.modes.find((m) => m.value === mode)?.label}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -82,9 +82,9 @@ export function NewSessionDialog({
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="agent-effort">Effort</Label>
+                  <Label htmlFor="session-effort">Effort</Label>
                   <Select value={effort} onValueChange={(v) => setEffort(v as Effort | 'auto')}>
-                    <SelectTrigger id="agent-effort" className="w-full">
+                    <SelectTrigger id="session-effort" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -99,15 +99,15 @@ export function NewSessionDialog({
                 </div>
                 {provider.features.budget && (
                   <div className="flex flex-col gap-2">
-                    <Label htmlFor="agent-budget">Budget (USD)</Label>
-                    <Input id="agent-budget" type="number" min="0" step="0.5" inputMode="decimal" placeholder="no limit" value={budget} onChange={(e) => setBudget(e.target.value)} />
+                    <Label htmlFor="session-budget">Budget (USD)</Label>
+                    <Input id="session-budget" type="number" min="0" step="0.5" inputMode="decimal" placeholder="no limit" value={budget} onChange={(e) => setBudget(e.target.value)} />
                   </div>
                 )}
               </div>
               {provider.features.additionalDirectories && (
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="agent-dirs">Additional directories</Label>
-                  <Textarea id="agent-dirs" rows={2} placeholder="/srv/models (one per line)" value={dirs} onChange={(e) => setDirs(e.target.value)} className="font-mono text-xs" spellCheck={false} />
+                  <Label htmlFor="session-dirs">Additional directories</Label>
+                  <Textarea id="session-dirs" rows={2} placeholder="/srv/models (one per line)" value={dirs} onChange={(e) => setDirs(e.target.value)} className="font-mono text-xs" spellCheck={false} />
                 </div>
               )}
             </div>

@@ -2,7 +2,7 @@ import { expect, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-const PAGES = ['/', '/nodes', '/nodes/spark-05', '/cooling', '/network', '/storage', '/gateway', '/deployments', '/deployments?view=launchers', '/deployments/ln-nova-a', '/benchmarks', '/usage', '/keys', '/logs', '/jobs', '/alerts', '/updates', '/settings', '/agent', '/codex']
+const PAGES = ['/', '/nodes', '/nodes/spark-05', '/cooling', '/network', '/storage', '/gateway', '/deployments', '/deployments?view=launchers', '/deployments/ln-nova-a', '/benchmarks', '/usage', '/keys', '/logs', '/jobs', '/alerts', '/updates', '/settings', '/claude', '/codex']
 
 test('the menu reaches every page on a phone', async ({ page }) => {
   await page.goto('/')
@@ -33,7 +33,7 @@ test('no page scrolls sideways on a phone', async ({ page }) => {
 })
 
 test('the agent page shows one pane at a time on a phone', async ({ page }) => {
-  await page.goto('/agent')
+  await page.goto('/claude')
   await page.getByRole('button', { name: 'New session' }).first().click()
   await page.getByRole('button', { name: 'Start session' }).click()
   const box = page.getByRole('textbox', { name: 'Message Claude' })

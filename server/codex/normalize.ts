@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../src/agent/protocol.ts'
+import type { AgentEvent } from '../../src/host-sessions/protocol.ts'
 import type { ThreadItem, Turn, TurnPlanStep } from './types.ts'
 
 const MAX_OUTPUT_CHARS = 20_000

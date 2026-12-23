@@ -1,5 +1,5 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { isAgentMode, type AgentEvent, type NoticeLevel } from '../../src/agent/protocol.ts'
+import { isClaudeMode, type AgentEvent, type NoticeLevel } from '../../src/host-sessions/protocol.ts'
 
 const MAX_RESULT_CHARS = 20_000
 
@@ -31,7 +31,7 @@ function normalizeSystem(msg: Sys): AgentEvent[] {
   switch (msg.subtype) {
     case 'init': {
       const init = msg as SysOf<'init'>
-      return [{ kind: 'session', cwd: init.cwd, model: init.model, mode: isAgentMode(init.permissionMode) ? init.permissionMode : 'default', version: init.claude_code_version }]
+      return [{ kind: 'session', cwd: init.cwd, model: init.model, mode: isClaudeMode(init.permissionMode) ? init.permissionMode : 'default', version: init.claude_code_version }]
     }
     case 'compact_boundary':
       return [notice('info', 'compact', 'Context compacted: earlier conversation was summarized to free up room.')]

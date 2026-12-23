@@ -1,9 +1,9 @@
 // Wire protocol between the SparkMan host agent server and the UI.
 // Kept free of SDK imports so the browser bundle never pulls in the Agent SDK.
 
-export type AgentMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk' | 'bypassPermissions'
+export type ClaudeMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk' | 'bypassPermissions'
 
-export const AGENT_MODES: { value: AgentMode; label: string; hint: string }[] = [
+export const CLAUDE_MODES: { value: ClaudeMode; label: string; hint: string }[] = [
   { value: 'default', label: 'Default', hint: 'Ask before edits and commands' },
   { value: 'acceptEdits', label: 'Accept edits', hint: 'Auto-approve file edits; ask for commands' },
   { value: 'plan', label: 'Plan', hint: 'Explore and plan; no changes' },
@@ -25,7 +25,7 @@ export const CODEX_MODES: { value: CodexMode; label: string; hint: string }[] = 
 export const isCodexMode = (v: unknown): v is CodexMode => CODEX_MODES.some((m) => m.value === v)
 
 /** Either agent's permission mode. */
-export type HostMode = AgentMode | CodexMode
+export type HostMode = ClaudeMode | CodexMode
 
 export type SessionState = 'idle' | 'running'
 
@@ -125,7 +125,7 @@ export interface PermissionDecisionBody {
   /** replaces the tool input on allow (AskUserQuestion answers) */
   updatedInput?: Record<string, unknown>
   /** switch permission mode as part of the decision (plan approval) */
-  mode?: AgentMode
+  mode?: ClaudeMode
   /** Codex: approve this and similar requests for the rest of the session */
   forSession?: boolean
 }
@@ -252,4 +252,4 @@ export interface HealthResponse {
   allowBypass: boolean
 }
 
-export const isAgentMode = (v: unknown): v is AgentMode => AGENT_MODES.some((m) => m.value === v)
+export const isClaudeMode = (v: unknown): v is ClaudeMode => CLAUDE_MODES.some((m) => m.value === v)

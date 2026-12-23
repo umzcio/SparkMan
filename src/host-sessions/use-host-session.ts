@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AgentApi } from './agent-api'
+import type { SessionApi } from './session-api'
 import type { EventEnvelope } from './protocol'
 import { initialView, reduceEvent, type SessionView } from './reduce-events'
 
@@ -10,7 +10,7 @@ export type SessionLoad =
   | { status: 'ready'; view: SessionView; connection: 'live' | 'reconnecting' | 'closed' }
 
 /** Load a session's persisted events, then follow its live SSE stream. */
-export function useAgentSession(api: AgentApi, id: string | null): { load: SessionLoad; reconnect: () => void } {
+export function useHostSession(api: SessionApi, id: string | null): { load: SessionLoad; reconnect: () => void } {
   const [load, setLoad] = useState<SessionLoad>({ status: id ? 'loading' : 'empty' })
   const [attempt, setAttempt] = useState(0)
 

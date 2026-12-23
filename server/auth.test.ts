@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createFakeQuery } from './agent/fake-query.ts'
-import { SessionStore } from './agent/store.ts'
+import { createFakeQuery } from './claude/fake-query.ts'
+import { SessionStore } from './host-sessions/store.ts'
 import { createApp } from './app.ts'
 import { AuthStore, hashPassword, verifyPassword, writeUser } from './auth.ts'
 
@@ -22,7 +22,7 @@ function setup(now = () => 1_000_000) {
   const usersFile = path.join(dir, 'users.json')
   writeUser(usersFile, 'admin', 'correct horse battery')
   const auth = new AuthStore({ usersFile, sessionsFile: path.join(dir, 'sessions.json'), now })
-  const store = new SessionStore({ dir: path.join(dir, 'agent'), queryFn: createFakeQuery(), defaultCwd: '/srv' })
+  const store = new SessionStore({ dir: path.join(dir, 'host-sessions'), queryFn: createFakeQuery(), defaultCwd: '/srv' })
   stores.push(store)
   const app = createApp({ store, auth, allowedUsers: [], defaultCwd: '/srv', fake: true, isLoopback: () => true })
   return { app, auth, usersFile }
@@ -47,7 +47,7 @@ describe('passwords', () => {
 describe('sign-in', () => {
   it('rejects API calls without a session and accepts them after login', async () => {
     const { app } = setup()
-    expect((await app.request('/api/agent/health')).status).toBe(401)
+    expect((await app.request('/api/claude/health')).status).toBe(401)
     const bad = await app.request('/api/auth/login', post({ username: 'admin', password: 'nope' }))
     expect(bad.status).toBe(401)
     const ok = await app.request('/api/auth/login', post({ username: 'admin', password: 'correct horse battery' }))
@@ -55,7 +55,7 @@ describe('sign-in', () => {
     expect(ok.headers.get('set-cookie')).toMatch(/HttpOnly/i)
     expect(ok.headers.get('set-cookie')).toMatch(/SameSite=Strict/i)
     const cookie = cookieOf(ok)
-    const health = await app.request('/api/agent/health', { headers: { cookie } })
+    const health = await app.request('/api/claude/health', { headers: { cookie } })
     expect(health.status).toBe(200)
     expect(((await health.json()) as { user: string }).user).toBe('admin')
     const session = await app.request('/api/auth/session', { headers: { cookie } })
@@ -66,13 +66,13 @@ describe('sign-in', () => {
     const { app } = setup()
     const cookie = cookieOf(await app.request('/api/auth/login', post({ username: 'admin', password: 'correct horse battery' })))
     await app.request('/api/auth/logout', post({}, cookie))
-    expect((await app.request('/api/agent/health', { headers: { cookie } })).status).toBe(401)
+    expect((await app.request('/api/claude/health', { headers: { cookie } })).status).toBe(401)
   })
 
   it('admits tailnet logins when sign-in is on and the allow-list is empty', async () => {
     const { app } = setup()
     const cookie = cookieOf(await app.request('/api/auth/login', post({ username: 'admin', password: 'correct horse battery' })))
-    const res = await app.request('/api/agent/health', { headers: { cookie, 'Tailscale-User-Login': 'someone@example.com', 'X-Forwarded-For': '100.64.0.2' } })
+    const res = await app.request('/api/claude/health', { headers: { cookie, 'Tailscale-User-Login': 'someone@example.com', 'X-Forwarded-For': '100.64.0.2' } })
     expect(res.status).toBe(200)
   })
 

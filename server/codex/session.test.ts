@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { AgentEvent, EventEnvelope, SessionSummary } from '../../src/agent/protocol.ts'
-import { SessionStore } from '../agent/store.ts'
+import type { AgentEvent, EventEnvelope, SessionSummary } from '../../src/host-sessions/protocol.ts'
+import { SessionStore } from '../host-sessions/store.ts'
 import { createApp } from '../app.ts'
 import { createFakeAppServer } from './fake-app-server.ts'
 import { CodexHost } from './host.ts'
@@ -219,7 +219,7 @@ describe('CodexSession', () => {
     expect((await app.request(`/api/codex/sessions/${s.id}/rewind`, json({ userUuid: 'u', dryRun: true }))).status).toBe(501)
     expect((await app.request(`/api/codex/sessions/${s.id}/fork`, json({ atUuid: 'x' }))).status).toBe(501)
     expect((await app.request(`/api/codex/sessions/${s.id}/plugins`)).status).toBe(200)
-    expect((await app.request(`/api/agent/sessions/${s.id}`)).status).toBe(404)
-    expect((await app.request(`/api/agent/sessions/${s.id}/plugins`)).status).toBe(404)
+    expect((await app.request(`/api/claude/sessions/${s.id}`)).status).toBe(404)
+    expect((await app.request(`/api/claude/sessions/${s.id}/plugins`)).status).toBe(404)
   })
 })

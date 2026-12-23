@@ -4,9 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { AgentEvent, EventEnvelope } from '../../src/agent/protocol.ts'
+import type { AgentEvent, EventEnvelope } from '../../src/host-sessions/protocol.ts'
 import { createFakeQuery } from './fake-query.ts'
-import { SessionStore } from './store.ts'
+import { SessionStore } from '../host-sessions/store.ts'
 import type { QueryFn } from './types.ts'
 
 let dir: string

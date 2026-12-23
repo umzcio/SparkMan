@@ -3,10 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
 import { query } from '@anthropic-ai/claude-agent-sdk'
-import { isAgentMode } from '../src/agent/protocol.ts'
-import { createFakeQuery } from './agent/fake-query.ts'
-import { SessionStore } from './agent/store.ts'
-import type { QueryFn } from './agent/types.ts'
+import { isClaudeMode } from '../src/host-sessions/protocol.ts'
+import { createFakeQuery } from './claude/fake-query.ts'
+import { SessionStore } from './host-sessions/store.ts'
+import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
 import { AuthStore } from './auth.ts'
 import { loadFleetConfig } from './fleet/config.ts'
@@ -22,22 +22,25 @@ import { spawnAppServer } from './codex/rpc.ts'
 import { CodexSession } from './codex/session.ts'
 
 const env = process.env
-const fake = env.SPARKMAN_AGENT_FAKE === '1'
+const fake = env.SPARKMAN_FAKE === '1'
 const port = Number(env.SPARKMAN_PORT ?? 4100)
 const hostname = env.SPARKMAN_HOST ?? '127.0.0.1'
-const defaultCwd = env.SPARKMAN_AGENT_CWD ?? os.homedir()
+const defaultCwd = env.SPARKMAN_SESSION_CWD ?? os.homedir()
+// settings that had another name before the Claude page moved to /claude; the old names are not read
+const RENAMED = { SPARKMAN_AGENT_CWD: 'SPARKMAN_SESSION_CWD', SPARKMAN_AGENT_MODE: 'SPARKMAN_CLAUDE_MODE', SPARKMAN_AGENT_MODEL: 'SPARKMAN_CLAUDE_MODEL', SPARKMAN_AGENT_FAKE: 'SPARKMAN_FAKE' }
+for (const [old, now] of Object.entries(RENAMED)) if (env[old] !== undefined) console.warn(`  ${old} is now called ${now}, and the old name has no effect: rename it in the settings file.`)
 const allowedUsers = (env.SPARKMAN_ALLOWED_USERS ?? '')
   .split(',')
   .map((u) => u.trim().toLowerCase())
   .filter(Boolean)
 // fake mode gets a throwaway data dir so test runs start clean
-const dataDir = fake ? mkdtempSync(path.join(os.tmpdir(), 'sparkman-fake-')) : (env.SPARKMAN_DATA_DIR ?? path.join(os.homedir(), '.sparkman', 'agent'))
+const dataDir = fake ? mkdtempSync(path.join(os.tmpdir(), 'sparkman-fake-')) : (env.SPARKMAN_DATA_DIR ?? path.join(os.homedir(), '.sparkman', 'host-sessions'))
 const allowBypass = env.SPARKMAN_ALLOW_BYPASS === '1'
 const allowedHosts = (env.SPARKMAN_ALLOWED_HOSTS ?? '')
   .split(',')
   .map((h) => h.trim().toLowerCase())
   .filter(Boolean)
-const requestedMode = isAgentMode(env.SPARKMAN_AGENT_MODE) ? env.SPARKMAN_AGENT_MODE : 'default'
+const requestedMode = isClaudeMode(env.SPARKMAN_CLAUDE_MODE) ? env.SPARKMAN_CLAUDE_MODE : 'default'
 const defaultMode = requestedMode === 'bypassPermissions' && !allowBypass ? 'default' : requestedMode
 
 // The auth model trusts only loopback connections (tailscale serve connects from loopback).
@@ -48,7 +51,7 @@ if (!['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
 
 const queryFn: QueryFn = fake ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : (query as unknown as QueryFn)
 
-const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, model: env.SPARKMAN_AGENT_MODEL || undefined })
+const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 
 /** First executable named `bin` on PATH (or `bin` itself when it's a path). */
 function findBinary(bin: string): string | null {

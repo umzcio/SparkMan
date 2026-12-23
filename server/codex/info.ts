@@ -1,4 +1,4 @@
-import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, PluginInfo } from '../../src/agent/protocol.ts'
+import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, PluginInfo } from '../../src/host-sessions/protocol.ts'
 import type { Account, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, RateLimitWindow, SkillMetadata, ThreadTokenUsage } from './types.ts'
 
 /** Maps from app-server responses to the UI wire protocol. */

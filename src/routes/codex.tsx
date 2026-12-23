@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { AgentPage } from '@/features/agent/agent-page'
-import { CODEX } from '@/features/agent/providers'
+import { SessionPage } from '@/features/host-sessions/session-page'
+import { CODEX } from '@/features/host-sessions/providers'
 
 export const Route = createFileRoute('/codex')({
   validateSearch: (s: Record<string, unknown>): { session?: string } => ({
@@ -12,5 +12,5 @@ export const Route = createFileRoute('/codex')({
 function CodexRoute() {
   const { session } = Route.useSearch()
   const navigate = Route.useNavigate()
-  return <AgentPage provider={CODEX} sessionId={session ?? null} onSelect={(id) => void navigate({ search: { session: id ?? undefined } })} />
+  return <SessionPage provider={CODEX} sessionId={session ?? null} onSelect={(id) => void navigate({ search: { session: id ?? undefined } })} />
 }

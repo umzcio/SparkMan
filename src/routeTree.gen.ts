@@ -10,9 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AgentRouteImport } from './routes/agent'
 import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as BenchmarksRouteImport } from './routes/benchmarks'
+import { Route as ClaudeRouteImport } from './routes/claude'
 import { Route as CodexRouteImport } from './routes/codex'
 import { Route as CoolingRouteImport } from './routes/cooling'
 import { Route as GatewayRouteImport } from './routes/gateway'
@@ -35,11 +35,6 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AgentRoute = AgentRouteImport.update({
-  id: '/agent',
-  path: '/agent',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AlertsRoute = AlertsRouteImport.update({
   id: '/alerts',
   path: '/alerts',
@@ -48,6 +43,11 @@ const AlertsRoute = AlertsRouteImport.update({
 const BenchmarksRoute = BenchmarksRouteImport.update({
   id: '/benchmarks',
   path: '/benchmarks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ClaudeRoute = ClaudeRouteImport.update({
+  id: '/claude',
+  path: '/claude',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CodexRoute = CodexRouteImport.update({
@@ -133,9 +133,9 @@ const NodesNodeIdRoute = NodesNodeIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/agent': typeof AgentRoute
   '/alerts': typeof AlertsRoute
   '/benchmarks': typeof BenchmarksRoute
+  '/claude': typeof ClaudeRoute
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
@@ -155,9 +155,9 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/agent': typeof AgentRoute
   '/alerts': typeof AlertsRoute
   '/benchmarks': typeof BenchmarksRoute
+  '/claude': typeof ClaudeRoute
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
@@ -178,9 +178,9 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/agent': typeof AgentRoute
   '/alerts': typeof AlertsRoute
   '/benchmarks': typeof BenchmarksRoute
+  '/claude': typeof ClaudeRoute
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
@@ -202,9 +202,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/agent'
     | '/alerts'
     | '/benchmarks'
+    | '/claude'
     | '/codex'
     | '/cooling'
     | '/gateway'
@@ -224,9 +224,9 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/agent'
     | '/alerts'
     | '/benchmarks'
+    | '/claude'
     | '/codex'
     | '/cooling'
     | '/gateway'
@@ -246,9 +246,9 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/agent'
     | '/alerts'
     | '/benchmarks'
+    | '/claude'
     | '/codex'
     | '/cooling'
     | '/gateway'
@@ -269,9 +269,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AgentRoute: typeof AgentRoute
   AlertsRoute: typeof AlertsRoute
   BenchmarksRoute: typeof BenchmarksRoute
+  ClaudeRoute: typeof ClaudeRoute
   CodexRoute: typeof CodexRoute
   CoolingRoute: typeof CoolingRoute
   GatewayRoute: typeof GatewayRoute
@@ -299,13 +299,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/agent': {
-      id: '/agent'
-      path: '/agent'
-      fullPath: '/agent'
-      preLoaderRoute: typeof AgentRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/alerts': {
       id: '/alerts'
       path: '/alerts'
@@ -318,6 +311,13 @@ declare module '@tanstack/react-router' {
       path: '/benchmarks'
       fullPath: '/benchmarks'
       preLoaderRoute: typeof BenchmarksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/claude': {
+      id: '/claude'
+      path: '/claude'
+      fullPath: '/claude'
+      preLoaderRoute: typeof ClaudeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/codex': {
@@ -437,9 +437,9 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AgentRoute: AgentRoute,
   AlertsRoute: AlertsRoute,
   BenchmarksRoute: BenchmarksRoute,
+  ClaudeRoute: ClaudeRoute,
   CodexRoute: CodexRoute,
   CoolingRoute: CoolingRoute,
   GatewayRoute: GatewayRoute,
