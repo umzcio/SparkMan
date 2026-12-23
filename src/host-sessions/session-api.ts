@@ -1,6 +1,7 @@
 import type {
   HostMode,
   Capabilities,
+  ClaudeProfile,
   ContextUsage,
   CreateSessionBody,
   HealthResponse,
@@ -32,6 +33,8 @@ export function createSessionApi(base: string) {
   const post = <T>(path: string, body: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body) })
   return {
     health: () => call<HealthResponse>('/health'),
+    /** Claude only: the logins on the host */
+    profiles: () => call<ClaudeProfile[]>('/profiles'),
     listSessions: () => call<SessionSummary[]>('/sessions'),
     createSession: (body: CreateSessionBody) => post<SessionSummary>('/sessions', body),
     getSession: (id: string) => call<SessionDetail>(`/sessions/${id}`),
@@ -39,6 +42,7 @@ export function createSessionApi(base: string) {
     decide: (id: string, requestId: string, body: PermissionDecisionBody) => post<{ ok: true }>(`/sessions/${id}/permissions/${requestId}`, body),
     setMode: (id: string, mode: HostMode) => post<SessionSummary>(`/sessions/${id}/mode`, { mode }),
     setModel: (id: string, model: string) => post<SessionSummary>(`/sessions/${id}/model`, { model }),
+    setProfile: (id: string, profile: string) => post<SessionSummary>(`/sessions/${id}/profile`, { profile }),
     setThinking: (id: string, enabled: boolean) => post<SessionSummary>(`/sessions/${id}/thinking`, { enabled }),
     interrupt: (id: string) => post<{ ok: true }>(`/sessions/${id}/interrupt`, {}),
     capabilities: (id: string) => call<Capabilities>(`/sessions/${id}/capabilities`),

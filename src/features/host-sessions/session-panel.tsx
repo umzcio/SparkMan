@@ -36,7 +36,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionView; caps?: Capabilities }) {
   const { api, id } = useProvider()
-  const usage = useQuery({ queryKey: [id, sessionId, 'usage'], queryFn: () => api.usage(sessionId), retry: false, staleTime: 60_000 })
+  const usage = useQuery({ queryKey: [id, sessionId, 'usage', view.profile], queryFn: () => api.usage(sessionId), retry: false, staleTime: 60_000 })
   return (
     <div className="space-y-5">
       <section>
@@ -55,6 +55,7 @@ function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionV
         {caps ? (
           caps.account ? (
             <>
+              {view.profile && <Row label="Profile">{view.profile}</Row>}
               {caps.account.email && <Row label="Signed in as">{caps.account.email}</Row>}
               {caps.account.organization && <Row label="Organization">{caps.account.organization}</Row>}
               {caps.account.subscriptionType && <Row label="Plan">{caps.account.subscriptionType}</Row>}

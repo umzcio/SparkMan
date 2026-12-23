@@ -29,6 +29,18 @@ export type HostMode = ClaudeMode | CodexMode
 
 export type SessionState = 'idle' | 'running'
 
+/** One Claude Code login on the host. */
+export interface ClaudeProfile {
+  /** its config folder without the dot: `claude`, `claude-work` */
+  name: string
+  email?: string
+  /** left out for a personal plan */
+  organization?: string
+  plan?: string
+  /** folder its conversations are kept in: a session can move between profiles that share it */
+  history: string
+}
+
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -69,6 +81,8 @@ export type AgentEvent =
   | { kind: 'suggestion'; text: string }
   | { kind: 'commands_changed' }
   | { kind: 'model'; model: string }
+  /** the session goes on under another Claude Code login */
+  | { kind: 'profile'; profile: string }
   | { kind: 'show_thinking'; enabled: boolean }
   | { kind: 'checkpoint'; assistantUuid: string }
   | { kind: 'rewound'; userUuid: string; filesChanged: string[] }
@@ -101,6 +115,8 @@ export interface SessionSummary {
   forkAt?: string
   /** Codex: the app-server thread this session drives */
   threadId?: string
+  /** Claude: the login it runs as (none on sessions from before there was a choice: the host's own) */
+  profile?: string
 }
 
 export interface SessionDetail {
@@ -112,6 +128,8 @@ export interface CreateSessionBody {
   cwd?: string
   mode?: HostMode
   options?: SessionOptions
+  /** Claude: the login to run as */
+  profile?: string
 }
 
 export interface SendMessageBody {
@@ -224,6 +242,10 @@ export interface PluginActionBody {
 
 export interface SetModelBody {
   model: string
+}
+
+export interface SetProfileBody {
+  profile: string
 }
 
 export interface SetThinkingBody {

@@ -277,6 +277,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 ## Claude and Codex on the host
 
 - **Claude** uses the Claude Agent SDK with the host's Claude Code login, settings and `CLAUDE.md` files. Permission modes as in the CLI (Default, Accept edits, Plan, Auto, Don't ask, Bypass); `/` commands and skills; model, thinking and context controls; MCP, subagents, background tasks; question and plan-approval cards; image attachments; rewind files and fork sessions.
+- **Several Claude logins.** Claude Code keeps one login per config folder: `~/.claude`, and any `~/.claude-<name>` you signed in to with `CLAUDE_CONFIG_DIR=~/.claude-<name> claude`. The page finds them, shows the plan and organization of each, and lets you pick one for a new session. An open session can move to another login and keep its conversation when both use the same history (their `projects` folders are the same one, e.g. a symlink).
 - **Codex** drives `codex app-server` (the protocol the IDE extensions use): live approvals for commands and patches ("always allow this session" too), questions, plans, reasoning summaries, models, MCP status, skills, plan limits and Codex **plugins** (browse, install, remove). Modes: Read only, Auto (default), Ask every time, Full access. On a ChatGPT plan Codex reports tokens, not dollars.
 
 ### Security model

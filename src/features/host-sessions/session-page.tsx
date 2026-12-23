@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, GitBranch, PanelRight, Plus } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { Composer, type MenuCommand } from './composer'
 import { ModePicker } from './mode-picker'
 import { NewSessionDialog } from './new-session-dialog'
+import { ProfilePicker, useProfiles } from './profile-picker'
 import { ProviderProvider, useProvider, type AgentProvider } from './providers'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, ModelPicker, ThinkingToggle } from './session-controls'
@@ -27,6 +28,7 @@ const onError = (e: Error) => toast.error(e.message)
 
 function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummary[]; selected: string | null; onSelect: (id: string) => void }) {
   const { Mark } = useProvider()
+  const profiles = useProfiles()
   const now = Date.now()
   const reduce = useReducedMotion()
   if (sessions.length === 0) return <p className="enter-fade px-2 py-6 text-center text-sm text-muted-foreground">No sessions yet.</p>
@@ -53,8 +55,11 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
               <span className="truncate text-sm">{s.title}</span>
               {s.forkedFrom && <GitBranch className="ml-auto size-3 shrink-0 text-muted-foreground" aria-label="fork" />}
             </div>
-            <div className="mt-0.5 flex justify-between pl-3.5 text-xs text-muted-foreground">
-              <span>{formatRelative(s.updatedAt, now)}</span>
+            <div className="mt-0.5 flex justify-between gap-2 pl-3.5 text-xs text-muted-foreground">
+              <span className="truncate">
+                {formatRelative(s.updatedAt, now)}
+                {profiles.length > 1 && ` · ${s.profile ?? profiles[0].name}`}
+              </span>
               <span className="font-mono tabular-nums">{s.costUsd > 0 ? formatUsd(s.costUsd) : ''}</span>
             </div>
           </button>
@@ -72,19 +77,23 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
   const [panelOpen, setPanelOpen] = useState(false)
   const [rewindUuid, setRewindUuid] = useState<string | null>(null)
   const refreshList = () => void qc.invalidateQueries({ queryKey: [id, 'sessions'] })
+  const profiles = useProfiles()
   const view = load.status === 'ready' ? load.view : null
+  const profile = view?.profile ?? null
   const caps = useQuery({
-    queryKey: [id, sessionId, 'caps', view?.commandsVersion ?? 0],
+    queryKey: [id, sessionId, 'caps', profile, view?.commandsVersion ?? 0],
     queryFn: () => api.capabilities(sessionId),
     enabled: view !== null,
     retry: false,
     staleTime: Infinity,
-    placeholderData: keepPreviousData,
+    // not across logins: the account and its models are another one's
+    placeholderData: (previous, query) => (query?.queryKey[3] === profile ? previous : undefined),
   })
   const send = useMutation({ mutationFn: (v: { text: string; images: ImageAttachment[] }) => api.sendMessage(sessionId, v.text, v.images), onSuccess: refreshList, onError })
   const decide = useMutation({ mutationFn: (v: { requestId: string; body: PermissionDecisionBody }) => api.decide(sessionId, v.requestId, v.body), onError })
   const setMode = useMutation({ mutationFn: (mode: HostMode) => api.setMode(sessionId, mode), onSuccess: refreshList, onError })
   const setModel = useMutation({ mutationFn: (model: string) => api.setModel(sessionId, model), onError })
+  const setProfile = useMutation({ mutationFn: (name: string) => api.setProfile(sessionId, name), onSuccess: refreshList, onError })
   const setThinking = useMutation({ mutationFn: (enabled: boolean) => api.setThinking(sessionId, enabled), onError })
   const stop = useMutation({ mutationFn: () => api.interrupt(sessionId), onError })
   const fork = useMutation({
@@ -125,6 +134,9 @@ function ChatPanel({ sessionId, allowBypass, onOpenSession }: { sessionId: strin
       )}
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
+        {profiles.length > 1 && (
+          <ProfilePicker profile={profile} profiles={profiles} started={view.items.some((i) => i.type === 'user')} disabled={running || setProfile.isPending} onChange={(p) => setProfile.mutate(p)} />
+        )}
         <ModelPicker model={view.model} models={caps.data?.models ?? []} onChange={(m) => setModel.mutate(m)} disabled={setModel.isPending} />
         <ThinkingToggle enabled={view.showThinking} onChange={(on) => setThinking.mutate(on)} disabled={setThinking.isPending} />
         <span className="hidden truncate font-mono text-xs text-muted-foreground xl:inline" title={view.cwd}>
@@ -232,9 +244,6 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
               </Button>
             )}
             {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
-            <Badge variant="outline" className="hidden font-mono sm:inline-flex">
-              {health.data.user ?? 'local'}
-            </Badge>
             <Button onClick={() => setNewOpen(true)}>
               <Plus />
               New session

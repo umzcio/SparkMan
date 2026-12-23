@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { CreateSessionBody, EventEnvelope, HostMode, SessionSummary } from '../../src/host-sessions/protocol.ts'
 import type { HostSession, SessionHooks } from './host-session.ts'
 import { ClaudeSession } from '../claude/session.ts'
+import type { ClaudeProfiles } from '../claude/profiles.ts'
 import type { QueryFn } from '../claude/types.ts'
 
 /** Builds a session for a summary (Codex stores pass one; the default builds a Claude Code session from `queryFn`). */
@@ -18,6 +19,8 @@ export interface StoreOptions {
   /** the mode a session saved in an opt-in mode falls back to when this host doesn't allow it */
   allowBypass?: boolean
   model?: string
+  /** Claude: the logins sessions can run as */
+  profiles?: ClaudeProfiles
   now?: () => number
 }
 
@@ -52,6 +55,7 @@ export class SessionStore {
 
   create(body: CreateSessionBody = {}): HostSession {
     const now = (this.opts.now ?? Date.now)()
+    const profile = body.profile ?? this.opts.profiles?.list()[0]?.name
     const summary: SessionSummary = {
       id: randomUUID(),
       title: 'New session',
@@ -64,6 +68,7 @@ export class SessionStore {
       costUsd: 0,
       showThinking: true,
       options: body.options ?? {},
+      ...(profile ? { profile } : {}),
     }
     this.index.set(summary.id, summary)
     const session = this.makeSession(summary, [], false)
@@ -83,7 +88,7 @@ export class SessionStore {
     const at = events.findIndex((e) => e.event.kind === 'checkpoint' && e.event.assistantUuid === atUuid)
     if (at < 0) throw new ForkError(400, 'Unknown fork point')
     const end = events.findIndex((e, i) => i > at && e.event.kind === 'turn_end')
-    const kept = events.slice(0, end < 0 ? at + 1 : end + 1).filter((e) => e.event.kind !== 'status')
+    const kept = events.slice(0, end < 0 ? at + 1 : end + 1).filter((e) => e.event.kind !== 'status' && e.event.kind !== 'profile')
     const now = (this.opts.now ?? Date.now)()
     const summary: SessionSummary = {
       ...parent.summary,
@@ -131,7 +136,7 @@ export class SessionStore {
     if (this.opts.factory) session = this.opts.factory(summary, events, hooks, resumable)
     else {
       if (!this.opts.queryFn) throw new Error('SessionStore needs a queryFn or a factory')
-      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, allowBypass: this.opts.allowBypass === true }, resumable)
+      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, allowBypass: this.opts.allowBypass === true }, resumable)
     }
     this.live.set(summary.id, session)
     return session

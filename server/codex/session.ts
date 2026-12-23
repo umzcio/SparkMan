@@ -134,6 +134,10 @@ export class CodexSession implements HostSession, ThreadListener {
     this.changed()
   }
 
+  async setProfile(): Promise<void> {
+    throw new UnsupportedError('Choosing a profile')
+  }
+
   async setModel(model: string): Promise<void> {
     this.summary.model = model
     this.emit({ kind: 'model', model })

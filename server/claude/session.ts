@@ -19,14 +19,17 @@ import {
   type SessionSummary,
 } from '../../src/host-sessions/protocol.ts'
 import { toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
-import { UnsupportedError, type HostSession } from '../host-sessions/host-session.ts'
+import { BusyError, UnsupportedError, type HostSession } from '../host-sessions/host-session.ts'
 import { InputQueue } from './input-queue.ts'
 import { normalize, type NormalizeContext } from './normalize.ts'
+import type { ClaudeProfiles } from './profiles.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
 export interface SessionDeps {
   queryFn: QueryFn
   model?: string
+  /** the logins sessions can run as; without them every session uses the host's own */
+  profiles?: ClaudeProfiles
   /** pass allowDangerouslySkipPermissions to the SDK (bypass mode is opt-in per host) */
   allowBypass?: boolean
   now?: () => number
@@ -55,6 +58,9 @@ export class ClaudeSession implements HostSession {
   private listeners = new Set<(env: EventEnvelope) => void>()
   private queue: InputQueue<SDKUserMessage> | null = null
   private query: AgentQuery | null = null
+  /** settles once the current process's messages have all been handled */
+  private pumping: Promise<void> = Promise.resolve()
+  private switching = false
   private pending = new Map<string, Pending>()
   /** true once an SDK transcript exists for this id (resume instead of starting fresh) */
   private resumable: boolean
@@ -108,10 +114,11 @@ export class ClaudeSession implements HostSession {
   send(text: string, images: ImageAttachment[] = []): void {
     const trimmed = text.trim()
     if (!trimmed && images.length === 0) throw new Error('Message is empty')
+    // before the message is written down: a profile that is gone must not leave it there without an answer
+    this.ensureLive()
     if (this.summary.title === 'New session' && trimmed) this.summary.title = trimmed.length > 60 ? `${trimmed.slice(0, 57)}…` : trimmed
     const uuid = randomUUID()
     this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}) })
-    this.ensureLive()
     this.sentToProcess = true
     this.clearIdleTimer()
     this.outstandingTurns += 1
@@ -160,6 +167,26 @@ export class ClaudeSession implements HostSession {
     if (this.query) await this.query.setModel(model)
     this.summary.model = model
     this.emit({ kind: 'model', model })
+    this.changed()
+  }
+
+  /** The login is fixed for the life of a Claude Code process: end this one, and the next message resumes under the new one. */
+  async setProfile(profile: string): Promise<void> {
+    if (profile === this.summary.profile) return
+    if (this.switching) throw new BusyError('The profile is already being changed.')
+    if (this.summary.state === 'running') throw new BusyError('Claude is working. Stop it or wait for the answer, then change the profile.')
+    if (this.runningTasks.size > 0) throw new BusyError('A background task of this session is still running. Stop it or wait for it, then change the profile.')
+    this.switching = true
+    try {
+      this.clearIdleTimer()
+      this.queue?.close()
+      this.query?.close()
+      await this.pumping
+    } finally {
+      this.switching = false
+    }
+    this.summary.profile = profile
+    this.emit({ kind: 'profile', profile })
     this.changed()
   }
 
@@ -240,6 +267,7 @@ export class ClaudeSession implements HostSession {
 
   /** The running query, starting the Claude Code process first if needed. */
   private ensureLive(): AgentQuery {
+    if (this.switching) throw new BusyError('The profile is being changed. Try again in a moment.')
     if (this.query) {
       if (this.summary.state === 'idle') this.scheduleIdleClose()
       return this.query
@@ -248,6 +276,9 @@ export class ClaudeSession implements HostSession {
       this.summary.mode = 'default'
       this.emit({ kind: 'mode', mode: 'default' })
     }
+    const { profile } = this.summary
+    const env = profile === undefined ? undefined : this.deps.profiles?.env(profile)
+    if (env === null) throw new Error(`The profile “${profile}” isn’t signed in on this host any more. Pick another one.`)
     this.sentToProcess = false
     this.queue = new InputQueue<SDKUserMessage>()
     this.costBaseline = this.summary.costUsd
@@ -267,6 +298,7 @@ export class ClaudeSession implements HostSession {
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         settingSources: ['user', 'project', 'local'],
         canUseTool: this.canUseTool,
+        ...(env ? { env } : {}),
         ...(model ? { model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
         ...(options.maxBudgetUsd ? { maxBudgetUsd: options.maxBudgetUsd } : {}),
@@ -275,7 +307,7 @@ export class ClaudeSession implements HostSession {
       },
     })
     this.query = query
-    void this.pump(query)
+    this.pumping = this.pump(query)
     this.scheduleIdleClose()
     return query
   }

@@ -34,6 +34,9 @@ const INIT = {
   account: { email: 'ops@example.com', subscriptionType: 'max', apiProvider: 'firstParty' },
 } as unknown as Init
 
+/** The simulated login: its config folder says which of the fake profiles it is. */
+const accountFor = (configDir = '') => (configDir.endsWith('claude-work') ? { email: 'ops@example.com', organization: 'Example Labs', subscriptionType: 'enterprise', apiProvider: 'firstParty' } : INIT.account)
+
 /**
  * Scripted stand-in for the Agent SDK's query(): deterministic SDK-shaped messages so tests and
  * the e2e suite never spend money. A default turn streams a sentence, calls Bash (asking permission
@@ -217,7 +220,7 @@ export function createFakeQuery(opts: { delayMs?: number } = {}): QueryFn {
       close: () => {
         void gen.return(undefined)
       },
-      initializationResult: async () => INIT,
+      initializationResult: async () => ({ ...INIT, account: accountFor(options.env?.CLAUDE_CONFIG_DIR) }) as Init,
       supportedCommands: async () => COMMANDS,
       mcpServerStatus: async () => mcp,
       toggleMcpServer: async (name, enabled) => {

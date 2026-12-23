@@ -5,6 +5,7 @@ import { serve } from '@hono/node-server'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { isClaudeMode } from '../src/host-sessions/protocol.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
+import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { SessionStore } from './host-sessions/store.ts'
 import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
@@ -51,7 +52,8 @@ if (!['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
 
 const queryFn: QueryFn = fake ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : (query as unknown as QueryFn)
 
-const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+const claudeProfiles = fake ? createFakeProfiles() : createProfiles()
+const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 
 /** First executable named `bin` on PATH (or `bin` itself when it's a path). */
 function findBinary(bin: string): string | null {
@@ -119,11 +121,12 @@ if (auth && !auth.hasUsers()) console.warn(`  ${usersFile} has no users: add one
 
 // in dev the UI comes from Vite; only serve the build in production or fake (e2e) mode
 const serveBuild = env.NODE_ENV === 'production' || fake
-const app = createApp({ store, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ store, claudeProfiles, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
   console.log(`  data: ${dataDir}   default cwd: ${defaultCwd}   bypass mode: ${allowBypass ? 'ENABLED' : 'disabled'}`)
+  console.log(`  claude profiles: ${claudeProfiles.list().map((p) => p.name).join(', ')}`)
   console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)

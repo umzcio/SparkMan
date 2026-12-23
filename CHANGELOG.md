@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: **choose the login**. A host with several Claude Code logins (`~/.claude` and any `~/.claude-<name>`) offers them
+  when you start a session, each with its plan, organization and address, and the session list says which one a session
+  uses. An open session can move to another login and goes on with the same conversation, when both keep their history in
+  the same folder; it can't while Claude is working. API: `GET /api/claude/profiles`,
+  `POST /api/claude/sessions/:id/profile`.
 - Cooling: **the GPU temperature of every node side by side**, shelf by shelf, over 15m, 1h, 6h, 24h or 7d. The charts share
   one scale, and each has the average of all nodes as a gray line with the part above it shaded, so a node that runs
   hotter than the rest stands out. Each shows its reading now, and its average, highest reading and average GPU power
@@ -182,6 +187,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Claude and Codex: the address in the page header is gone. It was your SparkMan sign-in, but looked like the account Claude
+  runs as. It is still under Settings → Claude & Codex.
 - **The Claude page is at `/claude`** (it was `/agent`), beside `/codex`, and its API at `/api/claude`. The old addresses are
   gone and don't forward, so `/agent` is free for something else; change your bookmarks. In Settings the section is now
   **Claude & Codex**. When you update, rename these in the settings file: `SPARKMAN_AGENT_CWD` is now

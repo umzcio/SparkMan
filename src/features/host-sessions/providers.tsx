@@ -30,6 +30,8 @@ export interface AgentProvider {
     /** per-session budget and extra directories at start */
     budget: boolean
     additionalDirectories: boolean
+    /** several logins on the host to choose from */
+    profiles: boolean
   }
   /** shown when the server has no API for this agent */
   setupHint: string
@@ -49,7 +51,7 @@ export const CLAUDE: AgentProvider = {
     action: 'Enable bypass',
   },
   defaultMode: 'default',
-  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, approveForSession: false, budget: true, additionalDirectories: true },
+  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, approveForSession: false, budget: true, additionalDirectories: true, profiles: true },
   setupHint: 'On the SparkMan host run pnpm server (or pnpm start), then reload.',
 }
 
@@ -67,7 +69,7 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
-  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, approveForSession: true, budget: false, additionalDirectories: false },
+  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, approveForSession: true, budget: false, additionalDirectories: false, profiles: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
 }
 

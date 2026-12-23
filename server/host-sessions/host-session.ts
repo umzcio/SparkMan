@@ -21,6 +21,9 @@ export class UnsupportedError extends Error {
   }
 }
 
+/** Something that has to end before this can be done (the HTTP layer answers 409). */
+export class BusyError extends Error {}
+
 /** Store-provided persistence hooks every session gets. */
 export interface SessionHooks {
   now?: () => number
@@ -41,6 +44,8 @@ export interface HostSession {
   decide(requestId: string, body: PermissionDecisionBody): boolean
   setMode(mode: HostMode): Promise<void>
   setModel(model: string): Promise<void>
+  /** go on under another login; the conversation stays */
+  setProfile(profile: string): Promise<void>
   setShowThinking(enabled: boolean): Promise<void>
   interrupt(): Promise<void>
   capabilities(): Promise<Capabilities>

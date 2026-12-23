@@ -33,9 +33,12 @@ import {
   type SessionSummary,
   type SetModeBody,
   type SetModelBody,
+  type SetProfileBody,
+  type ClaudeProfile,
   type SetThinkingBody,
 } from '../src/host-sessions/protocol.ts'
-import { UnsupportedError } from './host-sessions/host-session.ts'
+import type { ClaudeProfiles } from './claude/profiles.ts'
+import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
@@ -44,6 +47,8 @@ import type { GatewayDb } from './gateway/store.ts'
 
 export interface AppConfig {
   store: SessionStore
+  /** the Claude Code logins on this host; without them there is nothing to choose */
+  claudeProfiles?: ClaudeProfiles
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
@@ -210,7 +215,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   /** The session API for one host agent, mounted under `base`. */
-  function mountAgent(base: string, store: SessionStore, agent: AgentRoutes): void {
+  function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles): void {
     app.get(`${base}/health`, (c) => c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true }))
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
@@ -226,6 +231,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd.trim())) return c.json({ error: 'Working directory must be an absolute path' }, 400)
         if (!isDirectory(body.cwd.trim())) return c.json({ error: `No such directory: ${body.cwd.trim()}` }, 400)
       }
+      if (body.profile !== undefined && !profiles?.list().some((p) => p.name === body.profile)) return c.json({ error: 'No such profile on this host' }, 400)
       const optionsError = validateOptions(body.options)
       if (optionsError) return c.json({ error: optionsError }, 400)
       const session = store.create(body)
@@ -289,6 +295,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return await fn(c, session)
       } catch (err) {
         if (err instanceof UnsupportedError) return c.json({ error: err.message }, 501)
+        if (err instanceof BusyError) return c.json({ error: err.message }, 409)
         return fail(c, err)
       }
     }
@@ -345,6 +352,25 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return c.json(session.summary)
       }),
     )
+
+    if (profiles) {
+      app.get(`${base}/profiles`, (c) => c.json<ClaudeProfile[]>(profiles.list()))
+      app.post(
+        `${base}/sessions/:id/profile`,
+        withSession(async (c, session) => {
+          const body = await readBody<SetProfileBody>(c)
+          const all = profiles.list()
+          const to = all.find((p) => p.name === body.profile)
+          if (!to) return c.json({ error: 'No such profile on this host' }, 400)
+          // a session of a profile that is gone can go anywhere its history might be: Claude Code says so if it isn't
+          const from = all.find((p) => p.name === (session.summary.profile ?? all[0].name))
+          const started = session.allEvents().some((e) => e.event.kind === 'user')
+          if (started && from && from.history !== to.history) return c.json({ error: `${to.name} keeps its own history, so this conversation can’t go on there. Start a new session instead.` }, 409)
+          await session.setProfile(to.name)
+          return c.json(session.summary)
+        }),
+      )
+    }
 
     app.post(
       `${base}/sessions/:id/thinking`,
@@ -426,7 +452,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     })
   }
 
-  mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES)
+  mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator

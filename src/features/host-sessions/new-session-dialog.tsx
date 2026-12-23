@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
 export function NewSessionDialog({
@@ -20,6 +21,9 @@ export function NewSessionDialog({
   const [cwd, setCwd] = useState(defaultCwd)
   const provider = useProvider()
   const [mode, setMode] = useState<HostMode>(provider.defaultMode)
+  const profiles = useProfiles()
+  const [picked, setPicked] = useState<string | null>(null)
+  const profile = picked ?? profiles[0]?.name
   const [effort, setEffort] = useState<Effort | 'auto'>('auto')
   const [budget, setBudget] = useState('')
   const [dirs, setDirs] = useState('')
@@ -45,7 +49,7 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            onCreate({ cwd: cwd.trim() || undefined, mode, options: options() })
+            onCreate({ cwd: cwd.trim() || undefined, mode, options: options(), ...(profile ? { profile } : {}) })
           }}
         >
           <DialogHeader>
@@ -53,9 +57,17 @@ export function NewSessionDialog({
             <DialogDescription>
               {provider.id === 'codex'
                 ? 'Runs on this SparkMan host with its Codex login, config.toml and AGENTS.md files.'
-                : 'Runs on this SparkMan host with its Claude Code login, settings and CLAUDE.md files.'}
+                : profiles.length > 1
+                  ? 'Runs on this SparkMan host with the login you pick, its settings and CLAUDE.md files.'
+                  : 'Runs on this SparkMan host with its Claude Code login, settings and CLAUDE.md files.'}
             </DialogDescription>
           </DialogHeader>
+          {profiles.length > 1 && profile && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="session-profile">Profile</Label>
+              <ProfileField id="session-profile" profiles={profiles} value={profile} onChange={setPicked} />
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             <Label htmlFor="session-cwd">Working directory</Label>
             <Input id="session-cwd" value={cwd} onChange={(e) => setCwd(e.target.value)} className="font-mono" spellCheck={false} />
