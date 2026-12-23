@@ -42,6 +42,9 @@ describe('attached files', () => {
     expect(message).toContain(files[0].path)
     expect(splitFiles(message)).toEqual({ text: 'Sum this up', files: [{ name: 'my notes (1).csv', size: 3 }] })
     expect(splitFiles(withFiles('', files)).text).toBe('')
+    // the way a terminal names a file
+    expect(withFiles('Sum this up', files, true)).toContain(`- @"${files[0].path}" (3 bytes)`)
+    expect(splitFiles(withFiles('Sum this up', files, true))).toEqual(splitFiles(message))
     const quoted = 'Attached files, saved on this host: is what it says'
     expect(splitFiles(quoted)).toEqual({ text: quoted, files: [] })
   })

@@ -1,0 +1,97 @@
+// @vitest-environment node
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { EventEnvelope, TerminalScreen, TerminalSession, TranscriptDetail } from '../../src/host-sessions/protocol.ts'
+import { createApp } from '../app.ts'
+import { SessionStore } from '../host-sessions/store.ts'
+import { createFakeQuery } from './fake-query.ts'
+import { FakeTerminals } from './fake-terminals.ts'
+import { createFakeProfiles } from './profiles.ts'
+
+const DOCS = '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0a03'
+const SUITE = '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0a01'
+const OUTSIDE = '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0a02'
+
+/** One Claude, written to in its tmux window and from here: the real routes, with a window that only exists here. */
+describe('a session in tmux, used from here', () => {
+  let home: string
+  let terminals: FakeTerminals
+  let store: SessionStore
+  let app: ReturnType<typeof createApp>
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(os.tmpdir(), 'shared-'))
+    const profiles = createFakeProfiles(path.join(home, 'home'))
+    terminals = new FakeTerminals(path.join(home, 'home'), { profiles, onTaking: () => undefined, onTaken: () => undefined, onStarted: () => undefined })
+    store = new SessionStore({ dir: path.join(home, 'data'), queryFn: createFakeQuery(), defaultCwd: '/', profiles })
+    app = createApp({ store, claudeProfiles: profiles, terminals, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
+  })
+  afterEach(() => {
+    terminals.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  const call = async <T = { error?: string }>(url: string, body?: unknown) => {
+    const r = await app.request(`/api/claude${url}`, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return { status: r.status, body: (await r.json()) as T }
+  }
+  const said = async (id: string) => (await call<TranscriptDetail>(`/transcripts/${id}`)).body.events.map((e: EventEnvelope) => e.event)
+  const state = async (id: string) => (await call<TerminalSession[]>('/terminals')).body.find((t) => t.id === id)?.state
+  const screen = async (id: string) => (await call<TerminalScreen>(`/terminals/${id}/screen`)).body
+
+  it('takes a message and answers it, still in tmux', async () => {
+    expect((await call(`/terminals/${DOCS}/messages`, { text: 'Fix the links, too.' })).status).toBe(202)
+    expect(await said(DOCS)).toContainEqual(expect.objectContaining({ kind: 'user', text: 'Fix the links, too.' }))
+    expect(await state(DOCS)).toBe('working')
+    await expect.poll(() => state(DOCS), { timeout: 4000 }).toBe('idle')
+    expect(await said(DOCS)).toContainEqual(expect.objectContaining({ kind: 'assistant_text', text: 'Done, in this terminal.' }))
+    expect(store.list()).toEqual([])
+  })
+
+  it('takes files and pictures along', async () => {
+    const png = { mediaType: 'image/png', data: Buffer.from('png').toString('base64') }
+    const { status } = await call(`/terminals/${DOCS}/messages`, { text: 'Look at these.', images: [png], files: [{ name: 'my notes.txt', data: Buffer.from('notes').toString('base64') }] })
+    expect(status).toBe(202)
+    expect((await said(DOCS)).filter((e) => e.kind === 'user').at(-1)).toMatchObject({ text: 'Look at these.', images: 1, files: [{ name: 'my notes.txt', size: 5 }] })
+    const file = await app.request(`/api/claude/sessions/${DOCS}/files/my%20notes.txt`)
+    expect(await file.text()).toBe('notes')
+  })
+
+  it('answers a question, but only the one that is there', async () => {
+    await call(`/terminals/${DOCS}/messages`, { text: 'ask me something' })
+    await expect.poll(() => state(DOCS), { timeout: 4000 }).toBe('waiting')
+    const asked = await screen(DOCS)
+    expect(asked.options.map((o) => o.label)).toEqual(['Half', 'A third', 'Type something else'])
+    const files = [{ name: 'a.txt', data: '' }]
+    expect((await call(`/terminals/${DOCS}/messages`, { text: 'hello?', files })).body.error).toContain('Something is open in that window')
+    // nothing was saved for it
+    expect(readdirSync(path.join(home, 'data'))).not.toContain('files')
+    expect((await call(`/terminals/${DOCS}/answer`, { screen: 'older', key: '1' })).status).toBe(409)
+    expect((await call(`/terminals/${DOCS}/answer`, { screen: asked.id, key: '3', words: ' ' })).status).toBe(400)
+    expect((await call<TerminalScreen>(`/terminals/${DOCS}/answer`, { screen: asked.id, key: '3', words: 'two thirds' })).body.ready).toBe(true)
+    await expect.poll(async () => (await said(DOCS)).filter((e) => e.kind === 'assistant_text').at(-1), { timeout: 4000 }).toMatchObject({ text: 'two thirds, then.' })
+  })
+
+  it('lets a message wait while Claude works, and stops it', async () => {
+    await call(`/terminals/${SUITE}/messages`, { text: 'Then write it up.' })
+    expect(await said(SUITE)).toContainEqual({ kind: 'queued', on: true, text: 'Then write it up.' })
+    expect((await call(`/terminals/${SUITE}/stop`, {})).status).toBe(200)
+    expect(await state(SUITE)).toBe('idle')
+    expect(await said(SUITE)).toContainEqual(expect.objectContaining({ kind: 'notice', source: 'interrupted' }))
+  })
+
+  it('sends one after the other', async () => {
+    const all = await Promise.all(['first '.repeat(90), 'second '.repeat(90)].map((text) => call(`/terminals/${SUITE}/messages`, { text })))
+    expect(all.map((r) => r.status)).toEqual([202, 202])
+    expect((await said(SUITE)).flatMap((e) => (e.kind === 'queued' && e.on ? [e.text] : []))).toEqual(['first '.repeat(90).trim(), 'second '.repeat(90).trim()])
+  })
+
+  it('says why it can’t', async () => {
+    expect(await call(`/terminals/${OUTSIDE}/messages`, { text: 'hello' })).toMatchObject({ status: 409, body: { error: expect.stringContaining('doesn’t run in tmux') } })
+    expect(await call(`/terminals/11111111-2222-4333-8444-555555555555/screen`)).toMatchObject({ status: 200, body: { ready: false, blocked: expect.stringContaining('isn’t running') } })
+    expect(await call(`/terminals/${DOCS}/messages`, { text: 'a'.repeat(20_001) })).toMatchObject({ status: 400, body: { error: expect.stringContaining('20,000 characters') } })
+    expect(await call(`/terminals/${DOCS}/messages`, { text: ' ' })).toMatchObject({ status: 400 })
+  })
+})

@@ -17,6 +17,8 @@ import type {
   SessionDetail,
   SessionSummary,
   SubagentInfo,
+  TerminalAnswerBody,
+  TerminalScreen,
   TerminalSession,
   TmuxWindow,
   TranscriptDetail,
@@ -49,8 +51,13 @@ export function createSessionApi(base: string) {
       post<{ ok: true }>(`/sessions/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
     /** a picture or file that came with a message */
     fileUrl: (id: string, name: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_'))}`,
-    // Claude only: sessions in terminals on the host, and moving them here and back
+    // Claude only: sessions in terminals on the host; those in tmux can be written to and answered where they are
     terminals: () => call<TerminalSession[]>('/terminals'),
+    sendToTerminal: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
+      post<{ ok: true }>(`/terminals/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
+    screen: (id: string) => call<TerminalScreen>(`/terminals/${id}/screen`),
+    answerTerminal: (id: string, body: TerminalAnswerBody) => post<TerminalScreen>(`/terminals/${id}/answer`, body),
+    stopTerminal: (id: string) => post<{ ok: true }>(`/terminals/${id}/stop`, {}),
     take: (id: string, wait: boolean) => post<{ ok: true }>(`/terminals/${id}/take`, { wait }),
     cancelTake: (id: string) => post<{ ok: true }>(`/terminals/${id}/cancel`, {}),
     subagents: (id: string) => call<SubagentInfo[]>(`/terminals/${id}/subagents`),

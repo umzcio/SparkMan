@@ -33,6 +33,8 @@ export interface SessionView {
   costUsd: number
   showThinking: boolean
   tasks: TaskInfo[]
+  /** messages that wait until Claude gets to them, in a terminal */
+  queued: string[]
   /** follow-up Claude suggests after a turn (cleared when you send) */
   suggestion: string | null
   /** bumps when the session's slash commands change */
@@ -54,6 +56,7 @@ export function initialView(summary: SessionSummary): SessionView {
     costUsd: summary.costUsd,
     showThinking: summary.showThinking ?? true,
     tasks: [],
+    queued: [],
     suggestion: null,
     commandsVersion: 0,
     pendingCheckpoint: null,
@@ -133,6 +136,11 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return append(v, { type: 'error', key, message: ev.message })
     case 'notice':
       return append(v, { type: 'notice', key, level: ev.level, source: ev.source, text: ev.text })
+    case 'queued': {
+      if (ev.on) return { ...v, queued: [...v.queued, ev.text ?? ''] }
+      const at = ev.text === undefined ? -1 : v.queued.indexOf(ev.text)
+      return { ...v, queued: ev.text === undefined ? [] : v.queued.filter((_, i) => i !== at) }
+    }
     case 'command_output':
       return append(v, { type: 'command', key, text: ev.text })
     case 'suggestion':

@@ -69,9 +69,12 @@ export function saveAttachments(dir: string, images: ImageAttachment[], files: F
 
 const HEADING = 'Attached files, saved on this host:'
 
-/** The message as the agent gets it: with the paths of the files that came with it. */
-export const withFiles = (text: string, files: SavedFile[]): string =>
-  files.length === 0 ? text : `${text}${text ? '\n\n' : ''}${HEADING}\n${files.map((f) => `- ${f.path} (${f.size} bytes)`).join('\n')}`
+/**
+ * The message as the agent gets it: with the paths of the files that came with it. `mention`: the way a terminal writes
+ * a file, which Claude Code then opens without asking.
+ */
+export const withFiles = (text: string, files: SavedFile[], mention = false): string =>
+  files.length === 0 ? text : `${text}${text ? '\n\n' : ''}${HEADING}\n${files.map((f) => `- ${mention ? `@"${f.path}"` : f.path} (${f.size} bytes)`).join('\n')}`
 
 /** The other way round, for a message read back from a transcript. */
 export function splitFiles(message: string): { text: string; files: AttachedFile[] } {
@@ -81,7 +84,7 @@ export function splitFiles(message: string): { text: string; files: AttachedFile
     .slice(at + HEADING.length)
     .split('\n')
     .filter((l) => l.trim())
-    .map((l) => /^- (.+) \((\d+) bytes\)$/.exec(l.trim()))
+    .map((l) => /^- (?:@")?(.+?)"? \((\d+) bytes\)$/.exec(l.trim()))
   if (files.length === 0 || files.some((m) => !m)) return { text: message, files: [] }
   return { text: message.slice(0, at).trimEnd(), files: files.map((m) => ({ name: path.basename(m![1]), size: Number(m![2]) })) }
 }

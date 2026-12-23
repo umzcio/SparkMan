@@ -13,6 +13,7 @@ describe('Terminals', () => {
   let alive: Set<number>
   let ended: number[]
   let tmuxCalls: string[][]
+  let front: boolean
   let tmuxAnswers: Record<string, string>
   let taken: TakenOver[]
   let t: Terminals
@@ -39,6 +40,7 @@ describe('Terminals', () => {
     ended = []
     tmuxCalls = []
     tmuxAnswers = {}
+    front = true
     taken = []
     for (const [dir, state] of [['.claude', '.claude.json'], ['.claude-work', '.claude-work/.claude.json']]) {
       mkdirSync(path.join(home, dir), { recursive: true })
@@ -53,6 +55,7 @@ describe('Terminals', () => {
       onStarted: () => undefined,
       onTaken: (s) => taken.push(s),
       host: {
+        inFront: (_, tty) => front && tty === '/dev/pts/4',
         alive: (pid) => alive.has(pid),
         configDir: () => undefined,
         end: (pid) => {
@@ -102,6 +105,37 @@ describe('Terminals', () => {
     // without a process nothing is at work
     expect(states(null).working).toBe('stopped')
     expect(t.subagents(ID, 1000).find((a) => a.id === 'working')?.model).toBeUndefined()
+  })
+
+  it('follows a conversation from before its first message', async () => {
+    rmSync(`${base()}.jsonl`)
+    expect(t.feed(ID)).toBeNull()
+    session(1)
+    const feed = t.feed(ID)!
+    expect(await feed.all()).toEqual([])
+    const heard: unknown[] = []
+    const stop = feed.subscribe((e) => heard.push(e.event))
+    writeFileSync(`${base()}.jsonl`, `${JSON.stringify({ type: 'user', uuid: 'u', message: { content: 'first' } })}\n`)
+    await expect.poll(() => heard).toMatchObject([{ kind: 'user', text: 'first' }])
+    stop()
+  })
+
+  it('writes only into a window where Claude Code gets the keys', async () => {
+    session(1)
+    session(2, { sessionId: OTHER, tmux: undefined })
+    const keys = () => tmuxCalls.filter((c) => /^(send-keys|paste-buffer)$/.test(c[0]))
+    tmuxAnswers['display-message'] = '/dev/pts/4\n0'
+    front = false
+    await expect(t.send(ID, 'rm -r build', [])).rejects.toThrow('isn’t in front in tmux my docs')
+    await expect(t.stop(ID)).rejects.toThrow('isn’t in front')
+    front = true
+    // the pane belongs to another terminal by now
+    tmuxAnswers['display-message'] = '/dev/pts/9\n0'
+    await expect(t.send(ID, 'hello', [])).rejects.toThrow('isn’t in front')
+    await expect(t.send(OTHER, 'hello', [])).rejects.toThrow('doesn’t run in tmux')
+    alive.delete(1)
+    await expect(t.send(ID, 'hello', [])).rejects.toThrow('isn’t running in a terminal any more')
+    expect(keys()).toEqual([])
   })
 
   it('takes an idle session over once its process is gone', async () => {

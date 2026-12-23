@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { FakePane } from './fake-pane.ts'
 import { Terminals, type TerminalsOptions } from './terminals.ts'
 import type { TranscriptFeed } from './transcript.ts'
 
@@ -34,7 +36,8 @@ interface Terminal {
   name: string
   profile: string
   cwd: string
-  tmux: string
+  /** left out: a terminal of its own */
+  tmux?: string
   status: 'busy' | 'idle'
   sinceMs: number
   lines: Entry[]
@@ -62,7 +65,7 @@ const TERMINALS: Terminal[] = [
     ],
   },
   {
-    id: '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0a02', name: 'log-rotation', profile: 'claude', cwd: '/srv/tools', tmux: 'tools', status: 'busy', sinceMs: 2 * MINUTE,
+    id: '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0a02', name: 'log-rotation', profile: 'claude', cwd: '/srv/tools', status: 'busy', sinceMs: 2 * MINUTE,
     lines: [said('Write the logrotate rule for the gateway.'), words('I’ll look at the current rules first.'), call('toolu_l1', 'Bash', { command: 'ls /etc/logrotate.d', description: 'List the rules' })],
   },
   {
@@ -75,21 +78,25 @@ const TERMINALS: Terminal[] = [
 export class FakeTerminals extends Terminals {
   private readonly home: string
   private readonly processes: Set<number>
-  private readonly windows: Map<string, { session: string; cwd: string }>
+  private readonly windows: Map<string, { session: string; cwd: string; claude?: FakePane }>
+  private buffer = ''
+  private closed = false
   private nextPid = 900_000
   private spoke = false
 
   constructor(home: string, opts: Omit<TerminalsOptions, 'host'>) {
     const processes = new Set<number>()
-    const windows = new Map<string, { session: string; cwd: string }>()
+    const windows = new Map<string, { session: string; cwd: string; claude?: FakePane }>()
     super({
       ...opts,
       pollMs: 300,
+      tickMs: 5,
       host: {
+        inFront: () => true,
         alive: (pid) => processes.has(pid),
         configDir: () => undefined,
         end: (pid) => void setTimeout(() => processes.delete(pid), 50),
-        tmux: async (args) => this.fakeTmux(args),
+        tmux: async (args, input) => this.fakeTmux(args, input),
       },
     })
     this.home = home
@@ -97,7 +104,7 @@ export class FakeTerminals extends Terminals {
     this.windows = windows
     TERMINALS.forEach((t, i) => {
       this.write(t.id, t.cwd, t.lines)
-      this.windows.set(`%${i}`, { session: t.tmux, cwd: t.cwd })
+      if (t.tmux) this.windows.set(`%${i}`, { session: t.tmux, cwd: t.cwd })
       this.run(t, `%${i}`)
       for (const a of t.agents ?? []) this.agent(t.id, t.cwd, a)
     })
@@ -156,15 +163,81 @@ export class FakeTerminals extends Terminals {
     const dir = path.join(this.home, `.${t.profile}`, 'sessions')
     mkdirSync(dir, { recursive: true })
     const at = Date.now() - t.sinceMs
-    writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, procStart: '1', startedAt: Date.now() - 3600_000, entrypoint: 'cli', kind: 'interactive', tmux: `${t.tmux}:@0.${pane}`, name: t.name, status: t.status, statusUpdatedAt: at }))
+    const status = (now: Terminal['status'] | 'waiting', since = Date.now()) =>
+      writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, procStart: '1', startedAt: Date.now() - 3600_000, entrypoint: 'cli', kind: 'interactive', ...(t.tmux ? { tmux: `${t.tmux}:@0.${pane}` } : {}), name: t.name, status: now, statusUpdatedAt: since }))
+    status(t.status, at)
+    const w = this.windows.get(pane)
+    if (w && !w.claude) w.claude = this.claude(t, pane, pid, status)
   }
 
-  private fakeTmux(args: string[]): string {
+  /** Claude in a window: answers, asks when somebody writes "ask" or "run", and lets a message wait while it is at work. */
+  private claude(t: Omit<Terminal, 'lines' | 'agents'>, where: string, pid: number, status: (now: Terminal['status'] | 'waiting') => void): FakePane {
+    let busy = t.status === 'busy'
+    const write = (...lines: Entry[]) => this.write(t.id, t.cwd, lines)
+    const later = (fn: () => void, ms = 700) => void setTimeout(() => this.closed || fn(), ms).unref()
+    const finish = (text: string) => {
+      write(answer(text), turn(1400))
+      busy = false
+      status('idle')
+    }
+    const pane: FakePane = new FakePane({
+      stop: () => {
+        if (!busy) return
+        write(task('[Request interrupted by user]'))
+        busy = false
+        status('idle')
+      },
+      send: (text) => {
+        if (text === '/clear') {
+          // another conversation, in the same window
+          const w = this.windows.get(where)
+          if (w) w.claude = undefined
+          this.run({ ...t, id: randomUUID(), status: 'idle', sinceMs: 0 }, where, pid)
+          return
+        }
+        const images = text.match(/\[Image #\d+\]/g)?.length ?? 0
+        if (busy) {
+          write({ type: 'queue-operation', operation: 'enqueue', content: text })
+          later(() => write({ type: 'queue-operation', operation: 'remove', content: text }, { type: 'attachment', uuid: nextUuid(), attachment: { type: 'queued_command', prompt: text, commandMode: 'prompt', origin: { kind: 'human' } } }, words('I’ll do that next.')), 2500)
+          return
+        }
+        busy = true
+        status('busy')
+        write(images ? { ...said(''), message: { role: 'user', content: [{ type: 'text', text }, ...Array.from({ length: images }, () => ({ type: 'image' }))] } } : said(text))
+        if (/\bask\b/i.test(text)) {
+          later(() => {
+            status('waiting')
+            write(words('One question before I start.'), call(`toolu_${count}`, 'AskUserQuestion', { questions: [{ question: 'How much of it should go?', options: [{ label: 'Half' }, { label: 'A third' }] }] }))
+            pane.ask({ lines: ['Ask · Length', '', 'How much of it should go?'], options: ['Half', 'A third', 'Type something else'], hints: ['Only the steps', 'The steps and what goes wrong most often'], done: (a) => (status('busy'), later(() => finish(a ? `${a[0]}, then.` : 'I’ll leave the length as it is.'))) })
+          })
+        } else if (/\brun\b/i.test(text)) {
+          later(() => {
+            const id = `toolu_${count + 1}`
+            status('waiting')
+            write(call(id, 'Bash', { command: 'make docs', description: 'Build the docs' }))
+            pane.ask({ lines: ['Bash command', '', 'make docs', 'Build the docs', '', 'Do you want to proceed?'], options: ['Yes', 'Yes, and don’t ask again for make commands in /srv/docs', 'No'], done: (a) => (status('busy'), write(back(id, a && a[0] !== 'No' ? 'docs built in 4 s' : 'Not allowed')), later(() => finish(a && a[0] !== 'No' ? 'The docs are built.' : 'Then I won’t build them.'))) })
+          })
+        } else later(() => finish('Done, in this terminal.'), 1400)
+      },
+    })
+    return pane
+  }
+
+  private fakeTmux(args: string[], input = ''): string {
     const target = args[args.indexOf('-t') + 1]
+    const claude = this.windows.get(target)?.claude
+    if (args[0] === 'load-buffer') this.buffer = input
+    if (args[0] === 'paste-buffer') claude?.paste(this.buffer)
+    if (args[0] === 'capture-pane') return claude?.screen() ?? '$ '
+    if (args[0] === 'send-keys' && claude) {
+      claude.key(args.at(-1) ?? '')
+      return ''
+    }
     if (args[0] === 'list-sessions') return [...new Set([...this.windows.values()].map((w) => w.session))].join('\n')
     if (args[0] === 'display-message') {
       const w = this.windows.get(target)
       if (args.at(-1) === '#{pane_current_command}') return w ? 'bash' : ''
+      if (args.at(-1)?.startsWith('#{pane_tty}')) return '/dev/pts/1\n0'
       return w ? `${w.session}\nbash\n${w.cwd}` : ''
     }
     if (args[0] === 'new-session') {
@@ -183,6 +256,7 @@ export class FakeTerminals extends Terminals {
   }
 
   override close(): void {
+    this.closed = true
     super.close()
     rmSync(this.home, { recursive: true, force: true })
   }

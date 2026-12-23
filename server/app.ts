@@ -42,12 +42,14 @@ import {
   type SetThinkingBody,
   type SubagentInfo,
   type TakeOverBody,
+  type TerminalAnswerBody,
+  type TerminalScreen,
   type TerminalSession,
   type TranscriptDetail,
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
 import type { Terminals } from './claude/terminals.ts'
-import { pictureType, saveAttachments } from './host-sessions/files.ts'
+import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import { mountFleet } from './fleet/routes.ts'
@@ -123,6 +125,9 @@ const HEARTBEAT_MS = 15_000
 // the API's 5 MB image limit applies to the base64 payload
 /** a message with everything that comes with it, as base64 */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+/** characters typed into a terminal for one message, and for an answer to a question there */
+const MAX_TYPED = 20_000
+const MAX_ANSWER = 2000
 const MAX_FILE_BASE64 = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
@@ -385,19 +390,24 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       }
     }
 
+    const messageLimit = bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'That is too much for one message: about 48 MB of files at most.' }, 413) })
+    /** A message with what is attached to it, or what is wrong with it. */
+    const readMessage = async (c: Ctx): Promise<string | Required<SendMessageBody>> => {
+      const { text, images = [], files = [] } = await readBody<SendMessageBody>(c)
+      if (typeof text !== 'string') return 'Message text is required'
+      if (!Array.isArray(images) || !Array.isArray(files) || images.length + files.length > MAX_ATTACHMENTS) return `Attach at most ${MAX_ATTACHMENTS} files`
+      if (!images.every(isImage)) return 'Images must be PNG, JPEG, GIF or WebP, about 3.7 MB at most'
+      if (!files.every(isFile)) return `Files must have a name and be ${MAX_FILE_BYTES / 1024 / 1024} MB at most`
+      return text.trim() || images.length + files.length > 0 ? { text, images, files } : 'Message text is required'
+    }
+
     app.post(
       `${base}/sessions/:id/messages`,
-      bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'That is too much for one message: about 48 MB of files at most.' }, 413) }),
+      messageLimit,
       withSession(async (c, session) => {
-        const body = await readBody<SendMessageBody>(c)
-        const images = body.images ?? []
-        const files = body.files ?? []
-        if (typeof body.text !== 'string') return c.json({ error: 'Message text is required' }, 400)
-        if (!Array.isArray(images) || !Array.isArray(files) || images.length + files.length > MAX_ATTACHMENTS) return c.json({ error: `Attach at most ${MAX_ATTACHMENTS} files` }, 400)
-        if (!images.every(isImage)) return c.json({ error: 'Images must be PNG, JPEG, GIF or WebP, about 3.7 MB at most' }, 400)
-        if (!files.every(isFile)) return c.json({ error: `Files must have a name and be ${MAX_FILE_BYTES / 1024 / 1024} MB at most` }, 400)
-        if (!body.text.trim() && images.length + files.length === 0) return c.json({ error: 'Message text is required' }, 400)
-        session.send(body.text, images, saveAttachments(store.filesDir(session.id), images, files))
+        const m = await readMessage(c)
+        if (typeof m === 'string') return c.json({ error: m }, 400)
+        session.send(m.text, m.images, saveAttachments(store.filesDir(session.id), m.images, m.files))
         return c.json({ ok: true }, 202)
       }),
     )
@@ -405,7 +415,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     // the pictures and files that came with messages; only pictures are ever shown, the rest is handed over as a download
     app.get(`${base}/sessions/:id/files/:name`, (c) => {
       const { id, name } = c.req.param()
-      if (!store.has(id) || name !== path.basename(name) || name.startsWith('.')) return c.json({ error: 'File not found' }, 404)
+      if (!(store.has(id) || (terminals && terminals.startedAt(id) !== null)) || name !== path.basename(name) || name.startsWith('.')) return c.json({ error: 'File not found' }, 404)
       let data: Buffer
       try {
         data = readFileSync(path.join(store.filesDir(id), name))
@@ -471,6 +481,37 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         }
       }
       app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list()))
+      // write to one in tmux, and answer what it asks, where it runs
+      app.post(`${base}/terminals/:id/messages`, messageLimit, (c) =>
+        attempt(c, async () => {
+          const id = c.req.param('id')
+          const m = await readMessage(c)
+          if (typeof m === 'string') return c.json({ error: m }, 400)
+          if (m.text.length > MAX_TYPED) return c.json({ error: `That is too long to type into a terminal: ${MAX_TYPED.toLocaleString('en-US')} characters at most. Attach it as a file instead.` }, 400)
+          // nothing is saved for a window that can't take it
+          const { ready, blocked } = await terminals.screen(id)
+          if (!ready) throw new BusyError(blocked ?? 'Something is open in that window. Answer or close it first, then send your message.')
+          const dir = store.filesDir(id)
+          const saved = saveAttachments(dir, m.images, m.files)
+          await terminals.send(id, withFiles(m.text.trim(), saved.files, true), saved.pictures.map((p) => path.join(dir, p)))
+          return c.json({ ok: true }, 202)
+        }),
+      )
+      app.get(`${base}/terminals/:id/screen`, (c) => attempt(c, async () => c.json<TerminalScreen>(await terminals.screen(c.req.param('id')))))
+      app.post(`${base}/terminals/:id/answer`, (c) =>
+        attempt(c, async () => {
+          const { screen, key, words } = await readBody<TerminalAnswerBody>(c)
+          if (typeof screen !== 'string' || typeof key !== 'string') return c.json({ error: 'screen and key are required' }, 400)
+          if (words !== undefined && (typeof words !== 'string' || !words.trim() || words.length > MAX_ANSWER)) return c.json({ error: `An answer in your own words has 1 to ${MAX_ANSWER} characters` }, 400)
+          return c.json<TerminalScreen>(await terminals.answer(c.req.param('id'), screen, key, words))
+        }),
+      )
+      app.post(`${base}/terminals/:id/stop`, (c) =>
+        attempt(c, async () => {
+          await terminals.stop(c.req.param('id'))
+          return c.json({ ok: true })
+        }),
+      )
       app.post(`${base}/terminals/:id/take`, (c) =>
         attempt(c, async () => {
           const body = await readBody<TakeOverBody>(c)
@@ -489,7 +530,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       for (const route of [`${base}/transcripts/:id`, `${base}/transcripts/:id/agents/:agent`]) {
         app.get(route, (c) =>
           attempt(c, async () => {
-            const feed = terminals.feed(c.req.param('id') ?? '', c.req.param('agent'))
+            const [id = '', agent] = [c.req.param('id'), c.req.param('agent')]
+            const feed = terminals.feed(id, agent)
             return feed ? c.json<TranscriptDetail>({ events: await feed.all() }) : c.json({ error: 'No such conversation on this host' }, 404)
           }),
         )

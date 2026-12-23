@@ -1,0 +1,195 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { FakePane } from './fake-pane.ts'
+import { Pane, pieces, readScreen, typeable, type Tmux } from './pane.ts'
+
+const RULE = '─'.repeat(80)
+const FAINT = '\u001b[2m'
+const GRAY = '\u001b[38;5;248m'
+const box = (...lines: string[]) => ['● Said before', `${GRAY}◐ medium · /effort`, `\u001b[38;5;2m${RULE}`, ...lines, RULE, '  ⏸ manual mode on', ''].join('\n')
+const dialog = (...lines: string[]) => ['❯ Go on', '● Said before', '', RULE, ...lines, '', ''].join('\n')
+
+describe('readScreen', () => {
+  it('knows an empty message box, whatever it suggests, from one with something written in it', () => {
+    expect(readScreen(box(`\u001b[39m❯\u00a0${FAINT}Try "fix the typecheck"\u001b[0m`))).toMatchObject({ ready: true, draft: '', stashed: false })
+    // a color that ends in 2 isn't faint
+    expect(readScreen(box('\u001b[39m❯\u00a0\u001b[38;5;2mhalf\u001b[39m written', '  over two lines'))).toMatchObject({ ready: true, draft: 'half written\nover two lines' })
+  })
+
+  it('finds the box of a named session, and sees a message that was set aside', () => {
+    const s = ['', '   ◐ medium · draft stashed', `${'─'.repeat(60)} docs ─`, '❯ ', RULE, '  ⏵⏵ auto mode on', '', '  ● main', '  ◯ general-purpose  waiting'].join('\n')
+    expect(readScreen(s)).toMatchObject({ ready: true, draft: '', stashed: true })
+  })
+
+  it('isn’t ready while a subagent is on screen: that would get the message', () => {
+    expect(readScreen(`${box('❯ ')}\n  ◯ main\n  ● general-purpose  working`)).toMatchObject({ ready: false, options: [] })
+    // nor is what it has numbered an answer
+    expect(readScreen(`1. Read it\n2. Fix it\n${box('❯ ')}\n  ◯ main`).options).toEqual([])
+  })
+
+  it('reads a permission request, with an option that is broken over two lines', () => {
+    const s = readScreen(dialog(' Bash command', '', ' touch a.txt', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and always allow access to /srv/a/rather/long/folder/name/work from', '      this project', '   3. No', '', ' esc to cancel'))
+    expect(s).toMatchObject({ ready: false, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always allow access to /srv/a/rather/long/folder/name/work from this project' }, { key: '3', label: 'No' }] })
+    expect(s.lines[0]).toBe('Bash command')
+    expect(s.lines.at(-1)).toBe('esc to cancel')
+    expect(s.lines.slice(0, s.asked).filter(Boolean)).toEqual(['Bash command', 'touch a.txt', 'Do you want to proceed?'])
+  })
+
+  it('reads a list where several can be picked, with its descriptions', () => {
+    expect(readScreen(dialog('  Which sizes?', '  ❯ 1. [✔] Small', '           fits anywhere', '    2. [ ] Large', '    3. [ ] Type something else', '       Submit')).options).toEqual([
+      { key: '1', label: 'Small', checked: true, hint: 'fits anywhere' },
+      { key: '2', label: 'Large', checked: false },
+      { key: '3', label: 'Type something else', checked: false, words: true },
+      { key: 'next', label: 'Submit' },
+    ])
+  })
+
+  it('doesn’t take the steps of a plan for answers', () => {
+    const s = readScreen(['▔'.repeat(80), '  Here is the plan:', '  1. Read it', '  2. Write it', '  3. Test it', '  4. Ship it', '', '  Would you like to proceed?', '  ❯ 1. Yes', '    2. Tell Claude what to change'].join('\n'))
+    expect(s.options).toEqual([{ key: '1', label: 'Yes' }, { key: '2', label: 'Tell Claude what to change', words: true }])
+  })
+
+  it('shows all of it when an option has a preview beside it', () => {
+    const s = readScreen(dialog('  Which layout?', '  ❯ 1. Rows      ┌──────┐', '    2. Columns   │ a  b │', '                 └──────┘'))
+    expect(s.options).toHaveLength(2)
+    expect(s.asked).toBeUndefined()
+  })
+
+  it('leaves out the empty part of a tall window', () => {
+    expect(readScreen(dialog('  The plan', '', '', '', '  Proceed?', '  ❯ 1. Yes')).lines).toEqual(['The plan', '', 'Proceed?', '❯ 1. Yes'])
+  })
+
+  it('changes its id with what it shows', () => {
+    const [a, b] = ['one', 'two'].map((l) => readScreen(dialog(`  ${l}`, '  ❯ 1. Yes')).id)
+    expect(a).not.toBe(b)
+    expect(readScreen(dialog('  one', '  ❯ 1. Yes')).id).toBe(a)
+  })
+})
+
+describe('what is typed', () => {
+  it('cuts a message into small pieces and loses nothing', () => {
+    const text = `${'a line\n'.repeat(9)}${'word '.repeat(300)}👍`
+    const cut = pieces(text)
+    expect(cut.join('')).toBe(text)
+    for (const p of cut) {
+      expect(p.length).toBeLessThanOrEqual(401)
+      expect(p.split('\n').length).toBeLessThanOrEqual(3)
+    }
+  })
+
+  it('is only ever text: no keys, and no first character that means something else', () => {
+    expect(typeable('a\u001b[201~b\u0003c\r\nd\te')).toBe('a[201~bc\nd\te')
+    expect(typeable('!rm x')).toBe(' !rm x')
+    expect(typeable('/compact')).toBe('/compact')
+  })
+})
+
+describe('Pane', () => {
+  const make = (scrolled = false) => {
+    const sent: string[] = []
+    const calls: string[][] = []
+    const window: FakePane = new FakePane({ send: (t) => sent.push(t), stop: () => sent.push('(stop)') })
+    let buffer = ''
+    const tmux: Tmux = async (args, input = '') => {
+      calls.push(args)
+      if (args[0] === 'load-buffer') buffer = input
+      if (args[0] === 'paste-buffer') window.paste(buffer)
+      if (args[0] === 'send-keys' && !args.includes('-X')) window.key(args.at(-1)!)
+      return args[0] === 'capture-pane' ? window.screen() : ''
+    }
+    return { sent, calls, window, pane: new Pane(tmux, '%1', 'tmux docs', { tickMs: 1, scrolled }) }
+  }
+
+  it('sends a long message as it was written, not as something pasted', async () => {
+    const { sent, pane } = make()
+    const text = Array.from({ length: 30 }, (_, i) => `line ${i} — ünïcödé 漢字`).join('\n')
+    await pane.send(text, [])
+    expect(sent).toEqual([text])
+  })
+
+  it('sends one that is taller than the window', async () => {
+    const { sent, window, pane } = make()
+    window.height = 12
+    const text = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n')
+    await pane.send(text, [])
+    expect(sent).toEqual([text])
+  })
+
+  it('gives back what somebody left half-written', async () => {
+    const { sent, window, pane } = make()
+    window.box = 'mine'
+    await pane.send('from the page', [])
+    expect(sent).toEqual(['from the page'])
+    expect(window.box).toBe('mine')
+    // there is room for only one that was set aside
+    window.stash = 'older'
+    await expect(pane.send('again', [])).rejects.toThrow('Two half-written messages')
+    expect(window).toMatchObject({ box: 'mine', stash: 'older' })
+    expect(sent).toHaveLength(1)
+  })
+
+  it('puts pictures before the text', async () => {
+    const { sent, pane } = make()
+    await pane.send('What is this?', ['/data/files/a/picture.png', '/data/files/a/picture-2.png'])
+    expect(sent).toEqual(['[Image #1] [Image #2] What is this?'])
+  })
+
+  it('leaves the scrolled-back view before the first key', async () => {
+    const { calls, sent, pane } = make(true)
+    await pane.send('hello', [])
+    expect(calls.filter((c) => c[0] === 'send-keys').map((c) => c.at(-1))).toEqual(['cancel', 'Enter'])
+    expect(sent).toEqual(['hello'])
+  })
+
+  it('types nothing while something is asked, and answers only that', async () => {
+    const { sent, window, pane } = make()
+    const answers: unknown[] = []
+    window.ask({ lines: ['Which color?'], options: ['Red', 'Blue', 'Type something else'], done: (a) => answers.push(a) })
+    await expect(pane.send('no', [])).rejects.toThrow('has to be answered or closed first')
+    await expect(pane.stop()).rejects.toThrow('has to be answered or closed first')
+    const { id } = await pane.screen()
+    await expect(pane.answer('another', '1')).rejects.toThrow('shows something else by now')
+    await expect(pane.answer(id, '7')).rejects.toThrow('isn’t one of the answers')
+    expect((await pane.answer(id, '2')).ready).toBe(true)
+    expect(answers).toEqual([['Blue']])
+    expect(sent).toEqual([])
+  })
+
+  it('says so when the window ignores a key', async () => {
+    const { window, pane } = make()
+    window.ask({ lines: ['Proceed?'], options: ['Yes', 'No'], done: () => undefined })
+    window.key = () => undefined
+    const { id } = await pane.screen()
+    await expect(pane.answer(id, 'Escape')).rejects.toThrow('didn’t react')
+    await expect(pane.answer(id, '1')).rejects.toThrow('didn’t react')
+    expect((await pane.answer(id, 'Down')).id).toBe(id)
+  })
+
+  it('writes an answer in one’s own words', async () => {
+    const { window, pane } = make()
+    const answers: unknown[] = []
+    window.ask({ lines: ['Which color?'], options: ['Red', 'Type something else'], done: (a) => answers.push(a) })
+    await pane.answer((await pane.screen()).id, '2', 'dark  green\n')
+    expect(answers).toEqual([['dark green']])
+  })
+
+  it('never presses Enter on an option when the words didn’t arrive', async () => {
+    const { window, pane } = make()
+    const answers: unknown[] = []
+    window.ask({ lines: ['Which color?'], options: ['Red', 'Type something else'], done: (a) => answers.push(a) })
+    window.paste = () => undefined
+    await expect(pane.answer((await pane.screen()).id, '2', 'green')).rejects.toThrow('didn’t get into tmux docs')
+    expect(answers).toEqual([])
+  })
+
+  it('picks several and goes on with one answer', async () => {
+    const { window, pane } = make()
+    const answers: unknown[] = []
+    window.ask({ lines: ['Which sizes?'], options: ['Small', 'Medium', 'Large'], multi: true, done: (a) => answers.push(a) })
+    let s = await pane.answer((await pane.screen()).id, '1')
+    s = await pane.answer(s.id, '3')
+    expect(s.options.map((o) => o.checked)).toEqual([true, false, true, undefined])
+    expect((await pane.answer(s.id, 'next')).ready).toBe(true)
+    expect(answers).toEqual([['Small', 'Large']])
+  })
+})

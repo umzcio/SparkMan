@@ -52,6 +52,21 @@ describe('TranscriptReader', () => {
     expect(read([user([{ type: 'image', source: {} }, { type: 'text', text: message }])])).toEqual([{ kind: 'user', text: 'Look at this', uuid: 'u1', images: 1, files: [{ name: 'my notes.csv', size: 12 }] }])
   })
 
+  it('leaves out how a terminal names the pictures that came along', () => {
+    expect(read([user([{ type: 'text', text: '[Image #1] [Image #2] Which is newer?' }, { type: 'image', source: {} }, { type: 'image', source: {} }])])).toEqual([{ kind: 'user', text: 'Which is newer?', uuid: 'u1', images: 2 }])
+    expect(read([user('What does [Image #1] mean?')])).toMatchObject([{ text: 'What does [Image #1] mean?' }])
+  })
+
+  it('shows messages that wait for Claude, but not what programs queue', () => {
+    const queue = (operation: string, content?: string) => ({ type: 'queue-operation', operation, content })
+    expect(read([queue('enqueue', 'and the logs?'), queue('remove', 'and the logs?')])).toEqual([
+      { kind: 'queued', on: true, text: 'and the logs?' },
+      { kind: 'queued', on: false, text: 'and the logs?' },
+    ])
+    expect(read([queue('enqueue', '<task-notification><summary>x</summary></task-notification>'), queue('dequeue')])).toEqual([])
+    expect(read([queue('popAll')])).toEqual([{ kind: 'queued', on: false }])
+  })
+
   it('says where the conversation went back to an earlier message', () => {
     const events = read([user('one', { uuid: 'u1' }), assistant({ type: 'text', text: '1' }, { uuid: 'a1', parentUuid: 'u1' }), user('two', { uuid: 'u2', parentUuid: 'a1' }), user('two again', { uuid: 'u3', parentUuid: 'a1' })])
     expect(events.map((e) => e.kind)).toEqual(['user', 'model', 'assistant_text', 'user', 'notice', 'user'])

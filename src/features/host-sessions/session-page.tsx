@@ -314,10 +314,19 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
   const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
   const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 4000, enabled: health.isSuccess })
   const terminals = useTerminals()
-  const terminal = terminals.find((t) => t.id === sessionId)
+  const listed = terminals.find((t) => t.id === sessionId)
   // a session that left its terminal may be one of ours now
   const inTerminals = terminals.map((t) => t.id).join()
   useEffect(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }), [qc, id, inTerminals])
+  // /clear and /resume go on with another conversation in the same tmux window: stay with the window
+  const [seen, setSeen] = useState<{ id: string; pane?: string } | null>(null)
+  if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane)) setSeen({ id: listed.id, pane: listed.tmux?.pane })
+  const next = !listed && seen?.pane && seen.id === sessionId ? terminals.find((t) => t.tmux?.pane === seen.pane) : undefined
+  const nextId = next?.id
+  useEffect(() => {
+    if (nextId) onSelect(nextId)
+  }, [nextId, onSelect])
+  const terminal = listed ?? next
   const [newOpen, setNewOpen] = useState(false)
   const create = useMutation({
     mutationFn: (body: CreateSessionBody) => api.createSession(body),
@@ -429,7 +438,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
           </Card>
           <Card className={cn('min-h-0 gap-0 overflow-hidden py-0', !sessionId && 'hidden lg:flex')}>
             {terminal ? (
-              <TerminalPanel key={terminal.id} session={terminal} />
+              <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
             ) : sessionId ? (
               <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} tmux={sessions.data?.find((s) => s.id === sessionId)?.tmux} onOpenSession={onSelect} />
             ) : (

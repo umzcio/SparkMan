@@ -28,6 +28,16 @@ describe('reduceEvent', () => {
     expect(v.items[2]).toMatchObject({ result: { content: 'a b', isError: false } })
   })
 
+  it('keeps the messages that wait until Claude gets to them', () => {
+    const on = (text: string): AgentEvent => ({ kind: 'queued', on: true, text })
+    const v = fold([on('one'), on('two'), on('one')])
+    expect(v.queued).toEqual(['one', 'two', 'one'])
+    expect(fold([{ kind: 'queued', on: false, text: 'one' }], v).queued).toEqual(['two', 'one'])
+    // not one that waits
+    expect(fold([{ kind: 'queued', on: false, text: 'three' }], v).queued).toEqual(['one', 'two', 'one'])
+    expect(fold([{ kind: 'queued', on: false }], v).queued).toEqual([])
+  })
+
   it('ignores duplicate and stale envelopes (replay + live stream overlap)', () => {
     seq = 0
     const first = env({ kind: 'user', text: 'once' })

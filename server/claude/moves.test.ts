@@ -107,6 +107,7 @@ describe('sessions that move between a terminal and here', () => {
       onTaken: (s) => void own.adopt(s),
       onStarted: (id) => own.started(id),
       host: {
+        inFront: () => true,
         alive: (pid, startedAs) => alive.has(pid) && startedAs === '7',
         configDir: () => path.join(home, '.claude-work'),
         end: (pid) => {

@@ -95,6 +95,8 @@ export type AgentEvent =
   | { kind: 'tool_progress'; toolUseId: string; elapsedSeconds: number }
   | { kind: 'task'; taskId: string; status: TaskStatus; description: string; summary?: string; subagentType?: string; lastTool?: string; toolUseId?: string }
   | { kind: 'notice'; level: NoticeLevel; source: string; text: string }
+  /** a message that waits until Claude gets to it, in a terminal; `on: false` when it no longer waits, all of them without a text */
+  | { kind: 'queued'; on: boolean; text?: string }
   | { kind: 'command_output'; text: string }
   | { kind: 'suggestion'; text: string }
   | { kind: 'commands_changed' }
@@ -170,6 +172,46 @@ export interface TerminalSession {
   subagents: number
   /** it moves here as soon as Claude is done */
   taking: boolean
+}
+
+/** The keys that move around in what a terminal shows; an option is picked by its number. */
+export const TERMINAL_KEYS = ['Escape', 'Up', 'Down', 'Left', 'Right', 'Space', 'Tab', 'Enter'] as const
+export type TerminalKey = (typeof TERMINAL_KEYS)[number]
+
+export interface TerminalOption {
+  /** the number that picks it; `next` goes on from a list where several can be picked */
+  key: string
+  label: string
+  /** what stands below it in the terminal */
+  hint?: string
+  /** the terminal stands on it: Enter is all it takes */
+  here?: boolean
+  /** in a list where several can be picked */
+  checked?: boolean
+  /** picking it asks for some words of one's own */
+  words?: boolean
+}
+
+/** What a session's tmux window shows right now. */
+export interface TerminalScreen {
+  /** its message box is there; if not, something has to be answered or closed first */
+  ready: boolean
+  /** changes with what it shows: an answer only counts for what it was given to */
+  id: string
+  lines: string[]
+  options: TerminalOption[]
+  /** how many of the lines come before the options; left out when the options don't say all that follows */
+  asked?: number
+  /** why nothing can be written into it right now, whatever it shows */
+  blocked?: string
+}
+
+export interface TerminalAnswerBody {
+  /** `id` of the screen it answers */
+  screen: string
+  /** the key of an option, or one of TERMINAL_KEYS */
+  key: string
+  words?: string
 }
 
 /** One subagent of a session. */

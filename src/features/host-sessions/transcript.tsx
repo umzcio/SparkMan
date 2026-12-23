@@ -1,4 +1,4 @@
-import { Brain, ChevronRight, CircleAlert, FileText, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
+import { Brain, ChevronRight, CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TranscriptItem } from '@/host-sessions/reduce-events'
@@ -74,7 +74,7 @@ export function Transcript({
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
-  }, [view.items.length, lastSize, working])
+  }, [view.items.length, view.queued.length, lastSize, working])
 
   if (view.items.length === 0) {
     return (
@@ -233,6 +233,15 @@ export function Transcript({
   return (
     <div className="flex flex-col gap-3" data-testid="transcript">
       {view.items.map(render)}
+      {view.state === 'running' && view.queued.map((text, i) => (
+        <div key={`${i}-${text}`} className="enter-pop ml-auto max-w-[80%] origin-bottom-right rounded-2xl rounded-br-sm border border-dashed px-3.5 py-2 text-sm text-muted-foreground" data-testid="queued-message">
+          <span className="mb-0.5 flex items-center gap-1 text-xs">
+            <Clock className="size-3" />
+            Waits until {name} gets to it
+          </span>
+          <span className="line-clamp-4 whitespace-pre-wrap">{text}</span>
+        </div>
+      ))}
       {working && (
         <div className="enter-fade flex items-center gap-3 text-sm" data-testid="agent-working" role="status">
           <Mark className="spin-slow size-4" label={null} />

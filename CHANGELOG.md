@@ -14,9 +14,14 @@ match, and the commit is tagged `v<version>`.
 ### Added
 
 - Claude: **sessions in terminals**. The page finds the Claude Code sessions people run in terminals on the host and shows
-  what is said in them as it happens. **Take over** ends one in its terminal, now or as soon as Claude is done, and goes on
-  with the same conversation here; **Back to tmux** does the reverse. A conversation never runs in both places at once.
-  API: `GET /api/claude/terminals`, `POST /api/claude/terminals/:id/take`, `POST /api/claude/sessions/:id/terminal`.
+  what is said in them as it happens. One in **tmux** can be used from both sides: messages, files, answers to its
+  questions and **Stop** go into its tmux window, so the same Claude serves the terminal and the page, and nothing ends or
+  restarts. A session outside tmux can be taken over: it ends in its terminal, now or as soon as Claude is done, and goes
+  on here. **To tmux** moves a session from here into a tmux window. API: `GET /api/claude/terminals`,
+  `GET /api/claude/terminals/:id/screen`, `POST /api/claude/terminals/:id/messages`, `/answer`, `/stop` and `/take`,
+  `POST /api/claude/sessions/:id/terminal`.
+- Claude: sessions here run **the Claude Code installed on the host**, the one its terminals use, instead of the older copy
+  inside the Agent SDK, so they know the same models and context sizes. `SPARKMAN_CLAUDE_BIN` names another one.
 - Claude: **subagents**. Those at work are named above the chat, in the session list as a count, and each can be opened to
   read its task and everything it says. A permission request says which subagent asks, and one subagent can be stopped
   without stopping the others.

@@ -23,6 +23,8 @@ export interface StoreOptions {
   model?: string
   /** Claude: the logins sessions can run as */
   profiles?: ClaudeProfiles
+  /** Claude: the Claude Code to run */
+  executable?: () => string | undefined
   now?: () => number
 }
 
@@ -253,7 +255,7 @@ export class SessionStore {
     if (this.opts.factory) session = this.opts.factory(summary, events, hooks, resumable)
     else {
       if (!this.opts.queryFn) throw new Error('SessionStore needs a queryFn or a factory')
-      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
+      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, executable: this.opts.executable, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
     }
     this.live.set(summary.id, session)
     return session

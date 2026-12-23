@@ -37,6 +37,8 @@ export interface SessionDeps {
   now?: () => number
   /** close an idle Claude Code process after this long (default 10 min) */
   idleMs?: number
+  /** the Claude Code to run, looked up at every start; the one inside the SDK when there is none */
+  executable?: () => string | undefined
   /** folder for the files that come with this session's messages */
   filesDir?: string
   /** persist one event (live-only events are never persisted) */
@@ -314,6 +316,7 @@ export class ClaudeSession implements HostSession {
     if (filesDir) mkdirSync(filesDir, { recursive: true, mode: 0o700 })
     const directories = [...(options.additionalDirectories ?? []), ...(filesDir ? [filesDir] : [])]
     this.since = Date.now()
+    const executable = this.deps.executable?.()
     const query = this.deps.queryFn({
       prompt: this.queue,
       options: {
@@ -328,6 +331,7 @@ export class ClaudeSession implements HostSession {
         settingSources: ['user', 'project', 'local'],
         canUseTool: this.canUseTool,
         ...(env ? { env } : {}),
+        ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
         ...(model ? { model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
         ...(options.maxBudgetUsd ? { maxBudgetUsd: options.maxBudgetUsd } : {}),

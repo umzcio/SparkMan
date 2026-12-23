@@ -18,6 +18,8 @@ interface Line {
   message?: { id?: string; model?: string; content?: unknown }
   attachment?: { type?: string; prompt?: unknown; commandMode?: string; origin?: { kind?: string } }
   content?: unknown
+  /** of a message that waits for Claude: `enqueue`, and `remove`, `dequeue` or `popAll` once it doesn't */
+  operation?: string
   level?: string
   durationMs?: number
   permissionMode?: string
@@ -43,7 +45,9 @@ function userText(raw: string, uuid: string | undefined, images = 0): AgentEvent
   if (out !== undefined) return out ? [{ kind: 'command_output', text: clip(out) }] : []
   if (s.startsWith('<task-notification>')) return [info('task', tag(s, 'summary') ?? 'A background task ended')]
   if (s.startsWith('[Request interrupted by user')) return [info('interrupted', 'Interrupted')]
-  const { text, files } = splitFiles(s.replace(/<\/?pasted_content\b[^>]*>\n?/g, '').trim())
+  const plain = s.replace(/<\/?pasted_content\b[^>]*>\n?/g, '')
+  // a terminal names the pictures in the text, which come with it
+  const { text, files } = splitFiles((images ? plain.replace(/\[Image #\d+\] ?/g, '') : plain).trim())
   if (!text && !images && files.length === 0) return []
   return [{ kind: 'user', text, ...(uuid ? { uuid } : {}), ...(images ? { images } : {}), ...(files.length ? { files } : {}) }]
 }
@@ -93,8 +97,16 @@ function systemLine(d: Line): AgentEvent[] {
   }
 }
 
+/** Somebody wrote while Claude was working; what programs queue isn't a message. */
+function queueLine(d: Line): AgentEvent[] {
+  const text = typeof d.content === 'string' ? d.content.trim() : ''
+  if (d.operation === 'popAll') return [{ kind: 'queued', on: false }]
+  if (!text || /^<[a-z-]+>/.test(text)) return []
+  return [{ kind: 'queued', on: d.operation === 'enqueue', text: splitFiles(text.replace(/\[Image #\d+\] ?/g, '')).text || 'Attached files' }]
+}
+
 /** The kinds of line that can show up in a chat; the rest (most of the file) isn't worth parsing. */
-const WANTED = /"type":"(?:user|assistant|system|attachment|permission-mode)"/
+const WANTED = /"type":"(?:user|assistant|system|attachment|permission-mode|queue-operation)"/
 
 export interface Said {
   ts: number
@@ -147,6 +159,8 @@ export class TranscriptReader {
         if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return userText(a.prompt, undefined)
         return a.origin?.kind === 'peer' ? [fromSession(a.prompt)] : userText(a.prompt, undefined)
       }
+      case 'queue-operation':
+        return queueLine(d)
       case 'user': {
         const out = userLine(d)
         if (!out.some((e) => e.kind === 'user')) {
@@ -217,7 +231,8 @@ const isMessage = (e: EventEnvelope) => e.event.kind === 'user' || e.event.kind 
 
 /** A transcript on disk, followed while somebody looks at it. */
 export class TranscriptFeed {
-  readonly file: string
+  /** where it is; a session where nothing was said yet has none */
+  private readonly file: () => string | null
   private readonly opts: { agent?: boolean; pollMs?: number }
   private reader: TranscriptReader
   private events: EventEnvelope[] = []
@@ -227,8 +242,8 @@ export class TranscriptFeed {
   private timer: ReturnType<typeof setTimeout> | null = null
   private loading: Promise<void> | null = null
 
-  constructor(file: string, opts: { agent?: boolean; pollMs?: number } = {}) {
-    this.file = file
+  constructor(file: string | (() => string | null), opts: { agent?: boolean; pollMs?: number } = {}) {
+    this.file = typeof file === 'string' ? () => file : file
     this.opts = opts
     this.reader = new TranscriptReader(opts)
   }
@@ -284,13 +299,19 @@ export class TranscriptFeed {
   }
 
   private async load(): Promise<void> {
-    const { size } = await stat(this.file)
+    const name = this.file()
+    if (name === null) return
+    const { size } = await stat(name)
     if (size === this.end) return
-    const file = await open(this.file, 'r')
+    const file = await open(name, 'r')
     try {
       // the first look, or a file that was written anew
-      if (this.end === 0 || size < this.end) await this.readEnd(file, size)
-      else {
+      if (this.end === 0 || size < this.end) {
+        const first = this.end === 0
+        await this.readEnd(file, size)
+        // somebody was already waiting for the first message
+        if (first) for (const env of this.events) for (const fn of this.listeners) fn(env)
+      } else {
         const fresh: EventEnvelope[] = []
         this.end = await readLines(this.reader, await readRange(file, this.end, size), this.end, fresh)
         for (const env of fresh) {

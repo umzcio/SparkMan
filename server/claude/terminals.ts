@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
-import type { ClaudeMode, EventEnvelope, SubagentInfo, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
+import type { ClaudeMode, EventEnvelope, SubagentInfo, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
+import { Pane, type PaneScreen, type Tmux } from './pane.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import { TranscriptFeed } from './transcript.ts'
 
@@ -15,18 +16,23 @@ export interface TerminalHost {
   configDir(pid: number): string | null | undefined
   /** ask a process to end */
   end(pid: number): void
-  tmux(args: string[]): Promise<string>
+  /** does this terminal device hand its keys to this process: not to a shell it was suspended to, or to another program */
+  inFront(pid: number, tty: string): boolean
+  tmux: Tmux
 }
 
-/** The start time in clock ticks: field 22 of /proc/<pid>/stat, counted after the name, which may hold spaces. */
-function startOf(pid: number): string | null {
+/** /proc/<pid>/stat from its third field on; the second is a name, which may hold spaces. */
+function statOf(pid: number): string[] {
   try {
     const s = readFileSync(`/proc/${pid}/stat`, 'utf8')
-    return s.slice(s.lastIndexOf(')') + 2).split(' ')[19] ?? null
+    return s.slice(s.lastIndexOf(')') + 2).split(' ')
   } catch {
-    return null
+    return []
   }
 }
+
+/** The start time in clock ticks: field 22. */
+const startOf = (pid: number): string | null => statOf(pid)[19] ?? null
 
 export const HOST: TerminalHost = {
   alive: (pid, startedAs) => startOf(pid) === startedAs,
@@ -39,9 +45,21 @@ export const HOST: TerminalHost = {
     }
   },
   end: (pid) => void process.kill(pid, 'SIGTERM'),
-  tmux: (args) =>
+  inFront: (pid, tty) => {
+    // its process group, and the one that has the terminal
+    const [, , group, , , front] = statOf(pid)
+    try {
+      return group !== undefined && group === front && readlinkSync(`/proc/${pid}/fd/0`) === tty
+    } catch {
+      return false
+    }
+  },
+  tmux: (args, input) =>
     new Promise((resolve, reject) => {
-      execFile('tmux', args, { timeout: 5000 }, (err, stdout, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout.trim())))
+      const child = execFile('tmux', args, { timeout: 5000 }, (err, stdout, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout.trimEnd())))
+      // it can be gone before it has read anything
+      child.stdin?.on('error', () => undefined)
+      child.stdin?.end(input ?? '')
     }),
 }
 
@@ -152,10 +170,14 @@ export interface TerminalsOptions {
   /** one that was sent to tmux runs there, or never will */
   onStarted: (id: string) => void
   pollMs?: number
+  /** the pause between two looks at a window that is being typed into */
+  tickMs?: number
   /** how often to look, 0.1 s apart, whether a process has ended or started */
   endTries?: number
   startTries?: number
 }
+
+const toScreen = ({ ready, id, lines, options, asked }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }) })
 
 const SHELL = /^-?(?:bash|zsh|fish|sh|dash)$/
 const stillStarting = (to: TmuxWindow) => `Claude Code hasn’t started in tmux ${to.session} yet. It may be asking you something there.`
@@ -172,6 +194,8 @@ export class Terminals {
   private seen = new Map<number, Running>()
   /** on their way here */
   private readonly moving = new Map<string, Running>()
+  /** what is being typed into a window: one thing at a time */
+  private readonly typing = new Map<string, Promise<unknown>>()
   /** on their way to tmux; `late`: nothing has shown up there in time, but it may still */
   private readonly starting = new Map<string, { to?: TmuxWindow; late: boolean }>()
 
@@ -293,15 +317,26 @@ export class Terminals {
   /** The conversation of a session, or of one of its subagents. */
   feed(id: string, agent?: string): TranscriptFeed | null {
     const base = this.transcript(id)
-    if (!base || (agent !== undefined && !AGENT_ID.test(agent))) return null
+    if (agent !== undefined && !AGENT_ID.test(agent)) return null
+    if (!base) {
+      // one that was just started has said nothing yet: its transcript comes with the first message
+      if (agent !== undefined || this.startedAt(id) === null) return null
+      return this.feedOf(id, () => {
+        const found = this.transcript(id)
+        return found && `${found}.jsonl`
+      })
+    }
     const file = agent === undefined ? `${base}.jsonl` : path.join(base, 'subagents', `agent-${agent}.jsonl`)
-    const known = this.feeds.get(file)
+    return this.feeds.has(file) || existsSync(file) ? this.feedOf(file, file, agent !== undefined) : null
+  }
+
+  private feedOf(key: string, file: string | (() => string | null), agent = false): TranscriptFeed {
+    const known = this.feeds.get(key)
     if (known) return known
-    if (!existsSync(file)) return null
     // they hold what they have read: keep the ones somebody looks at, and the last few
-    for (const [key, f] of this.feeds) if (this.feeds.size >= 8 && !f.watched) this.feeds.delete(key)
-    const feed = new TranscriptFeed(file, { agent: agent !== undefined, ...(this.opts.pollMs ? { pollMs: this.opts.pollMs } : {}) })
-    this.feeds.set(file, feed)
+    for (const [k, f] of this.feeds) if (this.feeds.size >= 8 && !f.watched) this.feeds.delete(k)
+    const feed = new TranscriptFeed(file, { agent, ...(this.opts.pollMs ? { pollMs: this.opts.pollMs } : {}) })
+    this.feeds.set(key, feed)
     return feed
   }
 
@@ -346,6 +381,51 @@ export class Terminals {
       }
     }
     return out.sort((a, b) => b.startedAt - a.startedAt)
+  }
+
+  /** Runs `fn` with the window of a session in tmux, after whatever is still being typed into it. */
+  private inWindow<T>(id: string, fn: (pane: Pane) => Promise<T>): Promise<T> {
+    const run = async () => {
+      const s = this.running().find((r) => r.sessionId === id)
+      if (!s) throw new BusyError('That session isn’t running in a terminal any more.')
+      const tmux = tmuxOf(s.tmux)
+      if (!tmux || !isPersons(s)) throw new BusyError('That session doesn’t run in tmux, so nothing can be written into it from here.')
+      if (this.moving.has(id)) throw new BusyError('It is being taken over.')
+      const name = `tmux ${tmux.session}`
+      const [tty = '', scrolled] = (await this.host.tmux(['display-message', '-p', '-t', tmux.pane, '#{pane_tty}\n#{pane_in_mode}']).catch(() => '')).split('\n')
+      // what is typed would go to whatever is in front there
+      if (!this.host.inFront(s.pid, tty)) throw new BusyError(`Claude Code isn’t in front in ${name}: it was suspended, or another program runs there.`)
+      return fn(new Pane(this.host.tmux, tmux.pane, name, { scrolled: scrolled === '1', tickMs: this.opts.tickMs }))
+    }
+    const turn = (this.typing.get(id) ?? Promise.resolve()).then(run, run)
+    this.typing.set(id, turn)
+    void turn.catch(() => undefined).then(() => this.typing.get(id) === turn && this.typing.delete(id))
+    return turn
+  }
+
+  /** What the window of a session in tmux shows: its message box, or a question. */
+  async screen(id: string): Promise<TerminalScreen> {
+    try {
+      return await this.inWindow(id, async (pane) => toScreen(await pane.screen()))
+    } catch (err) {
+      if (err instanceof BusyError) return { ready: false, id: '', lines: [], options: [], blocked: err.message }
+      throw err
+    }
+  }
+
+  /** Types a message into the window of a session in tmux; it stays there, and Claude Code goes on in it. */
+  send(id: string, text: string, pictures: string[]): Promise<void> {
+    return this.inWindow(id, (pane) => pane.send(text, pictures))
+  }
+
+  /** Answers what the window shows, if it still shows what `screen` names. */
+  answer(id: string, screen: string, key: string, words?: string): Promise<TerminalScreen> {
+    return this.inWindow(id, async (pane) => toScreen(await pane.answer(screen, key, words)))
+  }
+
+  /** Stops what Claude is doing in the window, as Escape does there. */
+  stop(id: string): Promise<void> {
+    return this.inWindow(id, (pane) => pane.stop())
   }
 
   /** Move a session here: now, or as soon as Claude and its subagents are done. */

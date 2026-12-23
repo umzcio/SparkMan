@@ -69,13 +69,16 @@ describe('finding the logins on the host', () => {
   })
 })
 
+/** Claude Code doesn't ask whether a conversation begun as another login may go on */
+const NO_DIALOG = { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' }
+
 describe('the environment of a profile', () => {
   it('leaves the host’s own as it is, and points the others at their folder without another login in the way', () => {
     threeLogins()
     const base = { HOME: home, PATH: '/bin', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't' }
     const profiles = createProfiles({ home, env: base })
-    expect(profiles.env('claude')).toEqual(base)
-    expect(profiles.env('claude-work')).toEqual({ HOME: home, PATH: '/bin', CLAUDE_CONFIG_DIR: path.join(home, '.claude-work') })
+    expect(profiles.env('claude')).toEqual({ ...base, ...NO_DIALOG })
+    expect(profiles.env('claude-work')).toEqual({ HOME: home, PATH: '/bin', CLAUDE_CONFIG_DIR: path.join(home, '.claude-work'), ...NO_DIALOG })
     expect(profiles.env('claude-empty')).toBeNull()
     expect(profiles.env('../.claude-work')).toBeNull()
   })
@@ -84,8 +87,8 @@ describe('the environment of a profile', () => {
     threeLogins()
     const profiles = createProfiles({ home, env: { CLAUDE_CONFIG_DIR: path.join(home, '.claude-work') } })
     expect(profiles.list().map((p) => p.name)).toEqual(['claude-work', 'claude', 'claude-guest'])
-    expect(profiles.env('claude-work')).toEqual({ CLAUDE_CONFIG_DIR: path.join(home, '.claude-work') })
-    expect(profiles.env('claude')).toEqual({})
+    expect(profiles.env('claude-work')).toEqual({ CLAUDE_CONFIG_DIR: path.join(home, '.claude-work'), ...NO_DIALOG })
+    expect(profiles.env('claude')).toEqual(NO_DIALOG)
   })
 })
 

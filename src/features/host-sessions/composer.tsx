@@ -23,13 +23,17 @@ export function matchCommands(commands: MenuCommand[], query: string): MenuComma
 }
 
 export function Composer({
-  running, sending, commands, suggestion, attachments, onSend, onStop,
+  running, sending, commands, suggestion, attachments, placeholder, blocked, onSend, onStop,
 }: {
   running: boolean
   sending: boolean
   commands: MenuCommand[]
   suggestion: string | null
   attachments: Attachments
+  /** what the empty box says, instead of how to write to a session here */
+  placeholder?: string
+  /** why nothing can be sent right now; what is written stays */
+  blocked?: string
   /** settles once the host has the message; what was written stays until then */
   onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
@@ -49,7 +53,7 @@ export function Composer({
 
   const submit = () => {
     const t = text.trim()
-    if ((!t && items.length === 0) || sending) return
+    if ((!t && items.length === 0) || sending || blocked) return
     onSend(t, items).then(
       () => {
         // unless something else was typed in the meantime
@@ -205,7 +209,7 @@ export function Composer({
               submit()
             }
           }}
-          placeholder={running ? `${name} is working — messages you send now are queued` : commands.length ? `Message ${name} on this host — / for commands` : `Message ${name} on this host`}
+          placeholder={blocked ?? placeholder ?? (running ? `${name} is working — messages you send now are queued` : commands.length ? `Message ${name} on this host — / for commands` : `Message ${name} on this host`)}
           aria-label={`Message ${name}`}
           aria-controls={menuOpen ? 'slash-menu' : undefined}
           aria-activedescendant={menuOpen ? `slash-${matches[activeIdx].name}` : undefined}
@@ -219,7 +223,7 @@ export function Composer({
             <Square />
           </Button>
         )}
-        <Button type="submit" size="icon" disabled={(!text.trim() && items.length === 0) || sending} aria-label="Send">
+        <Button type="submit" size="icon" disabled={(!text.trim() && items.length === 0) || sending || Boolean(blocked)} aria-label="Send">
           <SendHorizontal />
         </Button>
       </form>

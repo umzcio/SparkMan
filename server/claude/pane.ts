@@ -1,0 +1,271 @@
+import { createHash } from 'node:crypto'
+import type { TerminalKey, TerminalOption, TerminalScreen } from '../../src/host-sessions/protocol.ts'
+import { BusyError } from '../host-sessions/host-session.ts'
+
+export type Tmux = (args: string[], input?: string) => Promise<string>
+
+interface Line {
+  text: string
+  /** the same without what is printed faintly: hints and suggestions, which nobody wrote */
+  written: string
+}
+
+/** One line of `capture-pane -e`: its text, and which of it is faint. */
+// eslint-disable-next-line no-control-regex
+const ESCAPE = /\u001b(?:\[([0-9;:?]*)[ -/]*([@-~])|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|.)/g
+
+function parseLines(ansi: string): Line[] {
+  let faint = false
+  return ansi.split('\n').map((raw) => {
+    const line: Line = { text: '', written: '' }
+    const add = (s: string) => {
+      line.text += s
+      line.written += faint ? ' '.repeat(s.length) : s
+    }
+    let at = 0
+    for (const m of raw.matchAll(ESCAPE)) {
+      add(raw.slice(at, m.index))
+      at = m.index + m[0].length
+      if (m[2] !== 'm') continue
+      const codes = (m[1] || '0').split(';')
+      for (let i = 0; i < codes.length; i++) {
+        // a color: 38;5;<n> or 38;2;<r>;<g>;<b>
+        if (codes[i] === '38' || codes[i] === '48' || codes[i] === '58') i += codes[i + 1] === '5' ? 2 : codes[i + 1] === '2' ? 4 : 0
+        else if (codes[i] === '2') faint = true
+        else if (codes[i] === '0' || codes[i] === '22' || codes[i] === '') faint = false
+      }
+    }
+    add(raw.slice(at))
+    return line
+  })
+}
+
+/** Lines from the left edge: Claude Code draws them around its message box, and above what it asks. */
+const RULE = /^[─▔]{10,}/
+const OPTION = /^\s*(?:❯\s*)?(\d)\.\s+(?:\[([^\]])\]\s*)?(\S.*?)\s*$/
+/** options that want some words of one's own */
+const WORDS = /^(?:Type something|Tell Claude what)/i
+
+/** Letters and digits only: a window breaks lines anywhere, and draws other characters its own way. */
+const squeeze = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '')
+const PASTED = /\[Pasted text #\d+/
+
+export interface PaneScreen extends TerminalScreen {
+  /** what stands in the message box, unsent */
+  draft: string
+  /** a half-written message was set aside before */
+  stashed: boolean
+  /** what stands above the last line across: the end of a message that is taller than the window */
+  above: string
+}
+
+/** goes on from a list where several can be picked */
+const NEXT = 'next'
+const GOES_ON = /^\s*(❯\s*)?((?:Next|Submit)\b.*)$/
+
+/** The numbered options at the end; a plan above them can have numbers of its own. `width`: where the window breaks lines. */
+function optionsOf(lines: string[], width: number): { options: TerminalOption[]; asked?: number } {
+  const found = lines.flatMap((l, i) => {
+    const m = OPTION.exec(l)
+    return m ? [{ i, key: m[1], checked: m[2], label: m[3] }] : []
+  })
+  const first = found.findLastIndex((o) => o.key === '1')
+  if (first < 0) return { options: [] }
+  const listed = found.slice(first).filter((o, n) => o.key === String(n + 1))
+  // some options come with a preview beside them
+  const asked = lines.slice(listed[0].i).some((l) => /[│┌└]/.test(l)) ? {} : { asked: listed[0].i }
+  const options: TerminalOption[] = listed.map(({ i, key, checked, label }) => {
+    let whole = label
+    let end = i + 1
+    // a label that didn't fit goes on in the next line; a short one there is its description
+    for (let at = i; lines[at + 1]?.trim() && !OPTION.test(lines[at + 1]) && lines[at].length + 1 + lines[at + 1].trim().split(' ')[0].length >= width; at++) {
+      whole += ` ${lines[at + 1].trim()}`
+      end = at + 2
+    }
+    // further in than the option itself; the line that goes on isn't one of them
+    const hint: string[] = []
+    for (; /^ {5,}\S/.test(lines[end] ?? '') && !GOES_ON.test(lines[end]) && !OPTION.test(lines[end]); end++) hint.push(lines[end].trim())
+    return { key, label: whole.replace(/\s{2,}/g, '  '), ...(checked === undefined ? {} : { checked: checked.trim() !== '' }), ...(WORDS.test(label) ? { words: true } : {}), ...(hint.length > 0 ? { hint: hint.join(' ') } : {}) }
+  })
+  if (!options.some((o) => o.checked !== undefined)) return { options, ...asked }
+  // where several can be picked, a line below the last one goes on
+  const next = lines.slice(listed.at(-1)!.i + 1).flatMap((l) => GOES_ON.exec(l) ?? [])
+  return { options: next.length > 0 ? [...options, { key: NEXT, label: next[2].trim(), ...(next[1] ? { here: true } : {}) }] : options, ...asked }
+}
+
+/** What a Claude Code window shows: its message box, or something that has to be answered or closed first. */
+export function readScreen(ansi: string): PaneScreen {
+  const lines = parseLines(ansi)
+  const rules = lines.flatMap((l, i) => (RULE.test(l.text) ? [i] : []))
+  const last = rules.at(-1)
+  const top = rules.at(-2)
+  const boxed = last !== undefined && top !== undefined && lines[top + 1].text.startsWith('❯')
+  const above = last === undefined ? '' : lines.slice(0, last).map((l) => l.written).join('\n')
+  // the session's agents are listed below; a hollow mark means that one of them is on screen, and would get the message
+  if (boxed && !lines.slice(last + 1).some((l) => /^\s*◯ main\b/.test(l.text))) {
+    const box = lines.slice(top + 1, last).map((l) => l.written.slice(2))
+    return { ready: true, id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above }
+  }
+  const shown = lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
+  while (shown.length > 0 && !shown[0]) shown.shift()
+  while (shown.length > 0 && !shown[shown.length - 1]) shown.pop()
+  // the empty part of a window below a long plan isn't worth a screenful here
+  const text = shown.slice(-60).filter((l, i, all) => l || all[i - 1])
+  // what a subagent on screen has numbered isn't an answer to anything
+  const found = boxed ? { options: [] } : optionsOf(text, last === undefined ? Infinity : lines[last].text.trimEnd().length)
+  const indent = Math.min(...text.filter(Boolean).map((l) => /^ */.exec(l)![0].length))
+  const flush = text.map((l) => l.slice(Number.isFinite(indent) ? indent : 0))
+  return { ready: false, id: createHash('sha1').update(flush.join('\n')).digest('hex').slice(0, 16), lines: flush, ...found, draft: '', stashed: false, above }
+}
+
+/** So much at once stays a message somebody wrote: Claude Code marks more than that as pasted from elsewhere. */
+const MOST_CHARS = 400
+const MOST_BREAKS = 2
+
+/** Cuts a message into pieces that are put into the box one by one. */
+export function pieces(text: string): string[] {
+  const out: string[] = []
+  let piece = ''
+  let chars = 0
+  let breaks = 0
+  const flush = () => {
+    if (piece) out.push(piece)
+    piece = ''
+    chars = breaks = 0
+  }
+  // by whole characters, so none is cut in two
+  for (const c of text) {
+    if (chars >= MOST_CHARS || breaks >= MOST_BREAKS) flush()
+    piece += c
+    chars += c.length
+    if (c === '\n') breaks += 1
+  }
+  flush()
+  return out
+}
+
+/** Only text: a control character would be a key press. A first `!`, `&` or `#` would be more than a message, too. */
+export const typeable = (text: string): string =>
+  text
+    .replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+    .replace(/^[!&#]/, ' $&')
+
+const KEYS: Record<TerminalKey, string> = { Escape: 'Escape', Enter: 'Enter', Tab: 'Tab', Space: 'Space', Up: 'Up', Down: 'Down', Left: 'Left', Right: 'Right' }
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** The tmux pane of a Claude Code session: what it shows, and typing into it the way a person would. */
+export class Pane {
+  private readonly tmux: Tmux
+  private readonly pane: string
+  private readonly name: string
+  private readonly tickMs: number
+  /** somebody scrolled back in it: keys would move around in there */
+  private scrolled: boolean
+
+  constructor(tmux: Tmux, pane: string, name: string, opts: { scrolled?: boolean; tickMs?: number } = {}) {
+    this.tmux = tmux
+    this.pane = pane
+    this.name = name
+    this.scrolled = opts.scrolled === true
+    this.tickMs = opts.tickMs ?? 50
+  }
+
+  async screen(): Promise<PaneScreen> {
+    return readScreen(await this.tmux(['capture-pane', '-p', '-e', '-t', this.pane]))
+  }
+
+  private async key(...keys: string[]): Promise<void> {
+    if (this.scrolled) await this.tmux(['send-keys', '-t', this.pane, '-X', 'cancel'])
+    this.scrolled = false
+    await this.tmux(['send-keys', '-t', this.pane, ...keys])
+  }
+
+  private async put(text: string): Promise<void> {
+    const buffer = `sparkman-${this.pane.slice(1)}`
+    for (const piece of pieces(text)) {
+      await this.tmux(['load-buffer', '-b', buffer, '-'], piece)
+      await this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', this.pane])
+      await pause(this.tickMs)
+    }
+  }
+
+  /** Looks until `ok` says yes; the last look otherwise. */
+  private async until(ok: (s: PaneScreen) => boolean, tries = 60): Promise<{ ok: boolean; screen: PaneScreen }> {
+    for (let i = 0; ; i++) {
+      const screen = await this.screen()
+      if (ok(screen)) return { ok: true, screen }
+      if (i >= tries) return { ok: false, screen }
+      await pause(this.tickMs)
+    }
+  }
+
+  private notReady(): BusyError {
+    return new BusyError(`${this.name} shows something that has to be answered or closed first.`)
+  }
+
+  /** Writes a message into the box and sends it. What somebody left there half-written comes back afterwards. */
+  async send(message: string, pictures: string[]): Promise<void> {
+    const before = await this.screen()
+    if (!before.ready) throw this.notReady()
+    if (before.draft) {
+      if (before.stashed) throw new BusyError(`Two half-written messages are in ${this.name}. Send or clear one there first.`)
+      // Claude Code's own way to set one aside: it puts it back after the next message
+      await this.key('C-s')
+      if (!(await this.until((s) => s.ready && !s.draft)).ok) throw new BusyError(`There is a half-written message in ${this.name}. Send or clear it there first.`)
+    }
+    // a path on its own turns into the picture
+    for (const [i, file] of pictures.entries()) {
+      await this.put(file)
+      await this.until((s) => s.draft.includes(`[Image #`) && (s.draft.match(/\[Image #/g)?.length ?? 0) > i)
+      await this.put(' ')
+    }
+    const text = typeable(message)
+    // the space closes the list that opens behind a file or command name, so Enter sends
+    await this.put(`${text} `)
+    const end = squeeze(text).slice(-24)
+    // a hint for its arguments stands behind a command
+    const ends = (s: string) => (text.startsWith('/') ? squeeze(s).includes(end) : squeeze(s).endsWith(end))
+    const there = await this.until((s) => (s.ready ? s.draft !== '' && (ends(s.draft) || PASTED.test(s.draft)) : end !== '' && ends(s.above)))
+    if (!there.ok) throw new BusyError(`The message didn’t get into ${this.name}. Look there before you send it again.`)
+    await this.key('Enter')
+    const box = (s: PaneScreen) => (s.ready ? s.draft : s.above)
+    const gone = (s: PaneScreen) => box(s) !== box(there.screen)
+    if ((await this.until(gone, 20)).ok) return
+    await this.key('Enter')
+    if (!(await this.until(gone)).ok) throw new BusyError(`The message is in ${this.name}, but it wasn’t sent. Press Enter there.`)
+  }
+
+  /** Answers what is on screen, if that is still what `id` was given for. `words`: what to write into the option. */
+  async answer(id: string, key: string, words?: string): Promise<PaneScreen> {
+    const before = await this.screen()
+    if (before.ready || before.id !== id) throw new BusyError(`${this.name} shows something else by now.`)
+    const option = before.options.find((o) => o.key === key)
+    if (!option && !(key in KEYS)) throw new BusyError('That isn’t one of the answers.')
+    const there = (s: PaneScreen) => s.options.some((o) => o.key === NEXT && o.here)
+    await this.key(key === NEXT ? (there(before) ? 'Enter' : 'Tab') : option ? key : KEYS[key as TerminalKey])
+    let after = (await this.until((s) => s.ready || s.id !== id, 10)).screen
+    // an arrow can be at the end of its list; anything else changes something, unless it came too early
+    if (after.id === id && !after.ready && (option || key === 'Escape' || key === 'Enter')) throw new BusyError(`${this.name} didn’t react. Try it again.`)
+    // with one question the first key only moves to the line that sends the answer
+    if (key === NEXT && !there(before) && there(after)) {
+      await this.key('Enter')
+      after = (await this.until((s) => s.ready || s.id !== after.id, 10)).screen
+    }
+    if (words === undefined || !option?.words) return after
+    const text = typeable(words.replace(/\s+/g, ' ').trim())
+    await this.put(text)
+    // Enter only on what was written: it would pick an option otherwise
+    const seen = (s: PaneScreen) => !s.ready && squeeze(s.lines.join('')).includes(squeeze(text).slice(0, 60))
+    const written = await this.until(seen, 20)
+    if (!written.ok) throw new BusyError(`The answer didn’t get into ${this.name}. Look there first.`)
+    await this.key('Enter')
+    return (await this.until((s) => s.ready || s.id !== written.screen.id, 20)).screen
+  }
+
+  async stop(): Promise<void> {
+    if (!(await this.screen()).ready) throw this.notReady()
+    await this.key('Escape')
+  }
+}

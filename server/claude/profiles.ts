@@ -105,8 +105,9 @@ export function createProfiles(opts: { home?: string; env?: Env } = {}): ClaudeP
     env(name) {
       const dir = dirs().find((d) => nameOf(d) === name)
       if (!dir) return null
-      if (dir === own) return { ...base }
-      const env: Env = { ...base }
+      // Claude Code would ask whether a conversation begun as another login may go on; picking the login says so
+      const env: Env = { ...base, CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' }
+      if (dir === own) return env
       for (const k of OTHER_LOGINS) delete env[k]
       if (dir === plain) delete env.CLAUDE_CONFIG_DIR
       else env.CLAUDE_CONFIG_DIR = dir

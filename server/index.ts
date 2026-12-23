@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, mkdtempSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
@@ -60,9 +60,6 @@ const fakeTerminals = fakeHome ? new FakeTerminals(fakeHome, { profiles: claudeP
 const terminals = fakeTerminals ?? new Terminals({ profiles: claudeProfiles, ...moves })
 const queryFn: QueryFn = fakeTerminals ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120), agents: fakeTerminals }) : (query as unknown as QueryFn)
 
-const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
-const stopWatching = keepApart(store, terminals)
-
 /** First executable named `bin` on PATH (or `bin` itself when it's a path). */
 function findBinary(bin: string): string | null {
   const candidates = bin.includes('/') ? [bin] : (env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, bin))
@@ -76,6 +73,18 @@ function findBinary(bin: string): string | null {
   }
   return null
 }
+
+/**
+ * The Claude Code people use in their terminals, which keeps itself up to date: the one inside the SDK is as old as this
+ * install, and doesn't know newer models. The link is followed at every start, because an update moves it.
+ */
+const claudeBin = () => {
+  const found = fake ? null : findBinary(env.SPARKMAN_CLAUDE_BIN ?? 'claude')
+  return found ? realpathSync(found) : undefined
+}
+
+const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+const stopWatching = keepApart(store, terminals)
 
 // Codex on the host: one shared `codex app-server`, sessions stored next to Claude's
 const codexBin = env.SPARKMAN_CODEX === '0' ? null : fake ? 'fake' : findBinary(env.SPARKMAN_CODEX_BIN ?? 'codex')
@@ -135,6 +144,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
   console.log(`  data: ${dataDir}   default cwd: ${defaultCwd}   bypass mode: ${allowBypass ? 'ENABLED' : 'disabled'}`)
   console.log(`  claude profiles: ${claudeProfiles.list().map((p) => p.name).join(', ')}`)
+  if (!fake) console.log(`  claude: ${claudeBin() ?? 'the one inside the SDK (no claude on PATH; set SPARKMAN_CLAUDE_BIN)'}`)
   console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)
