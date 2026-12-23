@@ -1,162 +1,255 @@
-import { SquareTerminal } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { useJobs } from '@/api/hooks'
-import type { Job } from '@/api/types'
-import { CopyButton } from '@/components/copy-button'
+import type { EndedJobState, Job, JobList } from '@/api/types'
+import { LiveBadge } from '@/components/live-badge'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { EmptyState, QueryState } from '@/components/query-state'
 import { StatusLine } from '@/components/status-line'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useJobsStatus } from '@/features/status/page-status'
-import { formatDateTime } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { commandLine, FIRST_TAIL, FULL_TAIL, jobDuration } from './format'
-import { TerminalView, useJobOutput } from './job-output'
+import { formatDateTime, formatNumber } from '@/lib/format'
+import { doneText, JOB_PAGE } from '@/lib/jobs'
+import { useNow } from '@/lib/use-now'
+import { jobDuration, timeLeft } from './format'
+import { ProgressCell } from './job-progress'
 import { JobStatePill } from './job-state'
 
-/** a clock for durations that keep counting */
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now())
+export interface JobsFilter {
+  q?: string
+  project?: string
+  result?: EndedJobState
+  show?: number
+}
+
+const RESULTS: { value: EndedJobState; label: string }[] = [
+  { value: 'done', label: 'Done' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'stopped', label: 'Stopped' },
+  { value: 'lost', label: 'Lost' },
+]
+
+function JobName({ job }: { job: Job }) {
+  return (
+    <Link to="/jobs/$jobId" params={{ jobId: job.id }} className="font-medium break-words hover:underline">
+      {job.name}
+    </Link>
+  )
+}
+
+function RunningJobs({ jobs, now }: { jobs: Job[]; now: number }) {
+  return (
+    <section aria-labelledby="running-heading" className="flex flex-col gap-3">
+      <h2 id="running-heading" className="text-sm font-medium">
+        Running
+      </h2>
+      {jobs.length === 0 ? (
+        <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground" data-testid="none-running">
+          Nothing is running.
+        </p>
+      ) : (
+        <Card className="py-0">
+          <Table className="md:table-fixed">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Job</TableHead>
+                <TableHead className="w-56">Progress</TableHead>
+                <TableHead className="w-48">Time left</TableHead>
+                <TableHead className="w-44">Running for</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {jobs.map((j) => {
+                const left = timeLeft(j.progress, now)
+                return (
+                  <TableRow key={j.id} data-testid="job-running">
+                    <TableCell className="whitespace-normal">
+                      <JobName job={j} />
+                      {j.step && <div className="text-xs">{j.step}</div>}
+                      {/* what it printed last, unless something says more about where it is */}
+                      {j.lastLine && !j.step && !j.progress && (
+                        <div className="truncate font-mono text-xs font-normal text-muted-foreground" title={j.lastLine}>
+                          {j.lastLine}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <ProgressCell job={j} now={now} />
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      <div>
+                        <div className="font-mono text-sm">{left.value}</div>
+                        {left.hint && <div className="text-xs text-muted-foreground">{left.hint}</div>}
+                      </div>
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      <div>
+                        <div className="font-mono text-sm">{jobDuration(j, now)}</div>
+                        <div className="text-xs text-muted-foreground">since {formatDateTime(j.startedAt)}</div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
+    </section>
+  )
+}
+
+/** What is typed, handed on once typing pauses. */
+function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value)
+  const sent = useRef(value)
+  const latest = useRef(onChange)
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms)
-    return () => clearInterval(t)
-  }, [ms])
-  return now
+    latest.current = onChange
+  })
+  // changed from outside (Clear, the back button), not the echo of what was typed
+  useEffect(() => {
+    if (value === sent.current) return
+    sent.current = value
+    setText(value)
+  }, [value])
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const q = text.trim()
+      if (q === sent.current) return
+      sent.current = q
+      latest.current(q)
+    }, 250)
+    return () => clearTimeout(t)
+  }, [text])
+  return <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name, command, id" aria-label="Search finished jobs" className="h-8 w-72 max-md:w-full" />
 }
 
-function JobList({ jobs, selectedId, onSelect, now }: { jobs: Job[]; selectedId: string | null; onSelect: (id: string) => void; now: number }) {
+function FinishedJobs({ list, filter, onFilter, now }: { list: JobList; filter: JobsFilter; onFilter: (f: JobsFilter) => void; now: number }) {
+  const { finished, matching, total, projects } = list
+  const filtering = Boolean(filter.q || filter.project || filter.result)
+  // a new filter starts from the first page again
+  const set = (patch: JobsFilter) => onFilter({ ...filter, show: undefined, ...patch })
   return (
-    <Card className="gap-0 py-0 lg:min-h-0 lg:overflow-hidden">
-      <CardHeader className="border-b py-4">
-        <CardTitle className="flex items-center gap-2 text-sm">
-          <SquareTerminal className="size-4 text-muted-foreground" />
-          Jobs
-          <span className="font-mono text-xs font-normal text-muted-foreground tabular-nums">{jobs.length}</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="max-h-80 overflow-y-auto p-0 lg:max-h-none lg:min-h-0 lg:flex-1">
-        <ul className="flex flex-col divide-y" aria-label="Jobs">
-          {jobs.map((job) => {
-            const selected = job.id === selectedId
-            return (
-              <li key={job.id} data-testid="job-row" data-state={job.state}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(job.id)}
-                  aria-current={selected ? 'true' : undefined}
-                  className={cn(
-                    'flex w-full min-w-0 flex-col gap-1 border-l-2 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-                    selected ? 'border-brand bg-muted/40' : 'border-transparent',
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{job.name}</span>
-                    <JobStatePill job={job} />
-                  </span>
-                  <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-                    <span>{formatDateTime(job.startedAt)}</span>
-                    <span aria-hidden>·</span>
-                    <span>{jobDuration(job, now)}</span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </CardContent>
-    </Card>
+    <section aria-labelledby="finished-heading" className="flex flex-col gap-3">
+      <h2 id="finished-heading" className="text-sm font-medium">
+        Finished
+      </h2>
+      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter finished jobs">
+        <SearchBox value={filter.q ?? ''} onChange={(q) => set({ q: q || undefined })} />
+        <Select value={filter.project ?? 'all'} onValueChange={(v) => set({ project: v === 'all' ? undefined : v })}>
+          <SelectTrigger size="sm" className="w-44" aria-label="Project">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All projects</SelectItem>
+            {projects.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+                <span className="text-xs text-muted-foreground tabular-nums">{p.jobs}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={filter.result ?? 'all'} onValueChange={(v) => set({ result: v === 'all' ? undefined : (v as EndedJobState) })}>
+          <SelectTrigger size="sm" className="w-36" aria-label="Result">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All results</SelectItem>
+            {RESULTS.map((r) => (
+              <SelectItem key={r.value} value={r.value}>
+                {r.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {filtering && (
+          <Button variant="ghost" size="sm" onClick={() => onFilter({})}>
+            Clear
+          </Button>
+        )}
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums" data-testid="finished-count">
+          {filtering ? `${formatNumber(matching)} of ${formatNumber(total)} jobs` : `${formatNumber(total)} jobs`}
+        </span>
+      </div>
+      {finished.length === 0 ? (
+        <EmptyState title={filtering ? 'No finished job matches' : 'Nothing has finished yet'} />
+      ) : (
+        <Card className="py-0">
+          <Table className="md:table-fixed">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Job</TableHead>
+                <TableHead className="w-56">Result</TableHead>
+                <TableHead className="w-48">Finished</TableHead>
+                <TableHead className="w-44">Took</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {finished.map((j) => (
+                <TableRow key={j.id} data-testid="job-row" data-state={j.state}>
+                  <TableCell className="whitespace-normal">
+                    <JobName job={j} />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <JobStatePill job={j} />
+                      {j.progress && <span className="font-mono text-xs text-muted-foreground tabular-nums">{doneText(j.progress)}</span>}
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">{j.endedAt === undefined ? '—' : formatDateTime(j.endedAt)}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">{jobDuration(j, now)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
+      {matching > finished.length && (
+        <Button variant="outline" size="sm" className="self-center" onClick={() => onFilter({ ...filter, show: finished.length + JOB_PAGE })}>
+          Show {formatNumber(Math.min(JOB_PAGE, matching - finished.length))} more
+        </Button>
+      )}
+    </section>
   )
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="truncate text-sm tabular-nums">{children}</dd>
-    </div>
-  )
-}
-
-function JobDetailPane({ listed, now }: { listed: Job; now: number }) {
-  const [tail, setTail] = useState(FIRST_TAIL)
-  const output = useJobOutput(listed.id, tail)
-  // the stream's record is fresher than the list's while it is open
-  const job = output.job?.id === listed.id ? output.job : listed
-  const cmd = commandLine(job.command)
-  return (
-    <Card className="h-[75dvh] min-h-[24rem] gap-3 py-4 lg:h-auto lg:min-h-0 lg:flex-1" data-testid="job-detail">
-      <CardHeader className="gap-3 px-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle className="min-w-0 truncate text-base">{job.name}</CardTitle>
-          <JobStatePill job={job} />
-          <span className="ml-auto font-mono text-xs text-muted-foreground">{job.id}</span>
-        </div>
-        <div className="flex min-w-0 items-start gap-2">
-          <code className="min-w-0 flex-1 rounded-md bg-surface-2 px-2 py-1.5 font-mono text-xs break-all">{cmd}</code>
-          <CopyButton value={cmd} label="Copy" toastText="Command copied" />
-        </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-          <Fact label="Started">{formatDateTime(job.startedAt)}</Fact>
-          <Fact label={job.state === 'running' ? 'Running for' : 'Took'}>{jobDuration(job, now)}</Fact>
-          <Fact label="Result">{job.state === 'running' ? '—' : job.state === 'lost' ? 'unknown' : (job.signal ?? `exit ${job.exitCode ?? '?'}`)}</Fact>
-          <Fact label="Folder">
-            <span className="font-mono text-xs" title={job.cwd}>{job.cwd ?? '—'}</span>
-          </Fact>
-        </dl>
-      </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col px-4">
-        <TerminalView output={output} onLoadMore={tail < FULL_TAIL ? () => setTail(FULL_TAIL) : undefined} />
-      </CardContent>
-    </Card>
-  )
-}
-
-export function JobsPage({ jobId, onSelect }: { jobId?: string; onSelect: (id: string) => void }) {
+/** Every job started with `pnpm job run`: what is running and how far it is, then what has finished. */
+export function JobsPage({ filter, onFilter }: { filter: JobsFilter; onFilter: (f: JobsFilter) => void }) {
   const status = useJobsStatus()
-  const jobs = useJobs()
+  const jobs = useJobs({ text: filter.q, project: filter.project, state: filter.result, limit: filter.show })
   const now = useNow(1000)
-  const detail = useRef<HTMLDivElement>(null)
-  const selected = jobs.data?.find((j) => j.id === jobId) ?? jobs.data?.[0] ?? null
-
-  const select = (id: string) => {
-    onSelect(id)
-    // on a phone the output sits under the list
-    if (window.matchMedia('(max-width: 1023px)').matches) requestAnimationFrame(() => detail.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-  }
-
   return (
     <>
-      <PageHeader
-        fleetData="jobs"
-        crumbs={[{ label: 'Jobs', to: '/jobs' }, { label: selected?.name ?? 'All jobs' }]}
-        title="Jobs"
-        description={<StatusLine items={status} />}
-      />
+      <PageHeader fleetData="jobs" crumbs={[{ label: 'SparkMan', to: '/' }, { label: 'Jobs' }]} title="Jobs" description={<StatusLine items={status} />} actions={<LiveBadge live />} />
       <PageBody>
         <QueryState
           query={jobs}
           skeleton={<Skeleton className="h-96 w-full" />}
-          isEmpty={(d) => d.length === 0}
+          isEmpty={(l) => l.running.length + l.total === 0}
           empty={
             <EmptyState
               title="No jobs yet"
               description={
                 <>
                   Start long commands on the SparkMan host with <code className="font-mono text-xs">pnpm -s job run --name "…" -- &lt;command&gt;</code> and
-                  watch their output here.
+                  watch them here.
                 </>
               }
             />
           }
         >
-          {(list) => (
-            <div className="grid gap-4 md:gap-6 lg:h-[calc(100svh-14rem)] lg:min-h-[28rem] lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
-              <JobList jobs={list} selectedId={selected?.id ?? null} onSelect={select} now={now} />
-              <div ref={detail} className="flex min-h-0 min-w-0 scroll-mt-4 flex-col">
-                {selected && <JobDetailPane key={selected.id} listed={selected} now={now} />}
-              </div>
-            </div>
+          {(l) => (
+            <>
+              <RunningJobs jobs={l.running} now={now} />
+              <FinishedJobs list={l} filter={filter} onFilter={onFilter} now={now} />
+            </>
           )}
         </QueryState>
       </PageBody>

@@ -1,7 +1,7 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
-  GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
+  GpuProcess, Incident, JobDetail, JobInfo, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, ShowcaseDelta, ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
 } from './types'
 import type { FleetArea } from '@/lib/data-source'
@@ -58,6 +58,12 @@ export async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: st
 }
 
 export const enc = encodeURIComponent
+
+/** `?a=1&b=2` from what is set, '' when nothing is */
+function params(o: Record<string, string | number | undefined>): string {
+  const q = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()
+  return q && `?${q}`
+}
 
 // Methods not implemented on the class (or whose area isn't live) are bound to the fallback in the constructor.
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unsafe-declaration-merging
@@ -404,20 +410,20 @@ export class LiveClient implements SparkManClient {
 
   // ---------- jobs ----------
 
-  listJobs(): Promise<Job[]> {
-    return call('GET', '/api/fleet/jobs')
+  listJobs(q: JobQuery = {}): Promise<JobList> {
+    return call('GET', `/api/fleet/jobs${params({ ...q })}`)
   }
 
-  async getJob(id: string, tailBytes?: number): Promise<JobDetail | null> {
+  async getJob(id: string, opts: { tail?: number; source?: JobSource } = {}): Promise<JobDetail | null> {
     try {
-      return await call<JobDetail>('GET', `/api/fleet/jobs/${enc(id)}${tailBytes ? `?tail=${Math.round(tailBytes)}` : ''}`)
+      return await call<JobDetail>('GET', `/api/fleet/jobs/${enc(id)}${params({ ...opts })}`)
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) return null
       throw e
     }
   }
 
-  streamJob(id: string, from: number, handlers: JobStreamHandlers): () => void {
+  streamJob(id: string, from: number, src: JobSource, handlers: JobStreamHandlers): () => void {
     let source: EventSource | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
     let closed = false
@@ -428,7 +434,7 @@ export class LiveClient implements SparkManClient {
       source?.close()
     }
     const open = () => {
-      source = new EventSource(`/api/fleet/jobs/${enc(id)}/stream?from=${offset}`, { withCredentials: true })
+      source = new EventSource(`/api/fleet/jobs/${enc(id)}/stream${params({ from: offset, source: src })}`, { withCredentials: true })
       source.addEventListener('output', (m) => {
         try {
           const chunk = JSON.parse((m as MessageEvent<string>).data) as { data: string; offset: number }
@@ -440,7 +446,7 @@ export class LiveClient implements SparkManClient {
       })
       const onRecord = (final: boolean) => (m: Event) => {
         try {
-          handlers.onState(JSON.parse((m as MessageEvent<string>).data) as Job)
+          handlers.onState(JSON.parse((m as MessageEvent<string>).data) as JobInfo)
         } catch {
           // ignore malformed frames
         }

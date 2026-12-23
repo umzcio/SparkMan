@@ -3,7 +3,7 @@ import { logQueryWindow } from '@/lib/log-query'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
   SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, DeploymentHistory, NetworkState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary,
-  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
+  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, JobDetail, JobList, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
   ShowcaseSession,
 } from './types'
@@ -131,7 +131,7 @@ export class NullClient implements SparkManClient {
   startSuite(): Promise<SuiteRun> { return notConnected('Run full suite') }
   cancelSuite(): Promise<void> { return notConnected('Run full suite') }
   resumeSuite(): Promise<SuiteRun> { return notConnected('Run full suite') }
-  async listJobs(): Promise<Job[]> { return [] }
+  async listJobs(): Promise<JobList> { return { running: [], finished: [], matching: 0, total: 0, projects: [], day: { done: 0, failed: 0, stopped: 0, lost: 0 }, last: null } }
   async getJob(): Promise<JobDetail | null> { return null }
   streamJob(): () => void { return () => {} }
   async listShowcases(): Promise<ShowcaseSession[]> { return [] }

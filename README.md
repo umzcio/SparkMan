@@ -216,18 +216,33 @@ Long commands started on the SparkMan host go through `pnpm job run`, so the **J
 
 ```bash
 pnpm -s job run --name "decode bench 4x" -- bash bench.sh --nodes 4    # or: -- ssh <node> '<command>'
-pnpm -s job list                                                       # every job, newest first
-pnpm -s job tail <id>                                                  # the end of its output, then follow it
+pnpm -s job run --name "Atlas 2x: agent suite" --progress '/srv/evals/atlas/*/result.json' --total 89 \
+  --log /srv/evals/atlas/run.log -- bash suite.sh                      # with progress and time left
+pnpm -s job set <id> --step "part 2 of 2" --total 120                  # say or change that while it runs
+pnpm -s job list                                                       # running jobs, then finished ones, newest first
+pnpm -s job tail <id>                                                  # the end of its log, then follow it
 ```
 
 `job run` runs the command without a shell (stdin closed), appends its stdout and stderr to the job's
 `output.log` and mirrors them to the terminal (so it can sit in a tmux window), passes Ctrl-C / SIGTERM / SIGHUP
-on to the command, and exits with its exit code. The page lists jobs as running, done, failed or **lost** (the
-record says running but the `job run` process is gone) and streams the selected one's output like a terminal:
-colours stripped, `\r` progress lines overwritten in place, following the end until you scroll up. Each job is
+on to the command, and exits with its exit code. The page has running jobs on top, then finished ones with a search
+and filters: done, failed, **stopped** (ended by Ctrl-C, SIGTERM or a hangup) or **lost** (the record says running but
+the `job run` process is gone). Each job has its own page, which streams its output like a terminal:
+colors stripped, `\r` progress lines overwritten in place, following the end until you scroll up. Each job is
 `<jobsDir>/<id>/job.json` plus `output.log`; nothing is deleted automatically. `jobsDir` in the site config sets the
 folder (default `/var/lib/sparkman/jobs`, or `SPARKMAN_JOBS_DIR` when the site config doesn't set it). The CLI
 reads the same site config as the server, so both agree without the service's environment.
+
+What a job can say about itself, with `job run` or later with `job set` (all optional, kept in `track.json`; the job's
+own command can call `job set` without the id):
+
+- `--progress '<files>'` and `--total <n>`: a pattern for its result files, one per finished item, as a full path in
+  quotes. Their number is the progress, and their dates give the time left from 5 results on: a range around the pace so
+  far, wider when results come in unevenly. Replayed over 44 finished benchmark runs of 30 to 89 tasks, the real end was
+  inside it 80% of the time. An amber note shows when no result has come for over twice the longest wait before it.
+- `--log <file>`: the log the command writes itself. Without it the page looks for one in the command line
+  (`> file`, `tee file`) and offers it beside the output.
+- `--step "<text>"`: what it is doing now. `--project <name>`: for the filter; without it, the start of its name.
 
 ### Installing models
 

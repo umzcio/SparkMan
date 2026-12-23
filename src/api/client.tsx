@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
-  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, Job, JobDetail, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
+  GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, JobDetail, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
   ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers,
 } from './types'
@@ -121,15 +121,18 @@ export interface SparkManClient {
   cancelSuite(id: string): Promise<void>
   /** Carry on an interrupted, failed or cancelled run (finished stages are kept). */
   resumeSuite(id: string): Promise<SuiteRun>
-  /** Background jobs started on the host with `pnpm job run`, newest first. */
-  listJobs(): Promise<Job[]>
-  /** A job and the last `tailBytes` (default 64 KB, at most 2 MB) of its output; null when there is no such job. */
-  getJob(id: string, tailBytes?: number): Promise<JobDetail | null>
+  /** Background jobs started on the host with `pnpm job run`: every running one, and the finished ones that match. */
+  listJobs(q?: JobQuery): Promise<JobList>
   /**
-   * Follow a job's output from byte `from` (JobDetail.offset). Reconnects by itself after a drop, from the last
+   * A job and the last `tail` bytes (default 64 KB, at most 2 MB) of its log or its output, whichever tells more unless
+   * `source` says; null when there is no such job.
+   */
+  getJob(id: string, opts?: { tail?: number; source?: JobSource }): Promise<JobDetail | null>
+  /**
+   * Follow a job's log or output from byte `from` (JobDetail.offset). Reconnects by itself after a drop, from the last
    * offset; stops after the job has ended. Returns a function that stops it.
    */
-  streamJob(id: string, from: number, handlers: JobStreamHandlers): () => void
+  streamJob(id: string, from: number, source: JobSource, handlers: JobStreamHandlers): () => void
   /** showcase runs: running ones and the last few finished ones, newest first */
   listShowcases(): Promise<ShowcaseSession[]>
   /** stream many prompts into one model at once */

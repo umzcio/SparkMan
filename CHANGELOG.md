@@ -13,6 +13,15 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Jobs: **progress and time left**. A job that writes one file per finished item says which files to count
+  (`pnpm job run --progress '/evals/atlas/*/result.json' --total 89 …`), and the page shows "38 of 89", a bar, when the
+  last result came in and how long is left. The time left is a range around the pace so far, from 5 results on; replayed
+  over 44 finished benchmark runs, the real end was inside it 80% of the time. It turns amber when no result has come for
+  over twice the longest wait before it. `pnpm job set <id> …` adds or changes this for a job that is already running,
+  `--step` says what it is doing now, and `pnpm job list` shows the progress too.
+- Jobs: each job has its own page, with its progress, its log and its command. The log is the one the command writes itself
+  (`--log`, or found in the command line), with a switch to what the command printed; before, a job whose output went to
+  a file of its own showed an empty page.
 - Deployments: a page for each deployment, opened from its name (or a launcher's, running or not) and from the node page.
   Tiles and charts over 1 h, 6 h, 24 h and 7 d for tokens per second, requests running and waiting, KV cache in use,
   prompt cache hits, drafts kept (speculative decoding) and time to first token, and a list of failures: requests
@@ -164,6 +173,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Jobs: running jobs are on top with their full names, finished ones below with a search and filters by project and result.
+  A job that someone stopped (Ctrl-C, SIGTERM or a hangup) shows as **stopped**, not as failed. `pnpm job list` has the
+  new state and a progress column, and puts running jobs first. API: `GET /api/fleet/jobs` returns the running jobs and the
+  newest finished ones that match `text`, `project` and `state`, up to `limit`, instead of a list of every job;
+  `/jobs/:id` and its stream take `source=log|output`. Old links to a job still work.
 - **Quality runs are scored by sparkDash's scoring v5** (was v4; the questions, suite v2, are the same). Reasoning answers
   with two numbers may carry a unit on either ("109 dollars, 31 dollars"), and LaTeX `\(...\)` or `\[...\]` around an
   answer no longer fails it, so a model can score higher than the same replies did before. Each run keeps its scoring

@@ -86,15 +86,13 @@ export function useBenchmarksStatus(): StatusItem[] | null {
 
 export function useJobsStatus(): StatusItem[] | null {
   const jobs = useJobs()
-  const now = Date.now()
   if (!jobs.data) return null
-  const running = jobs.data.filter((j) => j.state === 'running').length
-  const failed = jobs.data.filter((j) => (j.state === 'failed' || j.state === 'lost') && now - (j.endedAt ?? j.startedAt) < DAY).length
-  const last = jobs.data.find((j) => j.state !== 'running')
+  const { running, day, last, total } = jobs.data
   return [
-    running ? { text: `${plural(running, 'job')} running`, tone: 'info' } : { text: 'Nothing running', tone: 'muted' },
-    ...(failed ? [{ text: `${failed} failed or lost today`, tone: 'error' as const }] : []),
-    last ? { text: `Last finished: ${last.name} ${formatRelative(last.endedAt ?? last.startedAt, now)}` } : { text: 'No jobs yet' },
+    running.length ? { text: `${plural(running.length, 'job')} running`, tone: 'info' } : { text: 'Nothing running', tone: 'muted' },
+    ...(day.failed ? [{ text: `${day.failed} failed in 24 h`, tone: 'error' as const }] : []),
+    ...(day.lost ? [{ text: `${day.lost} lost in 24 h`, tone: 'warn' as const }] : []),
+    last ? { text: `Last one finished ${formatRelative(last.endedAt!, Date.now())}` } : { text: total ? `${plural(total, 'job')} before` : 'No jobs yet' },
   ]
 }
 

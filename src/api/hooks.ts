@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useClient, type SparkManClient } from './client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, LauncherInput, LogQueryInput, SavedLogSearch, ShowcaseInput, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobQuery, LauncherInput, LogQueryInput, SavedLogSearch, ShowcaseInput, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange, Topic } from './types'
 
 const LIVE = { live: true } as const
 
@@ -43,7 +43,8 @@ export const qk = {
   cooling: ['cooling'] as const,
   coolingSeries: (range: TimeRange) => ['cooling', 'series', range] as const,
   network: ['network'] as const,
-  jobs: ['jobs'] as const,
+  jobs: (q: JobQuery) => ['jobs', 'list', q] as const,
+  job: (id: string) => ['jobs', id] as const,
   leaderboard: ['leaderboard'] as const,
   benchResults: (build?: string) => ['leaderboard', 'results', build ?? null] as const,
   suites: ['benchmarks', 'suites'] as const,
@@ -257,7 +258,6 @@ export function useBenchRun(id: string | null) {
   })
 }
 
-/** Jobs started with `pnpm job run`: polled, since nothing on the server announces a new one. */
 export function useLeaderboard() {
   const c = useClient()
   return useQuery({ queryKey: qk.leaderboard, queryFn: () => c.getLeaderboard(), placeholderData: keepPreviousData, staleTime: 60_000 })
@@ -278,9 +278,20 @@ export function useSuiteTargets() {
   return useQuery({ queryKey: qk.suiteTargets, queryFn: () => c.listSuiteTargets(), placeholderData: keepPreviousData, refetchInterval: 10_000 })
 }
 
-export function useJobs() {
+/** Jobs started with `pnpm job run`: polled, since nothing on the server announces a new one. */
+export function useJobs(q: JobQuery = {}) {
   const c = useClient()
-  return useQuery({ queryKey: qk.jobs, queryFn: () => c.listJobs(), refetchInterval: 3000, placeholderData: keepPreviousData })
+  return useQuery({ queryKey: qk.jobs(q), queryFn: () => c.listJobs(q), refetchInterval: 5000, placeholderData: keepPreviousData })
+}
+
+/** One job without its output; null when there is no such job. */
+export function useJob(id: string) {
+  const c = useClient()
+  return useQuery({
+    queryKey: qk.job(id),
+    queryFn: async () => (await c.getJob(id, { tail: 0 }))?.job ?? null,
+    refetchInterval: (q) => (q.state.data?.state === 'running' ? 5000 : false),
+  })
 }
 
 // ---------- mutations ----------

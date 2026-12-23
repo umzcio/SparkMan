@@ -6,6 +6,7 @@ import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
 import { CoolingError, type CoolingManager } from './cooling.ts'
+import { JOB_PAGE } from '../../src/lib/jobs.ts'
 import { isJobId, TAIL_BYTES } from './jobs.ts'
 import { checkShowcaseInput } from '../bench/showcase.ts'
 
@@ -442,10 +443,18 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
   if (fleet.jobs) {
     const jobs = fleet.jobs
     const badId = (c: Context) => (isJobId(nid(c)) ? null : c.json({ error: 'Not a job id' }, 400))
-    app.get(`${base}/jobs`, wrap(() => jobs.list()))
-    app.get(`${base}/jobs/:id`, wrap((c) => {
+    const source = (c: Context) => (['log', 'output'] as const).find((s) => s === c.req.query('source'))
+    // every running job, and the newest finished ones that match ?text= ?project= ?state=, up to ?limit=
+    app.get(`${base}/jobs`, wrap((c) => jobs.query({
+      text: c.req.query('text')?.slice(0, 200),
+      project: c.req.query('project'),
+      state: (['done', 'failed', 'stopped', 'lost'] as const).find((s) => s === c.req.query('state')),
+      limit: Math.min(Math.max(Math.floor(Number(c.req.query('limit') ?? JOB_PAGE)) || JOB_PAGE, 1), 2000),
+    })))
+    // ?source=log|output: the log the command writes itself or what the runner caught; without it, the one that tells more
+    app.get(`${base}/jobs/:id`, wrap(async (c) => {
       const tail = Number(c.req.query('tail') ?? TAIL_BYTES)
-      return badId(c) ?? jobs.detail(nid(c), Number.isFinite(tail) ? tail : TAIL_BYTES) ?? c.json({ error: 'Job not found' }, 404)
+      return badId(c) ?? (await jobs.detail(nid(c), Number.isFinite(tail) ? tail : TAIL_BYTES, source(c))) ?? c.json({ error: 'Job not found' }, 404)
     }))
     // appended output as SSE: `state` (the record, on connect), `output` ({ data, offset }), `ping` while nothing
     // happens, and `end` (the final record) once the job has ended and all its output is sent; then it closes
@@ -456,7 +465,7 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       if (!jobs.get(id)) return c.json({ error: 'Job not found' }, 404)
       const from = Number(c.req.query('from') ?? 0)
       return streamSSE(c, async (stream) => {
-        for await (const e of jobs.follow(id, Number.isFinite(from) ? from : 0, { aborted: () => stream.aborted, heartbeatMs: HEARTBEAT_MS })) {
+        for await (const e of jobs.follow(id, Number.isFinite(from) ? from : 0, { aborted: () => stream.aborted, source: source(c), heartbeatMs: HEARTBEAT_MS })) {
           if (e.type === 'ping') await stream.writeSSE({ event: 'ping', data: '' })
           else await stream.writeSSE({ event: e.type, data: JSON.stringify(e.type === 'output' ? { data: e.data, offset: e.offset } : e.job) })
         }

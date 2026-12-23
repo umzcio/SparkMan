@@ -16,7 +16,6 @@ import { Route as BenchmarksRouteImport } from './routes/benchmarks'
 import { Route as CodexRouteImport } from './routes/codex'
 import { Route as CoolingRouteImport } from './routes/cooling'
 import { Route as GatewayRouteImport } from './routes/gateway'
-import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as KeysRouteImport } from './routes/keys'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as NetworkRouteImport } from './routes/network'
@@ -25,6 +24,8 @@ import { Route as UpdatesRouteImport } from './routes/updates'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as DeploymentsIndexRouteImport } from './routes/deployments.index'
 import { Route as DeploymentsDeploymentIdRouteImport } from './routes/deployments.$deploymentId'
+import { Route as JobsIndexRouteImport } from './routes/jobs.index'
+import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as NodesIndexRouteImport } from './routes/nodes.index'
 import { Route as NodesNodeIdRouteImport } from './routes/nodes.$nodeId'
 
@@ -61,11 +62,6 @@ const CoolingRoute = CoolingRouteImport.update({
 const GatewayRoute = GatewayRouteImport.update({
   id: '/gateway',
   path: '/gateway',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const JobsRoute = JobsRouteImport.update({
-  id: '/jobs',
-  path: '/jobs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KeysRoute = KeysRouteImport.update({
@@ -108,6 +104,16 @@ const DeploymentsDeploymentIdRoute = DeploymentsDeploymentIdRouteImport.update({
   path: '/deployments/$deploymentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JobsIndexRoute = JobsIndexRouteImport.update({
+  id: '/jobs/',
+  path: '/jobs/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JobsJobIdRoute = JobsJobIdRouteImport.update({
+  id: '/jobs/$jobId',
+  path: '/jobs/$jobId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NodesIndexRoute = NodesIndexRouteImport.update({
   id: '/nodes/',
   path: '/nodes/',
@@ -127,7 +133,6 @@ export interface FileRoutesByFullPath {
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
-  '/jobs': typeof JobsRoute
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
@@ -135,8 +140,10 @@ export interface FileRoutesByFullPath {
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
   '/deployments/$deploymentId': typeof DeploymentsDeploymentIdRoute
+  '/jobs/$jobId': typeof JobsJobIdRoute
   '/nodes/$nodeId': typeof NodesNodeIdRoute
   '/deployments/': typeof DeploymentsIndexRoute
+  '/jobs/': typeof JobsIndexRoute
   '/nodes/': typeof NodesIndexRoute
 }
 export interface FileRoutesByTo {
@@ -147,7 +154,6 @@ export interface FileRoutesByTo {
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
-  '/jobs': typeof JobsRoute
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
@@ -155,8 +161,10 @@ export interface FileRoutesByTo {
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
   '/deployments/$deploymentId': typeof DeploymentsDeploymentIdRoute
+  '/jobs/$jobId': typeof JobsJobIdRoute
   '/nodes/$nodeId': typeof NodesNodeIdRoute
   '/deployments': typeof DeploymentsIndexRoute
+  '/jobs': typeof JobsIndexRoute
   '/nodes': typeof NodesIndexRoute
 }
 export interface FileRoutesById {
@@ -168,7 +176,6 @@ export interface FileRoutesById {
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
-  '/jobs': typeof JobsRoute
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
@@ -176,8 +183,10 @@ export interface FileRoutesById {
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
   '/deployments/$deploymentId': typeof DeploymentsDeploymentIdRoute
+  '/jobs/$jobId': typeof JobsJobIdRoute
   '/nodes/$nodeId': typeof NodesNodeIdRoute
   '/deployments/': typeof DeploymentsIndexRoute
+  '/jobs/': typeof JobsIndexRoute
   '/nodes/': typeof NodesIndexRoute
 }
 export interface FileRouteTypes {
@@ -190,7 +199,6 @@ export interface FileRouteTypes {
     | '/codex'
     | '/cooling'
     | '/gateway'
-    | '/jobs'
     | '/keys'
     | '/logs'
     | '/network'
@@ -198,8 +206,10 @@ export interface FileRouteTypes {
     | '/updates'
     | '/usage'
     | '/deployments/$deploymentId'
+    | '/jobs/$jobId'
     | '/nodes/$nodeId'
     | '/deployments/'
+    | '/jobs/'
     | '/nodes/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -210,7 +220,6 @@ export interface FileRouteTypes {
     | '/codex'
     | '/cooling'
     | '/gateway'
-    | '/jobs'
     | '/keys'
     | '/logs'
     | '/network'
@@ -218,8 +227,10 @@ export interface FileRouteTypes {
     | '/updates'
     | '/usage'
     | '/deployments/$deploymentId'
+    | '/jobs/$jobId'
     | '/nodes/$nodeId'
     | '/deployments'
+    | '/jobs'
     | '/nodes'
   id:
     | '__root__'
@@ -230,7 +241,6 @@ export interface FileRouteTypes {
     | '/codex'
     | '/cooling'
     | '/gateway'
-    | '/jobs'
     | '/keys'
     | '/logs'
     | '/network'
@@ -238,8 +248,10 @@ export interface FileRouteTypes {
     | '/updates'
     | '/usage'
     | '/deployments/$deploymentId'
+    | '/jobs/$jobId'
     | '/nodes/$nodeId'
     | '/deployments/'
+    | '/jobs/'
     | '/nodes/'
   fileRoutesById: FileRoutesById
 }
@@ -251,7 +263,6 @@ export interface RootRouteChildren {
   CodexRoute: typeof CodexRoute
   CoolingRoute: typeof CoolingRoute
   GatewayRoute: typeof GatewayRoute
-  JobsRoute: typeof JobsRoute
   KeysRoute: typeof KeysRoute
   LogsRoute: typeof LogsRoute
   NetworkRoute: typeof NetworkRoute
@@ -259,8 +270,10 @@ export interface RootRouteChildren {
   UpdatesRoute: typeof UpdatesRoute
   UsageRoute: typeof UsageRoute
   DeploymentsDeploymentIdRoute: typeof DeploymentsDeploymentIdRoute
+  JobsJobIdRoute: typeof JobsJobIdRoute
   NodesNodeIdRoute: typeof NodesNodeIdRoute
   DeploymentsIndexRoute: typeof DeploymentsIndexRoute
+  JobsIndexRoute: typeof JobsIndexRoute
   NodesIndexRoute: typeof NodesIndexRoute
 }
 
@@ -313,13 +326,6 @@ declare module '@tanstack/react-router' {
       path: '/gateway'
       fullPath: '/gateway'
       preLoaderRoute: typeof GatewayRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/jobs': {
-      id: '/jobs'
-      path: '/jobs'
-      fullPath: '/jobs'
-      preLoaderRoute: typeof JobsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/keys': {
@@ -378,6 +384,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DeploymentsDeploymentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/jobs/': {
+      id: '/jobs/'
+      path: '/jobs'
+      fullPath: '/jobs/'
+      preLoaderRoute: typeof JobsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jobs/$jobId': {
+      id: '/jobs/$jobId'
+      path: '/jobs/$jobId'
+      fullPath: '/jobs/$jobId'
+      preLoaderRoute: typeof JobsJobIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/nodes/': {
       id: '/nodes/'
       path: '/nodes'
@@ -403,7 +423,6 @@ const rootRouteChildren: RootRouteChildren = {
   CodexRoute: CodexRoute,
   CoolingRoute: CoolingRoute,
   GatewayRoute: GatewayRoute,
-  JobsRoute: JobsRoute,
   KeysRoute: KeysRoute,
   LogsRoute: LogsRoute,
   NetworkRoute: NetworkRoute,
@@ -411,8 +430,10 @@ const rootRouteChildren: RootRouteChildren = {
   UpdatesRoute: UpdatesRoute,
   UsageRoute: UsageRoute,
   DeploymentsDeploymentIdRoute: DeploymentsDeploymentIdRoute,
+  JobsJobIdRoute: JobsJobIdRoute,
   NodesNodeIdRoute: NodesNodeIdRoute,
   DeploymentsIndexRoute: DeploymentsIndexRoute,
+  JobsIndexRoute: JobsIndexRoute,
   NodesIndexRoute: NodesIndexRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,5 +1,5 @@
 import type { ClientEvent, FleetConfig, SparkManClient } from '../client'
-import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobStreamHandlers, LauncherInput, LogQueryInput, SavedLogSearch, ShowcaseInput, ShowcaseStreamHandlers, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange } from '../types'
+import type { BenchRunFilter, CoolingPolicy, RackPolicy, CreateKeyInput, UpdateKeyInput, FailureInjection, JobQuery, JobSource, JobStreamHandlers, LauncherInput, LogQueryInput, SavedLogSearch, ShowcaseInput, ShowcaseStreamHandlers, StartBenchInput, StartRolloutInput, StartSuiteInput, TimeRange } from '../types'
 import { FLEET_CONFIG, NODE_SPECS } from './fixtures'
 import { MockJobs } from './jobs'
 import { MockShowcase } from './showcase'
@@ -100,7 +100,7 @@ export class MockClient implements SparkManClient {
   setFanZones(zones: Record<string, string[]>) { return this.run(() => this.sim.setFanZones(zones)) }
   setRackFan(patch: Partial<RackPolicy>) { return this.run(() => this.sim.setRackFan(patch)) }
   getNetwork() { return this.run(() => mockNetwork(this.sim.getNodes(), Date.now())) }
-  listJobs() { return this.run(() => this.jobs.list()) }
+  listJobs(q?: JobQuery) { return this.run(() => this.jobs.query(q)) }
   getLeaderboard() { return this.run(() => mockLeaderboard(this.sim.getBenchResults())) }
   listBenchResults(buildId?: string) { return this.run(() => this.sim.getBenchResults().filter((r) => !buildId || r.build.id === buildId)) }
   refreshLogos() { return this.run(() => undefined) }
@@ -109,8 +109,8 @@ export class MockClient implements SparkManClient {
   startSuite(input: StartSuiteInput) { return this.run(() => this.suites.start(input)) }
   cancelSuite(id: string) { return this.run(() => this.suites.cancel(id)) }
   resumeSuite(id: string) { return this.run(() => this.suites.resume(id)) }
-  getJob(id: string, tailBytes?: number) { return this.run(() => this.jobs.detail(id, tailBytes)) }
-  streamJob(id: string, from: number, handlers: JobStreamHandlers) { return this.jobs.stream(id, from, handlers) }
+  getJob(id: string, opts?: { tail?: number; source?: JobSource }) { return this.run(() => this.jobs.detail(id, opts)) }
+  streamJob(id: string, from: number, source: JobSource, handlers: JobStreamHandlers) { return this.jobs.stream(id, from, source, handlers) }
   listShowcases() { return this.run(() => this.showcase.list()) }
   startShowcase(input: ShowcaseInput) { return this.run(() => this.showcase.start(input)) }
   cancelShowcase(id: string) { return this.run(() => this.showcase.cancel(id)) }

@@ -1010,12 +1010,53 @@ export interface NetworkState {
 // Long commands started on the SparkMan host with `pnpm job run` (engine builds, bench runs, quality suites),
 // recorded under the jobs directory so the Jobs page can list them and stream their output.
 
-/** `lost`: the record says running but the process that would finish it is gone (killed, host rebooted) */
-export type JobState = 'running' | 'done' | 'failed' | 'lost'
+/**
+ * `stopped`: ended by Ctrl-C, SIGTERM or a hangup, so someone (or a shutdown) stopped it;
+ * `lost`: the record says running but the process that would finish it is gone (killed, host rebooted)
+ */
+export type JobState = 'running' | 'done' | 'failed' | 'stopped' | 'lost'
+export type EndedJobState = Exclude<JobState, 'running'>
+
+/** How far a job is, counted from the result files it was started with (`--progress`, `--total`). */
+export interface JobProgress {
+  /** result files so far */
+  done: number
+  /** how many there will be, when the job said */
+  total?: number
+  /** when the newest one was finished */
+  lastAt?: number
+  /** results an hour since the first one; from 5 results on, like the two below */
+  perHour?: number
+  /** time left in ms, soonest and latest, from the pace so far */
+  left?: [number, number]
+  /** no new result for over twice the longest wait before it */
+  slow?: boolean
+}
 
 export interface Job {
   id: string
   name: string
+  /** what it belongs to: `--project`, else its name up to the first space, dash, slash or colon */
+  project: string
+  startedAt: number
+  endedAt?: number
+  state: JobState
+  exitCode?: number
+  /** the signal that ended the command, when one did */
+  signal?: string
+  /** what it is doing now (`--step`) */
+  step?: string
+  progress?: JobProgress
+  /** while it runs: when it last wrote output, and the last line it wrote */
+  lastOutputAt?: number
+  lastLine?: string
+}
+
+/** Where a job's output is: a log the command writes itself, or what `pnpm job run` caught from it. */
+export type JobSource = 'log' | 'output'
+
+/** A job with what its own page adds. */
+export interface JobInfo extends Job {
   /** argv as given to `pnpm job run`, run without a shell */
   command: string[]
   cwd?: string
@@ -1023,21 +1064,26 @@ export interface Job {
   pid: number
   /** the `pnpm job run` process that records the output and the exit; when it is gone the job is lost */
   runnerPid?: number
-  startedAt: number
-  endedAt?: number
-  state: JobState
-  exitCode?: number
-  /** the signal that ended the command, when one did */
-  signal?: string
   /** size of output.log in bytes */
   outputBytes: number
+  /** the log the command writes itself: `--log`, else a file its command line sends output to */
+  log?: {
+    file: string
+    bytes: number
+    /** null: not written yet */
+    writtenAt: number | null
+    /** it tells more than output.log, so it is what to show first */
+    main: boolean
+  }
 }
 
 export interface JobDetail {
-  job: Job
+  job: JobInfo
+  /** which of the two `output` is from */
+  source: JobSource
   /** the end of the output (all of it when it is short) */
   output: string
-  /** byte offset in output.log where `output` starts (0: nothing before it) */
+  /** byte offset where `output` starts (0: nothing before it) */
   start: number
   /** byte offset where `output` ends: stream from here */
   offset: number
@@ -1047,9 +1093,33 @@ export interface JobStreamHandlers {
   /** output appended to the log; `offset` is the byte offset where it ends */
   onOutput: (data: string, offset: number) => void
   /** the job's record: on every connect, and once more after its last output when it has ended (then the stream stops) */
-  onState: (job: Job) => void
+  onState: (job: JobInfo) => void
   /** the connection dropped; the client reconnects by itself from the last offset */
   onDisconnect?: () => void
+}
+
+/** Which finished jobs to list; running ones are always listed. */
+export interface JobQuery {
+  /** words that must all be in the name, project, id or command */
+  text?: string
+  project?: string
+  state?: EndedJobState
+  /** how many finished jobs to return */
+  limit?: number
+}
+
+export interface JobList {
+  running: Job[]
+  /** the newest finished jobs that match, up to the limit */
+  finished: Job[]
+  /** how many finished jobs match, and how many there are */
+  matching: number
+  total: number
+  /** every project with a finished job, the latest first, `id` for the filter */
+  projects: { id: string; name: string; jobs: number }[]
+  /** finished in the last 24 h, by how it ended; and the newest one */
+  day: Record<EndedJobState, number>
+  last: Job | null
 }
 
 // ---------- leaderboard (every build we have measured, and the full suite's stored results) ----------

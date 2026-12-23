@@ -137,6 +137,8 @@ wrong path must be removed (`docker volume rm <name>`) before the recipe re-crea
 
 ## 6. Watching long jobs
 
+- Start it with `pnpm -s job run` on the SparkMan host, so the operator sees it on the Jobs page. A conversion or a
+  download writes a file per shard: `--progress '<folder>/*.safetensors' --total <shards>` shows how far it is.
 - Poll a log for the recipe's stage lines and exit on success, error, or the process ending. Report when it ends;
   don't wait to be asked.
 - **A watcher must not match itself**: `pgrep -f "start.sh"` run inside `ssh host '…'` finds the SSH command's own

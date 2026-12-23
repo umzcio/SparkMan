@@ -2,7 +2,7 @@ import { expect, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-const PAGES = ['/', '/nodes', '/nodes/spark-05', '/cooling', '/network', '/gateway', '/deployments', '/benchmarks', '/usage', '/keys', '/logs', '/alerts', '/updates', '/settings', '/agent', '/codex']
+const PAGES = ['/', '/nodes', '/nodes/spark-05', '/cooling', '/network', '/gateway', '/deployments', '/benchmarks', '/usage', '/keys', '/logs', '/jobs', '/alerts', '/updates', '/settings', '/agent', '/codex']
 
 test('the menu reaches every page on a phone', async ({ page }) => {
   await page.goto('/')

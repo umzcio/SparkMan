@@ -1,7 +1,7 @@
 import { ArrowDown, Unplug } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useClient } from '@/api/client'
-import type { Job } from '@/api/types'
+import type { JobInfo, JobSource } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format'
@@ -12,22 +12,28 @@ export interface JobOutput {
   term: Terminal
   /** bumps whenever `term` changes */
   version: number
-  job: Job | null
-  /** byte offset the loaded output starts at (0: from the beginning) */
+  /** the record as the stream last sent it: on connecting, and when the job ends */
+  job: JobInfo | null
+  /** where the text is from; null while loading */
+  source: JobSource | null
+  /** byte offsets the loaded output starts (0: from the beginning) and ends at */
   start: number
+  end: number
   /** false while the stream is reconnecting */
   connected: boolean
   error: string | null
 }
 
-/** A job's output: its tail first, then appended output streamed live until the job ends. */
-export function useJobOutput(id: string | null, tail: number): JobOutput {
+/** A job's log or output, whichever tells more unless `want` says: its tail first, then what is added until the job ends. */
+export function useJobOutput(id: string, tail: number, want?: JobSource): JobOutput {
   const client = useClient()
   const term = useRef<Terminal>(null)
   term.current ??= new Terminal()
   const [version, setVersion] = useState(0)
-  const [job, setJob] = useState<Job | null>(null)
+  const [job, setJob] = useState<JobInfo | null>(null)
+  const [source, setSource] = useState<JobSource | null>(null)
   const [start, setStart] = useState(0)
+  const [end, setEnd] = useState(0)
   const [connected, setConnected] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -36,10 +42,11 @@ export function useJobOutput(id: string | null, tail: number): JobOutput {
     t.reset()
     setVersion((v) => v + 1)
     setJob(null)
+    setSource(null)
     setStart(0)
+    setEnd(0)
     setError(null)
     setConnected(true)
-    if (!id) return
     let stopped = false
     let stopStream = () => {}
     // at most one render per frame however fast output arrives
@@ -50,7 +57,7 @@ export function useJobOutput(id: string | null, tail: number): JobOutput {
         setVersion((v) => v + 1)
       })
     }
-    client.getJob(id, tail).then(
+    client.getJob(id, { tail, source: want }).then(
       (d) => {
         if (stopped) return
         if (!d) {
@@ -58,13 +65,16 @@ export function useJobOutput(id: string | null, tail: number): JobOutput {
           return
         }
         setJob(d.job)
+        setSource(d.source)
         setStart(d.start)
+        setEnd(d.offset)
         t.write(d.output)
         changed()
         if (d.job.state !== 'running') return
-        stopStream = client.streamJob(id, d.offset, {
-          onOutput: (data) => {
+        stopStream = client.streamJob(id, d.offset, d.source, {
+          onOutput: (data, offset) => {
             setConnected(true)
+            setEnd(offset)
             t.write(data)
             changed()
           },
@@ -82,9 +92,9 @@ export function useJobOutput(id: string | null, tail: number): JobOutput {
       stopStream()
       if (frame) cancelAnimationFrame(frame)
     }
-  }, [client, id, tail])
+  }, [client, id, tail, want])
 
-  return { term: term.current, version, job, start, connected, error }
+  return { term: term.current, version, job, source, start, end, connected, error }
 }
 
 const BLOCK = 256
@@ -99,7 +109,7 @@ const Block = memo(function Block({ text }: { text: string }) {
  * up, and offers a jump back. Finished lines render in fixed blocks so new output re-renders only the last one.
  */
 export function TerminalView({ output, onLoadMore }: { output: JobOutput; onLoadMore?: () => void }) {
-  const { term, version, start, job, connected } = output
+  const { term, version, start, end, job, source, connected } = output
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const [atEnd, setAtEnd] = useState(true)
@@ -123,12 +133,12 @@ export function TerminalView({ output, onLoadMore }: { output: JobOutput; onLoad
     return out
   }, [term, version])
 
-  // a new job starts at the bottom
+  // another job, or its other log, starts at the bottom
   useEffect(() => {
     following.current = true
     setAtEnd(true)
     cache.current = new Map()
-  }, [job?.id])
+  }, [job?.id, source])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -158,7 +168,7 @@ export function TerminalView({ output, onLoadMore }: { output: JobOutput; onLoad
           {term.dropped > 0 ? (
             <span>{term.dropped.toLocaleString()} older lines dropped to keep this view light.</span>
           ) : (
-            <span>Showing the last {formatBytes(job ? job.outputBytes - start : 0)}; {formatBytes(start)} before it.</span>
+            <span>Showing the last {formatBytes(end - start)}; {formatBytes(start)} before it.</span>
           )}
           {onLoadMore && term.dropped === 0 && (
             <button type="button" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={onLoadMore}>
@@ -175,7 +185,7 @@ export function TerminalView({ output, onLoadMore }: { output: JobOutput; onLoad
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="job-output" tabIndex={0} aria-label="Job output">
         <pre className="min-w-0 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
           {empty ? (
-            <span className="text-muted-foreground">{output.error ?? (job ? (job.state === 'running' ? 'No output yet.' : 'This job printed nothing.') : 'Loading…')}</span>
+            <span className="text-muted-foreground">{output.error ?? (job ? (source === 'log' ? 'The log is empty.' : job.state === 'running' ? 'No output yet.' : 'This job printed nothing.') : 'Loading…')}</span>
           ) : (
             <>
               {blocks.map((b) => (
