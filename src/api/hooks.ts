@@ -20,6 +20,7 @@ export const qk = {
   deployments: ['deployments'] as const,
   // under deployments so a deployments change refreshes them
   launchers: ['deployments', 'launchers'] as const,
+  deploymentUse: ['deployments', 'use'] as const,
   library: ['deployments', 'library'] as const,
   // refreshed with the deployments, which change after each reading of the engines
   deploymentHistory: (id: string, range: TimeRange) => ['deployments', 'history', id, range] as const,
@@ -137,6 +138,11 @@ export function useFleetConfig() {
 export function useDeployments() {
   const c = useClient()
   return useQuery({ queryKey: qk.deployments, queryFn: () => c.listDeployments(), meta: LIVE })
+}
+/** who and what uses each one; polled, since a finished request or a job's next result isn't announced */
+export function useDeploymentUse() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.deploymentUse, queryFn: () => c.listDeploymentUse(), refetchInterval: 5000 })
 }
 export function useDeploymentHistory(id: string, range: TimeRange) {
   const c = useClient()
@@ -341,7 +347,7 @@ export const useDeleteLauncher = () => useAction((c, id: string) => c.deleteLaun
 export const useArchiveLauncher = () => useAction((c, v: { id: string; archived: boolean }) => c.archiveLauncher(v.id, v.archived), (l) => `${l.archived ? 'Archived' : 'Unarchived'} ${l.name}`)
 export const useRotateLauncherKey = () => useAction((c, id: string) => c.rotateLauncherKey(id), (l) => `New engine key for ${l.name}; it takes effect at the next start`)
 export const useDeployLauncherModel = () => useAction((c, id: string) => c.deployLauncherModel(id), (l) => `Copying the model of ${l.name} to its nodes`)
-export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id), (l) => `Starting ${l.name}`)
+export const useStartLauncher = () => useAction((c, id: string) => c.startLauncher(id))
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')
 export const useCreateKey = () => useAction((c, v: CreateKeyInput) => c.createKey(v))
 export const useUpdateKey = () => useAction((c, v: { id: string; input: UpdateKeyInput }) => c.updateKey(v.id, v.input), (k) => `${k.name} updated`)

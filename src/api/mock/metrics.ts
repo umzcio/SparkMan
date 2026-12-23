@@ -1,4 +1,4 @@
-import type { DeploymentHistory, EngineBandKey, EnginePoint, GatewayPoint, MetricPoint, ModelTokenTotals, TimeRange, UsageReport } from '../types'
+import type { DeploymentHistory, DeploymentUse, EngineBandKey, EnginePoint, GatewayPoint, MetricPoint, ModelTokenTotals, TimeRange, UsageReport } from '../types'
 import { BAND_KEYS } from '@/lib/node-metrics'
 import { CACHE_HIT_BASE, CLOUD_PRICE_PER_M, DEFAULT_CACHE_HIT, INPUT_TOKEN_SHARE, type DeploymentSpec, type KeySpec, type NodeSpec } from './fixtures'
 import { clamp, noise, smoothNoise } from './rng'
@@ -279,5 +279,26 @@ export function deploymentHistory(seed: number, dep: DeploymentSpec, range: Time
       ttftSec: sum.requests ? sum.ttft / sum.requests : null,
       failed: n(sum.failed), refused: n(sum.refused), clientLeft: n(sum.clientLeft), preempted: n(sum.preempted),
     },
+  }
+}
+
+/** Who used a deployment in the last hour, and how fast it was; requests nobody here is named for went straight to its engine. */
+export function deploymentUse(seed: number, dep: DeploymentSpec, callers: { id: string; name: string }[], since: number, now: number): Omit<DeploymentUse, 'work'> {
+  const MIN = 60_000
+  const minutes = Array.from({ length: 60 }, (_, i) => Math.floor(now / MIN) * MIN - (59 - i) * MIN)
+  const load = minutes.map((t) => (t + MIN > since ? deploymentLoad(seed, dep, t) : null))
+  const requests = Math.round(load.reduce<number>((n, l) => n + (l ?? 0) * dep.peakRps * 60, 0))
+  const weights = callers.map((c) => 0.2 + noise(seed, dep.id, c.id, 'calls'))
+  const all = weights.reduce((a, b) => a + b, 0)
+  return {
+    deploymentId: dep.id,
+    callers: callers
+      .map((c, i) => ({ keyId: c.id, name: c.name, requests: Math.round((requests * weights[i]) / all), lastAt: now - Math.round(noise(seed, dep.id, c.id, 'last') * 5 * MIN) }))
+      .filter((c) => c.requests > 0)
+      .sort((a, b) => b.lastAt - a.lastAt),
+    direct: callers.length || !requests ? null : { requests, lastAt: now - 20_000 },
+    requests,
+    lastUsedAt: requests ? now - 5_000 : null,
+    speed: load.map((l) => (l === null ? null : Math.round(l * dep.peakTokensPerSec * dep.replicas.length * 10) / 10)),
   }
 }

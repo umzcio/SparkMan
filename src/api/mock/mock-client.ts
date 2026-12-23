@@ -8,6 +8,7 @@ import { MockSuites } from './suites'
 import { mockNetwork } from './network'
 import { mockStorage } from './storage'
 import { SimError, type Simulator } from './simulator'
+import { ownWork } from '@/lib/deployment-work'
 
 export class MockClient implements SparkManClient {
   private sim: Simulator
@@ -52,6 +53,7 @@ export class MockClient implements SparkManClient {
   listDeployments() { return this.run(() => this.sim.getDeployments()) }
   getDeploymentHistory(id: string, range: TimeRange) { return this.run(() => this.sim.getDeploymentHistory(id, range)) }
   stopDeployment(id: string) { return this.run(() => this.sim.stopDeployment(id)) }
+  listDeploymentUse() { return this.run(() => this.sim.getDeploymentUse([...ownWork({ benches: this.sim.getBenchRuns(), showcases: this.showcase.list() }), ...this.jobs.work()])) }
   listLaunchers() { return this.run(() => this.sim.getLaunchers()) }
   createLauncher(input: LauncherInput) { return this.run(() => this.sim.createLauncher(input)) }
   updateLauncher(id: string, input: LauncherInput) { return this.run(() => this.sim.updateLauncher(id, input)) }

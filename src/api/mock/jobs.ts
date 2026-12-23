@@ -1,5 +1,6 @@
 import type { Job, JobDetail, JobInfo, JobList, JobQuery, JobSource, JobStreamHandlers } from '../types'
 import { jobProgress, jobRow, listJobs, projectOf } from '../../lib/jobs'
+import type { WorkOn } from '../../lib/deployment-work'
 
 /**
  * Example background jobs for the simulator: a decode benchmark that runs while you watch (progress bars on `\r`,
@@ -98,6 +99,8 @@ interface MockJob {
   log?: string
   /** when each result came in, and how many there will be */
   results?: { times: number[]; total: number }
+  /** the deployment it runs against */
+  uses?: string
 }
 
 export class MockJobs {
@@ -112,7 +115,7 @@ export class MockJobs {
       job: { id: id(j.job.startedAt), project: projectOf(j.job.name), pid: 48_211, runnerPid: 48_190, cwd: '/srv/bench', outputBytes: j.text?.length ?? 0, ...j.job },
     })
     this.jobs = [
-      make({ job: { name: 'decode benchmark (4 nodes)', command: ['bash', 'bench/decode.sh', '--replica', '4', '--prompts', '512,2048,8192'], startedAt: now - 25_000, state: 'running' }, steps: benchSteps() }),
+      make({ job: { name: 'decode benchmark (4 nodes)', command: ['bash', 'bench/decode.sh', '--replica', '4', '--prompts', '512,2048,8192'], startedAt: now - 25_000, state: 'running' }, steps: benchSteps(), uses: 'dep-deepseek' }),
       make({
         job: { name: 'Nova 2x: speed suite, then the agent suite (waits for the copy to spark-07)', command: ['bash', 'chains/nova-after-copy.sh'], startedAt: now - 7 * HOUR, state: 'running', lastOutputAt: now - 7 * HOUR + 4000 },
         text: 'waiting for /srv/stage/nova.done\n',
@@ -122,7 +125,7 @@ export class MockJobs {
           name: 'Atlas 2x: agent suite again with a 3-hour limit per task, 89 tasks, 6 at a time', command: ['bash', 'chains/atlas-agent.sh', '--tasks', '89', '--parallel', '6'], startedAt: now - 14 * HOUR, state: 'running',
           step: 'agent suite, part 2 of 2', log: { file: '/srv/evals/atlas-2x/run.log', bytes: agentLog().length, writtenAt: now - 12 * MIN, main: true },
         },
-        text: 'server ready after 6m 40s\nagent suite: results in /srv/evals/atlas-2x\n', log: agentLog(), results: { times: RESULTS_MIN.map((m) => now - m * MIN), total: 89 },
+        text: 'server ready after 6m 40s\nagent suite: results in /srv/evals/atlas-2x\n', log: agentLog(), results: { times: RESULTS_MIN.map((m) => now - m * MIN), total: 89 }, uses: 'dep-qwen235',
       }),
       make({
         job: { name: 'prefill sweep', command: ['bash', 'bench/prefill.sh', '--sizes', '1k,8k,32k,128k'], startedAt: now - 50 * MIN, state: 'lost' },
@@ -168,6 +171,14 @@ export class MockJobs {
     const l = listJobs(this.jobs.map((m) => this.snapshot(m, now).job), q, now)
     const rows = (jobs: JobInfo[]): Job[] => jobs.map(jobRow)
     return { ...l, running: rows(l.running), finished: rows(l.finished), last: l.last && jobRow(l.last) }
+  }
+
+  /** the running ones that use a model, by its deployment */
+  work(now = Date.now()): WorkOn[] {
+    return this.jobs.flatMap((m) => {
+      const { job } = this.snapshot(m, now)
+      return m.uses && job.state === 'running' ? [{ deploymentId: m.uses, work: { kind: 'job', id: job.id, name: job.name, startedAt: job.startedAt, progress: job.progress ?? null, jobId: job.id } }] : []
+    })
   }
 
   detail(id: string, opts: { tail?: number; source?: JobSource } = {}, now = Date.now()): JobDetail | null {

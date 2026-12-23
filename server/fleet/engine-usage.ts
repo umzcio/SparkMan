@@ -59,6 +59,7 @@ const FIELDS = ['prompt', 'cached', 'generated', 'requests'] as const
 export class EngineUsage {
   private db: DatabaseSync
   private last = new Map<string, EngineCounts>()
+  private busyAt: Map<string, number>
   private trimmed = 0
 
   constructor(db: DatabaseSync) {
@@ -68,6 +69,13 @@ export class EngineUsage {
       prompt INTEGER NOT NULL, cached INTEGER NOT NULL, generated INTEGER NOT NULL, requests INTEGER NOT NULL,
       PRIMARY KEY (slot, deployment_id)
     )`)
+    const busy = db.prepare('SELECT deployment_id AS id, max(slot) AS t FROM engine_usage WHERE requests > 0 OR generated > 0 GROUP BY deployment_id').all() as { id: string; t: number }[]
+    this.busyAt = new Map(busy.map((r) => [r.id, r.t]))
+  }
+
+  /** when an engine last answered anyone, as far back as its counts are kept; null = not in that time */
+  lastBusy(deploymentId: string): number | null {
+    return this.busyAt.get(deploymentId) ?? null
   }
 
   /**
@@ -86,6 +94,7 @@ export class EngineUsage {
     const restarted = FIELDS.some((f) => counts[f] < prev[f])
     const d = Object.fromEntries(FIELDS.map((f) => [f, Math.round(restarted ? counts[f] : counts[f] - prev[f])])) as unknown as EngineCounts
     if (!FIELDS.some((f) => d[f] > 0)) return
+    if (d.requests > 0 || d.generated > 0) this.busyAt.set(deploymentId, t)
     this.db
       .prepare(`INSERT INTO engine_usage (slot, deployment_id, model, prompt, cached, generated, requests) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (slot, deployment_id) DO UPDATE SET model = excluded.model, prompt = prompt + excluded.prompt,

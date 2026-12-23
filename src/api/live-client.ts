@@ -1,6 +1,6 @@
 import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
-  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, FleetTemps, GatewayInfo, GatewayPoint, GatewayRoute,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, DeploymentHistory, DeploymentUse, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, FleetTemps, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, JobDetail, JobInfo, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
   SparkToolEnvelope, ShowcaseDelta, ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState,
 } from './types'
@@ -17,7 +17,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   listNodes: 'nodes', getNode: 'nodes', getNodeMetrics: 'nodes', getTemperatures: 'nodes', getNodeProcesses: 'nodes', getNodeInventory: 'nodes', getNodeHealth: 'nodes',
   rebootNode: 'nodes', setNodeDrained: 'nodes', setNodeMaintenance: 'nodes', runDiagnostics: 'nodes', collectBundle: 'nodes', getFleetSummary: 'nodes', getFleetConfig: 'nodes',
   listActivity: 'nodes',
-  listDeployments: 'deployments', getDeploymentHistory: 'deployments', stopDeployment: 'deployments',
+  listDeployments: 'deployments', getDeploymentHistory: 'deployments', stopDeployment: 'deployments', listDeploymentUse: 'deployments',
   listLaunchers: 'deployments', createLauncher: 'deployments', updateLauncher: 'deployments', deleteLauncher: 'deployments', startLauncher: 'deployments', archiveLauncher: 'deployments', rotateLauncherKey: 'deployments', getLauncherLog: 'deployments', deployLauncherModel: 'deployments', listLibrary: 'deployments',
   getGatewayInfo: 'gateway', getGatewaySeries: 'gateway', listRoutes: 'gateway',
   getUsage: 'usage',
@@ -283,6 +283,10 @@ export class LiveClient implements SparkManClient {
 
   async stopDeployment(id: string): Promise<void> {
     await call('POST', `/api/fleet/deployments/${enc(id)}/stop`)
+  }
+
+  listDeploymentUse(): Promise<DeploymentUse[]> {
+    return call('GET', '/api/fleet/deployments/use')
   }
 
   listLaunchers(): Promise<Launcher[]> {

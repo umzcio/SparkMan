@@ -152,6 +152,11 @@ export class GatewayDb {
     }))
   }
 
+  /** what each key is called, revoked ones too */
+  keyNames(): Map<string, string> {
+    return new Map((this.db.prepare('SELECT id, name FROM keys').all() as { id: string; name: string }[]).map((k) => [k.id, k.name]))
+  }
+
   /** The live key for a bearer secret, or null. `rpm` 0 = no limit; `models` null = every model. */
   authenticate(secret: string): { id: string; name: string; rpm: number; models: string[] | null } | null {
     if (!secret.startsWith(KEY_PREFIX)) return null
@@ -184,6 +189,12 @@ export class GatewayDb {
     return this.rows(this.db
       .prepare('SELECT ts, key_id, model, deployment_id, node_id, path, status, latency_ms, ttft_ms, prompt_tokens, cached_tokens, completion_tokens, error FROM requests WHERE ts >= ? AND ts < ? AND ts + latency_ms >= ? AND ts + latency_ms < ? ORDER BY ts')
       .all(from - MAX_REQUEST_MS, to, from, to) as Record<string, unknown>[])
+  }
+
+  /** When each deployment's latest request ended. This reads every request kept, so ask once. */
+  lastEnded(): Map<string, number> {
+    const rows = this.db.prepare('SELECT deployment_id AS id, max(ts + latency_ms) AS t FROM requests WHERE deployment_id IS NOT NULL GROUP BY deployment_id').all() as { id: string; t: number }[]
+    return new Map(rows.map((r) => [r.id, r.t]))
   }
 
   private rows(rows: Record<string, unknown>[]): RequestRow[] {

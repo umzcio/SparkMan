@@ -1,8 +1,7 @@
-import { Link } from '@tanstack/react-router'
-import { Boxes, Clock, Gauge, Hourglass, MemoryStick, Play, Recycle, ScrollText, Sparkles } from 'lucide-react'
-import { useState } from 'react'
-import { useDeploymentHistory, useDeployments, useLaunchers } from '@/api/hooks'
-import type { Deployment, DeploymentHistory, Launcher, TimeRange } from '@/api/types'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { Boxes, Clock, Gauge, Hourglass, MemoryStick, Pencil, Play, Recycle, ScrollText, Sparkles } from 'lucide-react'
+import { useDeploymentHistory, useDeployments, useLaunchers, useNodes } from '@/api/hooks'
+import type { Deployment, DeploymentHistory, TimeRange } from '@/api/types'
 import { LiveBadge } from '@/components/live-badge'
 import { MetricChart } from '@/components/metric-chart'
 import { NodesChain } from '@/components/nodes-chain'
@@ -13,15 +12,23 @@ import { Ticker } from '@/components/ticker'
 import { TimeRangeToggle } from '@/components/time-range-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatDateTime, formatDuration, formatNumber, formatPercent, formatTokS } from '@/lib/format'
 import { stagger } from '@/lib/motion'
+import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
+import { baseName, canStart, fleetOf, mayStart, setupOf, stateOf } from './data'
 import { DeploymentStatusText } from './deployment-status'
-import { LauncherLogSheet } from './launchers'
+import { Doing } from './doing'
+import { useLauncherActions } from './launcher-actions'
+import { SetUpOn, SetupAndNotes } from './launcher-setup'
+import { StartButton } from './launchers'
+import { useStopDialog } from './stop-dialog'
 import { TroubleCard } from './trouble-card'
 
 const DASH = '—'
+const NOBODY = new Map<string, never>()
 const count = (v: number | null | undefined) => (v == null ? DASH : formatNumber(v))
 const seconds = (v: number | null | undefined) => (v == null ? DASH : formatDuration(v * 1000))
 
@@ -97,14 +104,25 @@ function Charts({ d, h, range }: { d: Deployment | undefined; h: DeploymentHisto
 
 /** One deployment (or launcher, running or not): what its engine is doing, and how that went over time. */
 export function DeploymentDetailPage({ id, range, onRange }: { id: string; range: TimeRange; onRange: (r: TimeRange) => void }) {
+  const nodes = useNodes()
   const deployments = useDeployments()
   const launchers = useLaunchers()
   const history = useDeploymentHistory(id, range)
-  const [logOf, setLogOf] = useState<Launcher | null>(null)
+  const now = useNow(5000)
+  const navigate = useNavigate()
   const d = deployments.data?.find((x) => x.id === id)
   const l = launchers.data?.find((x) => x.id === id)
   const known = deployments.isSuccess && launchers.isSuccess && history.isSuccess
-  const crumbs = [{ label: 'AI Gateway', to: '/gateway' as const }, { label: 'Deployments', to: '/deployments' as const }, { label: d?.displayName ?? l?.name ?? id }]
+  const name = l ? baseName(l.name) : (d?.displayName ?? id)
+  const crumbs = [{ label: 'AI Gateway', to: '/gateway' as const }, { label: 'Deployments', to: '/deployments' as const }, { label: name }]
+  const fleet = nodes.data && deployments.data && launchers.data ? fleetOf(nodes.data, deployments.data, launchers.data) : null
+  const act = useLauncherActions(fleet, () => void navigate({ to: '/deployments' }))
+  // only to clean up after a failed start, which nobody uses
+  const { stop, dialog } = useStopDialog([], NOBODY, now)
+  const up = fleet?.up.find((u) => u.d.id === id)
+  // a launcher that doesn't run (known once the deployments are): where it could, then how it is set up
+  const idle = l && deployments.data && !d ? l : null
+  const places = idle ? setupOf(idle, launchers.data!) : []
 
   if (known && !d && !l && history.data.since === null) {
     return (
@@ -127,7 +145,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
 
   const facts = [
     d?.engine ?? null, d && d.model !== d.displayName ? d.model : null, d?.quant || null, d ? `:${d.port}` : null,
-    d?.contextLength ? `${formatCompact(d.contextLength)} context` : null, d ? `since ${formatDateTime(d.createdAt)}` : null,
+    d?.contextLength ? `${formatCompact(d.contextLength)} context` : null, d?.memoryGBPerNode ? `${d.memoryGBPerNode} GB per node` : null, d ? `since ${formatDateTime(d.createdAt)}` : null,
   ].filter(Boolean)
   // these have no metrics for SparkMan to read
   const silent = d?.engine === 'Ollama' || d?.engine === 'llama-swap'
@@ -142,11 +160,15 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
             <span className="grid size-10 place-items-center rounded-xl border bg-card">
               <Boxes className="size-5" />
             </span>
-            <span className="min-w-0 break-words">{d?.displayName ?? l?.name ?? id}</span>
-            {(d || known) && (
-              <Badge variant="outline">
-                <DeploymentStatusText status={d?.status ?? 'stopped'} />
-              </Badge>
+            <span className="min-w-0 break-words">{name}</span>
+            {idle ? (
+              <Badge variant="outline">{idle.archived ? 'Archived' : 'Idle'}</Badge>
+            ) : (
+              (up || (known && !d)) && (
+                <Badge variant="outline">
+                  <DeploymentStatusText up={up ?? null} />
+                </Badge>
+              )
             )}
           </span>
         }
@@ -160,10 +182,17 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
         }
         actions={
           <>
-            <LiveBadge live />
-            <TimeRangeToggle value={range} onChange={onRange} />
+            {d && <LiveBadge live />}
+            {(d || history.data?.since != null) && <TimeRangeToggle value={range} onChange={onRange} />}
+            {idle && fleet && places.some((p) => canStart(p, fleet) || mayStart(p, fleet)) && <StartButton places={places} fleet={fleet} act={act} />}
+            {idle && (
+              <Button size="sm" variant="outline" onClick={() => act.edit(idle)}>
+                <Pencil />
+                Edit
+              </Button>
+            )}
             {l && (
-              <Button size="sm" variant="outline" onClick={() => setLogOf(l)}>
+              <Button size="sm" variant="outline" onClick={() => act.log(l)}>
                 <ScrollText />
                 Show log
               </Button>
@@ -172,6 +201,13 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
         }
       />
       <PageBody>
+        {up && fleet && stateOf(up) !== 'serving' && (
+          <Card className="px-4 py-3">
+            <Doing u={up} fleet={fleet} now={now} act={act} onStop={stop} />
+          </Card>
+        )}
+        {idle && fleet && <SetUpOn places={places} current={id} fleet={fleet} act={act} now={now} />}
+        {idle && <SetupAndNotes l={idle} />}
         <QueryState
           query={history}
           skeleton={
@@ -203,6 +239,11 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
                   {h.since !== null && ` History is kept for 30 days and starts ${formatDateTime(h.since)}.`}
                 </p>
               </>
+            ) : idle ? (
+              // one that never served has nothing to say here
+              h.since !== null && (
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">Not serving in this range. Its history starts {formatDateTime(h.since)}; pick a longer range to see how it ran.</p>
+              )
             ) : (
               <EmptyState
                 title={h.since === null ? 'No history yet' : 'Not serving in this range'}
@@ -215,8 +256,10 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
             )
           }
         </QueryState>
+        {l && d && <SetupAndNotes l={l} />}
       </PageBody>
-      <LauncherLogSheet launcher={logOf} onClose={() => setLogOf(null)} />
+      {act.dialogs}
+      {dialog}
     </>
   )
 }

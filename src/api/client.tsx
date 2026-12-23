@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary, FleetTemps,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState, Deployment, DeploymentHistory, DeploymentUse, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary, FleetTemps,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, JobDetail, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
   ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers,
@@ -35,6 +35,8 @@ export interface SparkManClient {
   /** what a deployment's engine reported over a range: queue, KV cache, speed, cache hits, failures */
   getDeploymentHistory(id: string, range: TimeRange): Promise<DeploymentHistory>
   stopDeployment(id: string): Promise<void>
+  /** who and what uses each deployment, and its speed over the last hour */
+  listDeploymentUse(): Promise<DeploymentUse[]>
   /** models started by the user's own scripts (Deployments → Launchers) */
   listLaunchers(): Promise<Launcher[]>
   createLauncher(input: LauncherInput): Promise<Launcher>

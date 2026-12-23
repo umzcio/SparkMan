@@ -29,8 +29,7 @@ test('failed API requests show the error state with retry', async ({ page }) => 
   await page.getByRole('switch', { name: 'Fail API requests' }).click()
   await expect(page.getByRole('switch', { name: 'Fail API requests' })).toBeChecked()
   await page.getByRole('link', { name: 'Deployments', exact: true }).click()
-  // the deployments table and the launchers each show their own error
-  await expect(page.getByText('Couldn’t load data')).toHaveCount(2)
+  await expect(page.getByText('Couldn’t load data')).toHaveCount(1)
   await expect(page.getByText('Simulated API failure (Settings → Simulator)').first()).toBeVisible()
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await page.getByTestId('settings-nav-simulator').click()

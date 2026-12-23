@@ -51,7 +51,6 @@ match, and the commit is tagged `v<version>`.
   retries they cause rise by 100. The incident names the port and the counters. Read from the driver every 30 s.
 - Network: the node table has each node's **RDMA errors since boot** by port, 0 when there are none and a dash when the
   node doesn't report the counters.
-- Deployments: **Queue** (requests running and waiting) and **KV** (share of the KV cache they hold) columns.
 - Benchmarks: a second decode speed, **prose at temperature 1**, beside code at temperature 0. The speed suite measures it
   at 1, 2 and 4 streams after everything it already ran (75 rounds instead of 66), and the leaderboard's Speed tab, a
   build's page, Compare and the site table show it. Code at 0 is where drafted tokens are easiest to guess, so prose at 1
@@ -183,6 +182,20 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- **Deployments: a new page with two tabs.** **Running** has every node once, with the model on it and who uses it: people and
+  tools by the name of their API key (requests in the last hour, when the last one ended), a job on this host with its
+  progress, SparkMan's own benches, or requests that skipped the gateway. Beside that, its speed over the last hour and
+  how long it has been up. A model that is being copied, starts, stops, went down or failed says so in its row, with
+  **Start again** and **Clean up** after a failure. Nodes without a model are listed as free, busy (memory in use though
+  no launcher runs there) or away. **Launchers** has what isn't running: what can start now first, then what needs a node
+  that is in use, and by what. Launchers that run the same script on other nodes share a line, and **Start on** picks the
+  place. Search looks in names, notes, folders and nodes.
+- Deployments: the **Stop** question names who loses the model: the job using it and how far that is, or the API keys that
+  called it in the last hour. Starting a launcher on a node that also runs Ollama, or that is busy already, now asks
+  first.
+- Deployments: a launcher's page shows where it can run, its setup and its notes, whether it runs or not. Deployments that
+  SparkMan didn't start have no Stop button; it never worked for them, except for llama-swap, which keeps it. API:
+  `GET /api/fleet/deployments/use`, and `stoppable: false` on those deployments.
 - Jobs: running jobs are on top with their full names, finished ones below with a search and filters by project and result.
   A job that someone stopped (Ctrl-C, SIGTERM or a hangup) shows as **stopped**, not as failed. `pnpm job list` has the
   new state and a progress column, and puts running jobs first. API: `GET /api/fleet/jobs` returns the running jobs and the
@@ -221,9 +234,7 @@ match, and the commit is tagged `v<version>`.
   hash-check error, the cancel and restart notes, the toast and the activity lines name the copy the same way. The
   API route (`POST /api/fleet/launchers/:id/deploy`) is unchanged. The launcher menu is wide enough to keep each
   action on one line.
-- Deployments: with nothing deployed, the page points to **Add launcher**, now the one way to put a model on the
-  fleet.
-
+- Deployments: **Add launcher** is now the one way to put a model on the fleet.
 - API keys: the rate limit is optional and new keys default to none. It's a number you type (1–100,000 requests
   per minute) instead of a choice of 60–600, and **Edit** changes it on an existing key; the change applies to the
   key's next request. The keys table gains a `models` column, added

@@ -1,5 +1,5 @@
 import type {
-  AlertLimit, AlertRule, CatalogModel, Engine, IncidentSeverity, NodeModel, OsInfo, Replica, UpdateRing, ActivityKind, FirmwareUpdate,
+  AlertLimit, AlertRule, CatalogModel, Engine, IncidentSeverity, NodeModel, OsInfo, Replica, UpdateRing, ActivityKind, FirmwareUpdate, LauncherInput,
 } from '../types'
 
 export const SIM_SEED = 1729
@@ -112,6 +112,29 @@ export const DEPLOYMENT_SPECS: DeploymentSpec[] = [
   { id: 'dep-qwen36', model: 'qwen3.6-35b-a3b', engine: 'Ollama', replicas: [{ id: 'rep-qwen36', nodeIds: ['dell-01'] }], memoryGBPerNode: 30, trafficWeight: 0.7, peakTokensPerSec: 1200, peakRps: 2.6, createdAgoMs: 6 * DAY },
   { id: 'dep-mistral24', model: 'mistral-small-3.2-24b', engine: 'vLLM', replicas: [{ id: 'rep-mistral24', nodeIds: ['dell-02'] }], memoryGBPerNode: 70, trafficWeight: 0.35, peakTokensPerSec: 900, peakRps: 1.5, createdAgoMs: 9 * DAY },
   { id: 'dep-deepseek', model: 'deepseek-v3.1', engine: 'SGLang', replicas: [{ id: 'grp-lab', nodeIds: ['gx10-01', 'gx10-02', 'gx10-03', 'gx10-04'] }], memoryGBPerNode: 104, trafficWeight: 0.25, peakTokensPerSec: 600, peakRps: 0.6, createdAgoMs: 4 * DAY },
+]
+
+/** keys that ask each deployment something; the ones left out get requests straight to their engine */
+export const CALLERS: Record<string, string[]> = {
+  'dep-qwen235': ['key-claude'],
+  'dep-gptoss120': ['key-claude', 'key-codex', 'key-opencode', 'key-cursor'],
+  'dep-qwencoder': ['key-ci', 'key-continue'],
+  'dep-llama8b': ['key-opencode'],
+  'dep-qwen36': ['key-codex', 'key-cursor'],
+}
+
+export type LauncherSpec = Pick<LauncherInput, 'name' | 'nodeIds' | 'dir' | 'notes'> & Partial<Pick<LauncherInput, 'stopScript' | 'port' | 'sudo' | 'model' | 'engineKey'>> & { id: string; lastStartedAgoMs: number | null; archived?: boolean }
+
+/** example launchers; two of the setups are there once per place they can run on */
+export const LAUNCHER_SPECS: LauncherSpec[] = [
+  { id: 'ln-nova-a', name: 'Nova 70B 2x (TensorFold, spark-01 + spark-02)', nodeIds: ['spark-01', 'spark-02'], dir: '~/nova', notes: 'Fastest at one request at a time.\nThe first start on a node copies 42 GB.', model: { key: 'Example__example-70B-NVFP4', dir: '~/models/example-70B-NVFP4' }, engineKey: true, lastStartedAgoMs: 2 * DAY },
+  { id: 'ln-nova-b', name: 'Nova 70B 2x (TensorFold, dell-01 + dell-02)', nodeIds: ['dell-01', 'dell-02'], dir: '~/nova', notes: '', model: { key: 'Example__example-70B-NVFP4', dir: '~/models/example-70B-NVFP4' }, engineKey: true, lastStartedAgoMs: 9 * DAY },
+  { id: 'ln-orion-a', name: 'Orion 120B (vLLM, spark-05)', nodeIds: ['spark-05'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: 5 * DAY },
+  { id: 'ln-orion-b', name: 'Orion 120B (vLLM, spark-06)', nodeIds: ['spark-06'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: 6 * DAY },
+  { id: 'ln-orion-c', name: 'Orion 120B (vLLM, dell-02)', nodeIds: ['dell-02'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: null },
+  { id: 'ln-atlas', name: 'Atlas 400B 4x (vLLM)', nodeIds: ['gx10-01', 'gx10-02', 'gx10-03', 'gx10-04'], dir: '~/atlas-vllm', notes: 'Takes about 9 minutes to load.', port: 8000, lastStartedAgoMs: 4 * DAY + 3_600_000 },
+  { id: 'ln-swap', name: 'Small models (llama-swap)', nodeIds: ['spark-04'], dir: '/opt/llama-swap', notes: 'Loads each model when it is asked for.', stopScript: null, port: 9090, sudo: true, lastStartedAgoMs: 21 * DAY },
+  { id: 'ln-nova-old', name: 'Nova 70B 2x, first build', nodeIds: ['spark-01', 'spark-02'], dir: '~/nova-old', notes: '', lastStartedAgoMs: 40 * DAY, archived: true },
 ]
 
 export interface KeySpec {

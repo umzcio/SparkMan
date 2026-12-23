@@ -6,6 +6,7 @@ import type {
   ActivityEvent, FleetNode, FleetSummary, FleetTemps, GpuProcess, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, MetricPoint, NodeHealth, SavedLogSearch,
   NodeInventory, NodeLiveStats, NodeStatus, SimEvent, SparkToolEnvelope, TimeRange, Topic,
 } from '../../src/api/types.ts'
+import { ownWork } from '../../src/lib/deployment-work.ts'
 import { singleReading } from '../../src/lib/node-metrics.ts'
 import type { FleetConfigResolved, FleetHost } from './config.ts'
 import type { FleetDb } from './db.ts'
@@ -17,6 +18,7 @@ import { CoolingManager } from './cooling.ts'
 import { NetworkManager } from './network.ts'
 import { StorageManager } from './storage.ts'
 import { DeploymentManager } from './deployments.ts'
+import { DeploymentUses } from './deployment-use.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { deploymentRates, recentTokensPerSec } from '../gateway/stats.ts'
 import { BenchManager, type ResolvedTarget } from '../bench/manager.ts'
@@ -221,6 +223,7 @@ export class FleetService {
           },
           activity: (text, nodeId) => this.db.addActivity('deploy', text, nodeId),
           changed: (topic) => this.changed(topic),
+          refreshed: () => this.uses?.watch(),
         }, db, gw, {
           now: this.now,
           keys: opts.engineKeys ?? new EngineKeys(),
@@ -266,6 +269,7 @@ export class FleetService {
       ? new LeaderboardService({ dir: lb.dir, results: this.results, logos: this.logos, groups: () => this.cfg.groups })
       : null
     this.suites = this.deployments && opts.suite ? this.makeSuites(opts.suite) : null
+    this.uses = gw && this.deployments ? new DeploymentUses({ deployments: this.deployments, jobs: this.jobs, own: () => ownWork({ suites: this.suites?.list(), benches: this.benches?.list(), showcases: this.showcase?.list() }) }, gw, { now: this.now }) : null
     for (const host of cfg.hosts) {
       this.nodes.set(host.id, {
         host, facts: null, prev: null, last: null, point: null, lastSeen: 0, child: null, retryMs: 2000, restartTimer: null,
@@ -291,6 +295,8 @@ export class FleetService {
   readonly leaderboard: LeaderboardService | null
   /** Run full suite (needs launchers and the suite's settings) */
   readonly suites: SuiteManager | null
+  /** who and what uses each deployment */
+  readonly uses: DeploymentUses | null
 
   private makeSuites(o: NonNullable<FleetServiceOptions['suite']>): SuiteManager {
     const dm = this.deployments!

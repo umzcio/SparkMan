@@ -4,7 +4,7 @@ import { logQueryWindow, parseLogQuery } from '@/lib/log-query'
 import { BENCH_KIND_LABEL, CONCURRENCY_OPTIONS, CONTEXT_SIZES, MAX_TOKENS_RANGE, QUALITY_CATEGORIES, fittingContextSizes, samplingProblem } from '@/lib/bench'
 import type {
   BenchResultRecord,
-  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentHistory, DeploymentStatus, FailureInjection,
+  ActivityEvent, ActivityKind, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchConfig, BenchKind, BenchRun, BenchScope, BenchRunFilter, BenchStatus, CoolingPoint, CoolingState, Deployment, DeploymentHistory, DeploymentStatus, DeploymentUse, FailureInjection,
   FirmwareUpdate, FleetNode, FleetSummary, FleetTemps, GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, HealthCheck, Incident,
   Launcher, LauncherInput, LauncherState, LibraryEntry, LogFacetKey, LogFacets, LogFields, LogLine, LogPatternResult, LogQueryInput, LogQueryResult, SavedLogSearch, MetricPoint, NodeHealth, NodeInventory, NodeStatus, NodeUpdateStatus, OsInfo, Rollout,
   Replica, RolloutStep, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, Topic, UsageReport,
@@ -13,16 +13,17 @@ import { GATEWAY_TARGET } from '../types'
 import { CoolingSim } from './cooling'
 import { partialResult, planBench, planGatewayBench, type BenchPlan } from './bench'
 import {
-  ACTIVITY_SPECS, ALERT_RULES, APT_PENDING, BASE_OS, DEPLOYMENT_SPECS, ENGINE_PORT, FIRMWARE_PENDING, FLEET_CONFIG,
-  GATEWAY_BASE_URL, INCIDENT_SPECS, KEY_SPECS, MODEL_CATALOG, NODE_SPECS, PACKAGES, RINGS, ROLLOUT_HISTORY, SIM_SEED,
+  ACTIVITY_SPECS, ALERT_RULES, APT_PENDING, BASE_OS, CALLERS, DEPLOYMENT_SPECS, ENGINE_PORT, FIRMWARE_PENDING, FLEET_CONFIG,
+  GATEWAY_BASE_URL, INCIDENT_SPECS, KEY_SPECS, LAUNCHER_SPECS, MODEL_CATALOG, NODE_SPECS, PACKAGES, RINGS, ROLLOUT_HISTORY, SIM_SEED,
   TARGET_OS, type DeploymentSpec, type NodeSpec,
 } from './fixtures'
 import { logHistogram, queryLogs, type LogWindow, type LogWorld } from './logs'
 import {
-  RANGE_MS, deploymentHistory, deploymentLoad, engineSample, gatewayPoint, gatewaySeries, isOffline, nodeSeries, sampleNode, usageReport,
+  RANGE_MS, deploymentHistory, deploymentLoad, deploymentUse, engineSample, gatewayPoint, gatewaySeries, isOffline, nodeSeries, sampleNode, usageReport,
   type MetricWorld, type Outage,
 } from './metrics'
 import { hash, mulberry32, noise } from './rng'
+import type { WorkOn } from '@/lib/deployment-work'
 
 export const REBOOT_MS = 20_000
 export const DEPLOY_PENDING_MS = 3_000
@@ -148,6 +149,11 @@ export class Simulator {
     }
 
     this.deployments = DEPLOYMENT_SPECS.map((d) => ({ ...clone(d), status: 'serving', statusSince: now - d.createdAgoMs, createdAt: now - d.createdAgoMs }))
+
+    this.launchers = LAUNCHER_SPECS.map(({ lastStartedAgoMs, archived = false, ...l }) => ({
+      startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, model: null, engineKey: false, ...clone(l),
+      state: 'idle', detail: null, startedAt: null, models: [], engine: 'Script', contextLength: 0, lastStartedAt: lastStartedAgoMs === null ? null : now - lastStartedAgoMs, archived, deploy: null, engineKeySet: l.engineKey === true,
+    }))
 
     this.keys = KEY_SPECS.map((k) => ({
       id: k.id,
@@ -437,8 +443,11 @@ export class Simulator {
     if (l.state !== 'idle' && l.state !== 'failed') throw new SimError('conflict', `${l.name} is ${l.state}`)
     for (const n of l.nodeIds) {
       const node = this.requireNode(n)
-      if (node.deploymentId) throw new SimError('conflict', `${n} is serving ${node.deploymentId}; stop it first`)
       if (node.status === 'offline' || node.status === 'rebooting') throw new SimError('conflict', `${n} is ${node.status}`)
+      if (node.drained) throw new SimError('conflict', `${n} is drained`)
+      // Ollama loads on demand, so it shares a node instead of holding it
+      const held = this.deploymentsOn(n).find((d) => d.engine !== 'Ollama')
+      if (held) throw new SimError('conflict', `${n} is serving ${held.id}; stop it first`)
     }
     const now = this.now()
     this.deployments.push({
@@ -504,6 +513,14 @@ export class Simulator {
     if (d) return deploymentHistory(this.seed, d, range, d.status === 'serving' ? d.createdAt : this.now(), this.now())
     const none = deploymentHistory(this.seed, { ...DEPLOYMENT_SPECS[0], id, engine: 'Ollama' }, range, this.now(), this.now())
     return { ...none, deploymentId: id }
+  }
+
+  /** who and what uses each deployment; `work` = the jobs and runs going on now */
+  getDeploymentUse(work: WorkOn[] = []): DeploymentUse[] {
+    return this.deployments.filter((d) => d.status !== 'stopped').map((d) => ({
+      ...deploymentUse(this.seed, d, this.keys.filter((k) => k.revokedAt === null && CALLERS[d.id]?.includes(k.id)), d.status === 'serving' ? d.createdAt : this.now(), this.now()),
+      work: work.filter((w) => w.deploymentId === d.id).map((w) => w.work),
+    }))
   }
 
   getGatewayInfo(): GatewayInfo {
@@ -1165,7 +1182,9 @@ export class Simulator {
   }
 
   private activeDepFor(nodeId: string): SimDeployment | null {
-    return this.deploymentsOn(nodeId)[0] ?? null
+    // the model that holds the node, ahead of an Ollama sharing it
+    const on = this.deploymentsOn(nodeId)
+    return on.find((d) => d.engine !== 'Ollama') ?? on[0] ?? null
   }
 
   private servingSpecs(): DeploymentSpec[] {
@@ -1259,7 +1278,9 @@ export class Simulator {
       memoryGBPerNode: d.memoryGBPerNode,
       createdAt: d.createdAt,
       tokensPerSec: load * d.peakTokensPerSec * d.replicas.length,
+      tokensPerSecFrom: d.engine === 'Ollama' ? 'gateway' : 'engine',
       requestsPerSec: load * d.peakRps,
+      decodeTokensPerSec: CALLERS[d.id] ? 24 + 40 * noise(this.seed, d.id, 'decode') : null,
       running: engine?.running ?? null,
       waiting: engine?.waiting ?? null,
       background: engine && d.engine === 'TensorFold' ? 3 + Math.round(30 * noise(this.seed, d.id, 'background', Math.floor(this.now() / 60_000))) : null,

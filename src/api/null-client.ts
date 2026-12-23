@@ -2,7 +2,7 @@ import { DEFAULT_POLICY, DEFAULT_RACK_POLICY } from '@/lib/cooling'
 import { logQueryWindow } from '@/lib/log-query'
 import type { ClientEvent, FleetConfig, SparkManClient } from './client'
 import type {
-  SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, DeploymentHistory, NetworkState, StorageState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary, FleetTemps,
+  SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, BenchRun, CoolingPoint, CoolingState, Deployment, DeploymentHistory, DeploymentUse, NetworkState, StorageState, FailureInjection, Launcher, LibraryEntry, FleetNode, FleetSummary, FleetTemps,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, JobDetail, JobList, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth, NodeInventory,
   NodeUpdateStatus, Rollout, SparkToolEnvelope, TimeRange, UsageReport,
   ShowcaseSession,
@@ -43,6 +43,7 @@ export class NullClient implements SparkManClient {
   async listDeployments(): Promise<Deployment[]> { return [] }
   getDeploymentHistory(): Promise<DeploymentHistory> { return notConnected('Deployments') }
   stopDeployment(): Promise<void> { return notConnected('Deployments') }
+  async listDeploymentUse(): Promise<DeploymentUse[]> { return [] }
   async listLaunchers(): Promise<Launcher[]> { return [] }
   createLauncher(): Promise<Launcher> { return notConnected('Deployments') }
   updateLauncher(): Promise<Launcher> { return notConnected('Deployments') }

@@ -125,6 +125,46 @@ export interface Deployment {
   kvPct?: number | null
   /** set when the user's launch scripts run it */
   launcherId?: string
+  /** false: started on the node itself, so SparkMan can't stop it */
+  stoppable?: boolean
+}
+
+/** work SparkMan knows the start of that a deployment is up for: a job on this host, or a run of SparkMan's own */
+export interface DeploymentWork {
+  kind: 'job' | 'suite' | 'bench' | 'showcase'
+  id: string
+  name: string
+  startedAt: number
+  /** results in and how many there will be, for work that counts them */
+  progress: JobProgress | null
+  /** its page: a job's id for the Jobs page, null for work that has none */
+  jobId: string | null
+}
+
+/** who asked a deployment something in the last hour: a gateway key, by its name */
+export interface DeploymentCaller {
+  keyId: string
+  name: string
+  requests: number
+  /** when its latest finished request ended */
+  lastAt: number
+}
+
+/** Who and what uses one deployment (GET /fleet/deployments/use). */
+export interface DeploymentUse {
+  deploymentId: string
+  /** the oldest first */
+  work: DeploymentWork[]
+  /** the latest first */
+  callers: DeploymentCaller[]
+  /** last hour's requests that skipped the gateway, so nobody's name is on them; null when there were none */
+  direct: { requests: number; lastAt: number } | null
+  /** finished in the last hour, whoever sent them */
+  requests: number
+  /** the last time it answered anyone, as far back as 30 days; null = not in that time */
+  lastUsedAt: number | null
+  /** tokens per second over the last hour, a value a minute, the latest last; null where there is no reading */
+  speed: (number | null)[]
 }
 
 /** what a deployment's engine reports over time */

@@ -1,10 +1,11 @@
-import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useStorage, useUsage } from '@/api/hooks'
+import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLaunchers, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useStorage, useUsage } from '@/api/hooks'
 import type { StorageDrive } from '@/api/types'
 import type { StatusItem } from '@/components/status-line'
 import { BENCH_KIND_LABEL } from '@/lib/bench'
 import { reasonText } from '@/lib/cooling'
 import { formatBytes, formatCompact, formatDuration, formatRelative, formatTemp } from '@/lib/format'
 import { useTempUnit } from '@/lib/use-temp-unit'
+import { fleetOf, stateOf, type UpState } from '@/features/deployments/data'
 import { poolOk, poolWord } from '@/features/storage/format'
 
 // Live page subtitles: each hook returns a few facts for its page, or null while loading.
@@ -61,15 +62,18 @@ export function useGatewayStatus(): StatusItem[] | null {
 export function useDeploymentsStatus(): StatusItem[] | null {
   const deps = useDeployments()
   const nodes = useNodes()
+  const launchers = useLaunchers()
   if (!deps.data || !nodes.data) return null
-  const live = deps.data.filter((d) => d.status !== 'stopped')
-  const by = (s: string) => live.filter((d) => d.status === s).length
-  const used = new Set(live.flatMap((d) => d.replicas.flatMap((r) => r.nodeIds))).size
+  const { up } = fleetOf(nodes.data, deps.data, launchers.data ?? [])
+  const by = (...states: UpState[]) => up.filter((u) => states.includes(stateOf(u))).length
+  const some = (n: number, word: string, tone: StatusItem['tone']): StatusItem[] => (n ? [{ text: `${n} ${word}`, tone }] : [])
   return [
     { text: `${by('serving')} serving`, tone: 'ok' },
-    ...(by('loading') + by('pending') ? [{ text: `${by('loading') + by('pending')} starting`, tone: 'info' as const }] : []),
-    ...(by('degraded') ? [{ text: `${by('degraded')} degraded`, tone: 'warn' as const }] : []),
-    { text: `${used} of ${nodes.data.length} nodes in use` },
+    ...some(by('deploying', 'starting'), 'starting', 'info'),
+    ...some(by('stopping'), 'stopping', 'info'),
+    ...some(by('down'), 'down', 'warn'),
+    ...some(by('failed'), 'failed', 'error'),
+    { text: `${new Set(up.flatMap((u) => u.nodeIds)).size} of ${nodes.data.length} nodes in use` },
   ]
 }
 

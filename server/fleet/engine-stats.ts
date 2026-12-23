@@ -204,6 +204,25 @@ export class EngineStats {
     return { deploymentId: id, since: this.since(id), points, totals: toTotals(total) }
   }
 
+  /** Every deployment's tokens per second over the last hour, a value a minute; null where it wasn't read. */
+  lastHour(now: number): Map<string, (number | null)[]> {
+    const minute = (t: number) => Math.floor(t / 60_000)
+    const rows = this.db.prepare('SELECT deployment_id AS id, slot, rate FROM engine_stats WHERE slot > ? AND slot <= ? AND rate IS NOT NULL').all(now - 3_600_000 - 60_000, now) as { id: string; slot: number; rate: number }[]
+    // up to the newest reading of any: a minute that has only just begun has none yet, which is not a gap
+    const newest = Math.max(...rows.map((r) => minute(r.slot)))
+    const last = minute(now) - newest <= 1 ? newest : minute(now)
+    const out = new Map<string, (number | null)[]>()
+    for (const { id, slot, rate } of rows) {
+      const i = 59 - (last - minute(slot))
+      if (i < 0) continue
+      const line = out.get(id) ?? Array<number | null>(60).fill(null)
+      // a minute holds two slots
+      line[i] = line[i] === null ? rate : (line[i] + rate) / 2
+      out.set(id, line)
+    }
+    return out
+  }
+
   /** the oldest slot kept for a deployment */
   private since(id: string): number | null {
     return (this.db.prepare('SELECT min(slot) AS t FROM engine_stats WHERE deployment_id = ?').get(id) as { t: number | null }).t

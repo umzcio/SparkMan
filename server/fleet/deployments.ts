@@ -18,6 +18,8 @@ export interface DeployHost {
   sh(id: string, command: string, opts?: { timeoutMs?: number; input?: string }): Promise<{ code: number; stdout: string }>
   activity(text: string, nodeId: string | null): void
   changed(topic: 'deployments' | 'nodes' | 'activity'): void
+  /** every server and its engine has just been read again */
+  refreshed?(): void
 }
 
 interface Discovered {
@@ -179,6 +181,7 @@ export class DeploymentManager {
     await this.sampleEngines()
     this.speeds = decodeSpeeds(this.gw, this.now())
     this.host.changed('deployments')
+    this.host.refreshed?.()
   }
 
   /**
@@ -208,6 +211,18 @@ export class DeploymentManager {
       if (l.state !== 'serving') continue
       const head = this.host.nodes().find((n) => n.id === l.nodeIds[0])
       if (head) for (const model of l.models) out.push({ name: model, target: { deploymentId: l.id, engine: l.engine, baseUrl: `http://${head.ip}:${l.port}/v1`, nodeIds: l.nodeIds, upstreamModel: model, contextLength: l.contextLength, maxOutput: l.maxOutput, caps: l.caps, label: l.name } })
+    }
+    return out
+  }
+
+  /** Each server's "address:port" and the deployments behind it: more than one where a port fronts several loaded models. */
+  servers(): Map<string, string[]> {
+    const unloaded = new Set(this.discovered.filter((d) => d.dep.status === 'stopped').map((d) => d.dep.id))
+    const out = new Map<string, string[]>()
+    for (const { target: t } of this.targets()) {
+      const at = new URL(t.baseUrl).host
+      const ids = out.get(at) ?? []
+      if (!unloaded.has(t.deploymentId) && !ids.includes(t.deploymentId)) out.set(at, [...ids, t.deploymentId])
     }
     return out
   }
@@ -261,7 +276,8 @@ export class DeploymentManager {
     const mem = new Map(this.host.nodes().map((n) => [n.id, n.memUsedGB ?? 0]))
     const launched = this.launchers.active().map((l) => launcherDeployment(l, l.startedAt ?? this.now(), Math.round(mem.get(l.nodeIds[0]) ?? 0)))
     // llama-swap's unloaded models are routable but not deployments
-    return [...this.discovered.map((d) => d.dep).filter((d) => d.status !== 'stopped'), ...launched].map(withRates)
+    const found = this.discovered.map((d) => d.dep).filter((d) => d.status !== 'stopped')
+    return [...found.map((d) => (d.engine === 'llama-swap' ? d : { ...d, stoppable: false })), ...launched].map(withRates)
   }
 
   /** A deployment's history as its engine reported it; an id with none (or an engine that says nothing) has empty points. */

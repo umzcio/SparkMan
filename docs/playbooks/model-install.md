@@ -15,9 +15,9 @@ skip a check because the previous step "obviously" worked.
    weights or anyone's data. Keep the model's API on the private networks (fleet LAN, fabric, tailnet), never the
    internet. Don't run benchmarks or test suites without an explicit go. Never print a secret: when a command
    carries one, don't echo its output.
-3. **Is the hardware free?** In SparkMan: Deployments (every launcher's state) and each target node's memory.
-   A multi-node model needs every node of its group free. Check what you'd displace and say so before you stop
-   anything.
+3. **Is the hardware free?** In SparkMan: Deployments → Running has every node once: free, busy, or with the model
+   on it and who uses that. A multi-node model needs every node of its group free. Check what you'd displace and
+   say so before you stop anything.
 4. **Pick a served model name** that no other launcher uses (a second launcher serving the same name makes the
    gateway route one name to two servers). Use the recipe's `SERVED_NAME` (or equivalent) to make it unique.
 
@@ -61,7 +61,8 @@ resolve). Each start then copies what a node lacks from the library, checks ever
 and only then runs the start script, with the folder in `SPARKMAN_MODEL_DIR`. A copy that would leave a node under
 its free-space floor (`minFreeGB`, default 200 GB) is refused before any byte moves, and a file that fails its
 check stops the start and names the file; **Copy model to nodes** in the launcher's menu re-copies just the bad files.
-During the first start, watch the launcher row: it shows which node is copying, the rate, and the check.
+During the first start, watch its row in Deployments → Running: it shows which node is copying, the rate, and the
+check.
 
 So for the first hand-run start (§5), create the launcher with its model first and start it once from SparkMan to
 place the weights, or copy by hand as below.
