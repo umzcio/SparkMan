@@ -20,6 +20,9 @@ match, and the commit is tagged `v<version>`.
   on here. **To tmux** moves a session from here into a tmux window. API: `GET /api/claude/terminals`,
   `GET /api/claude/terminals/:id/screen`, `POST /api/claude/terminals/:id/messages`, `/answer`, `/stop` and `/take`,
   `POST /api/claude/sessions/:id/terminal`.
+- Claude: a session in a terminal shows its **model, effort, permission mode and how full its context is** at the top of
+  its chat; clicking the ring gives the tokens. Model, effort and context are those of Claude's last answer, the mode of a
+  session in tmux is the one its window shows. API: `GET /api/claude/terminals/:id/context-window`.
 - Claude: sessions here run **the Claude Code installed on the host**, the one its terminals use, instead of the older copy
   inside the Agent SDK, so they know the same models and context sizes. `SPARKMAN_CLAUDE_BIN` names another one.
 - Claude: **subagents**. Those at work are named above the chat, in the session list as a count, and each can be opened to
@@ -202,6 +205,16 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Claude and Codex: **the chat is faster**. A message shows the moment it is sent, and comes back into the box when it
+  can't be delivered. A session in a terminal is followed five times a second instead of once, and when Claude starts to
+  work, asks something or gets done, the host says so at once. Long chats open several times faster, because only their end
+  is drawn until you scroll back, and a chat you were in before is there right away. The chat stays where you are reading
+  when something new arrives, with a button to the latest message.
+- Claude and Codex: **more room for the chat**: one low row at the top instead of the large title, on a phone with the
+  session's name. Finished subagents no longer take a row of their own. A command shows what Claude says it is for; the
+  command itself is one click away.
+- The console sends its pages and data compressed, and the browser keeps the files that only change with a new version, so
+  every page loads faster over a slow connection, and a new version shows without a hard refresh.
 - Claude and Codex: the address in the page header is gone. It was your SparkMan sign-in, but looked like the account Claude
   runs as. It is still under Settings → Claude & Codex.
 - **The Claude page is at `/claude`** (it was `/agent`), beside `/codex`, and its API at `/api/claude`. The old addresses are

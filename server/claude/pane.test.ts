@@ -21,6 +21,11 @@ describe('readScreen', () => {
     expect(readScreen(s)).toMatchObject({ ready: true, draft: '', stashed: true })
   })
 
+  it('says which permission mode it is in', () => {
+    const mode = (line: string) => readScreen(['● Said before', RULE, '❯ ', RULE, '  host │ Opus 5.6 │ auto mode on is only a word here', line, ''].join('\n')).mode
+    expect(['  ⏸ manual mode on · ← for agents', '  ⏵⏵ accept edits on (shift+tab to cycle)', '  ⏸ plan mode on (shift+tab to cycle)', '  ⏵⏵ auto mode on · esc to interrupt', '  ⏵⏵ don\'t ask on', '  ⏵⏵ bypass permissions on', '  ? for shortcuts'].map(mode)).toEqual(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions', undefined])
+  })
+
   it('isn’t ready while a subagent is on screen: that would get the message', () => {
     expect(readScreen(`${box('❯ ')}\n  ◯ main\n  ● general-purpose  working`)).toMatchObject({ ready: false, options: [] })
     // nor is what it has numbered an answer

@@ -3,6 +3,7 @@ import type {
   Capabilities,
   ClaudeProfile,
   ContextUsage,
+  ContextWindow,
   CreateSessionBody,
   HealthResponse,
   FileAttachment,
@@ -56,6 +57,7 @@ export function createSessionApi(base: string) {
     sendToTerminal: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
       post<{ ok: true }>(`/terminals/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
     screen: (id: string) => call<TerminalScreen>(`/terminals/${id}/screen`),
+    contextWindow: (id: string) => call<ContextWindow>(`/terminals/${id}/context-window`),
     answerTerminal: (id: string, body: TerminalAnswerBody) => post<TerminalScreen>(`/terminals/${id}/answer`, body),
     stopTerminal: (id: string) => post<{ ok: true }>(`/terminals/${id}/stop`, {}),
     take: (id: string, wait: boolean) => post<{ ok: true }>(`/terminals/${id}/take`, { wait }),

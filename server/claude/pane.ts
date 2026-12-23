@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { TerminalKey, TerminalOption, TerminalScreen } from '../../src/host-sessions/protocol.ts'
+import type { ClaudeMode, TerminalKey, TerminalOption, TerminalScreen } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 
 export type Tmux = (args: string[], input?: string) => Promise<string>
@@ -93,6 +93,18 @@ function optionsOf(lines: string[], width: number): { options: TerminalOption[];
   return { options: next.length > 0 ? [...options, { key: NEXT, label: next[2].trim(), ...(next[1] ? { here: true } : {}) }] : options, ...asked }
 }
 
+/** What Claude Code calls its permission modes below the message box: `⏵⏵ accept edits on (shift+tab to cycle)`. */
+const MODES: Record<string, ClaudeMode> = { 'manual mode': 'default', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'don’t ask': 'dontAsk', 'bypass permissions': 'bypassPermissions' }
+const MODE = new RegExp(`^\\s*[^\\w\\s]+\\s+(${Object.keys(MODES).join('|')}) on\\b`)
+
+function modeOf(lines: Line[]): ClaudeMode | undefined {
+  for (const l of lines) {
+    const m = MODE.exec(l.text.replace("'", '’'))
+    if (m) return MODES[m[1]]
+  }
+  return undefined
+}
+
 /** What a Claude Code window shows: its message box, or something that has to be answered or closed first. */
 export function readScreen(ansi: string): PaneScreen {
   const lines = parseLines(ansi)
@@ -104,7 +116,8 @@ export function readScreen(ansi: string): PaneScreen {
   // the session's agents are listed below; a hollow mark means that one of them is on screen, and would get the message
   if (boxed && !lines.slice(last + 1).some((l) => /^\s*◯ main\b/.test(l.text))) {
     const box = lines.slice(top + 1, last).map((l) => l.written.slice(2))
-    return { ready: true, id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above }
+    const mode = modeOf(lines.slice(last + 1))
+    return { ready: true, id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
   }
   const shown = lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
   while (shown.length > 0 && !shown[0]) shown.shift()

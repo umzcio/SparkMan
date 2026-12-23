@@ -23,10 +23,9 @@ export function matchCommands(commands: MenuCommand[], query: string): MenuComma
 }
 
 export function Composer({
-  running, sending, commands, suggestion, attachments, placeholder, blocked, onSend, onStop,
+  running, commands, suggestion, attachments, placeholder, blocked, onSend, onStop,
 }: {
   running: boolean
-  sending: boolean
   commands: MenuCommand[]
   suggestion: string | null
   attachments: Attachments
@@ -34,7 +33,7 @@ export function Composer({
   placeholder?: string
   /** why nothing can be sent right now; what is written stays */
   blocked?: string
-  /** settles once the host has the message; what was written stays until then */
+  /** settles once the host has the message; it comes back into the box when that fails */
   onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
 }) {
@@ -53,16 +52,14 @@ export function Composer({
 
   const submit = () => {
     const t = text.trim()
-    if ((!t && items.length === 0) || sending || blocked) return
-    onSend(t, items).then(
-      () => {
-        // unless something else was typed in the meantime
-        setText((now) => (now.trim() === t ? '' : now))
-        for (const i of items) attachments.remove(i.id)
-      },
-      // the reason is on screen already; the message is still here to send again
-      () => undefined,
-    )
+    if ((!t && items.length === 0) || blocked) return
+    setText('')
+    attachments.clear()
+    onSend(t, items).catch(() => {
+      // the reason is on screen already; what was typed in the meantime stays below it
+      setText((now) => [t, now].filter((x) => x.trim()).join('\n'))
+      attachments.putBack(items)
+    })
   }
 
   const pick = (c: MenuCommand) => {
@@ -223,7 +220,7 @@ export function Composer({
             <Square />
           </Button>
         )}
-        <Button type="submit" size="icon" disabled={(!text.trim() && items.length === 0) || sending || Boolean(blocked)} aria-label="Send">
+        <Button type="submit" size="icon" disabled={(!text.trim() && items.length === 0) || Boolean(blocked)} aria-label="Send">
           <SendHorizontal />
         </Button>
       </form>

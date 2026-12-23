@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye, FolderOpen, Hand, Paperclip, SquareTerminal, UserRound } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import type { TerminalAnswerBody, TerminalSession, TmuxWindow } from '@/host-sessions/protocol'
+import { type HostMode, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import type { SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { CopyButton } from '@/components/copy-button'
@@ -13,12 +13,15 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { ChatScroll } from './chat-scroll'
 import { Composer } from './composer'
 import { useProvider } from './providers'
-import { SubagentPanel, SubagentStrip, useSubagents } from './subagents'
+import { TerminalContext } from './session-controls'
+import { modelLabel, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalQuestion } from './terminal-question'
 import { Transcript } from './transcript'
 import { useAttachments } from './use-attachments'
+import { useOutbox } from './use-outbox'
 
 const NOBODY: ReadonlyMap<string, unknown> = new Map()
 const onError = (e: Error) => toast.error(e.message)
@@ -72,26 +75,21 @@ function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake
   )
 }
 
+/** What the window of a session in tmux shows right now. */
+function useScreen(session: TerminalSession) {
+  const { api, id } = useProvider()
+  return useQuery({ queryKey: [id, 'terminals', session.id, 'screen'], queryFn: () => api.screen(session.id), enabled: session.tmux !== undefined, refetchInterval: 1500, retry: false })
+}
+
 /** Writes to a session in tmux and answers what it asks there: the same Claude serves the window and this page. */
-function TmuxControls({ session, tmux }: { session: TerminalSession; tmux: TmuxWindow }) {
+function TmuxControls({ session, tmux, onSend }: { session: TerminalSession; tmux: TmuxWindow; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
   const { api, id, name } = useProvider()
   const qc = useQueryClient()
   const attachments = useAttachments()
   const place = `tmux ${tmux.session}`
   const key = [id, 'terminals', session.id, 'screen']
-  const screen = useQuery({ queryKey: key, queryFn: () => api.screen(session.id), refetchInterval: 1500, retry: false })
+  const screen = useScreen(session)
   const refresh = () => qc.invalidateQueries({ queryKey: [id, 'terminals'] })
-  const send = useMutation({
-    mutationFn: (v: { text: string; attached: Attachment[] }) =>
-      api.sendToTerminal(
-        session.id,
-        v.text,
-        v.attached.flatMap((a) => (a.kind === 'image' ? [a.image] : [])),
-        v.attached.flatMap((a) => (a.kind === 'file' ? [a.file] : [])),
-      ),
-    onSuccess: refresh,
-    onError,
-  })
   const answer = useMutation({
     mutationFn: (body: TerminalAnswerBody) => api.answerTerminal(session.id, body),
     onSuccess: (now) => {
@@ -121,13 +119,12 @@ function TmuxControls({ session, tmux }: { session: TerminalSession; tmux: TmuxW
       <div className="shrink-0">
         <Composer
           running={working}
-          sending={send.isPending}
           commands={[]}
           suggestion={null}
           attachments={attachments}
-          placeholder={working ? `${name} is working in ${place}. What you send now waits until it gets there.` : `Message ${name} in ${place}`}
+          placeholder={working ? `${name} is working. Your message waits its turn.` : `Message ${name} in ${place}`}
           blocked={blocked ?? (open ? (session.state === 'waiting' ? 'Answer the question first' : `Close what is open in ${place} first`) : undefined)}
-          onSend={(text, attached) => send.mutateAsync({ text, attached })}
+          onSend={onSend}
           onStop={() => stop.mutate()}
         />
       </div>
@@ -172,10 +169,69 @@ function TakeOver({ session, subagents }: { session: TerminalSession; subagents:
   )
 }
 
+/** The names Claude Code has for them in its own window. */
+const MODE_NAMES: Partial<Record<HostMode, string>> = { default: 'Manual mode', acceptEdits: 'Accept edits', plan: 'Plan mode', auto: 'Auto mode', dontAsk: 'Don’t ask', bypassPermissions: 'Bypass permissions' }
+
+/** What Claude Code runs with in a terminal, as its last answer says; the mode is the one its window shows. */
+function Facts({ session, view, model }: { session: TerminalSession; view: SessionView; model: string }) {
+  const now = useScreen(session).data?.mode
+  // a question covers it
+  const [mode, setMode] = useState<HostMode | undefined>(now)
+  if (now && now !== mode) setMode(now)
+  const shown = now ?? mode ?? view.mode
+  return (
+    <span className="flex flex-1 items-center gap-3" data-testid="terminal-facts">
+      <span className="text-foreground" title={model}>
+        {modelLabel(model)}
+      </span>
+      {view.effort && <span title="How hard Claude thinks before it answers">{view.effort} effort</span>}
+      <span title="Permission mode">
+        {MODE_NAMES[shown] ?? shown}
+      </span>
+      <span className="-mr-2 ml-auto">
+        <TerminalContext sessionId={session.id} model={model} tokens={view.contextTokens} />
+      </span>
+    </span>
+  )
+}
+
 /** A session in a terminal: read along, look at its subagents, and write to it when it runs in tmux. */
 export function TerminalPanel({ session }: { session: TerminalSession }) {
-  const { api, Mark } = useProvider()
-  const { load, reconnect } = useTranscript(api, session.id, session.cwd)
+  const { api, id, Mark } = useProvider()
+  const qc = useQueryClient()
+  const sessionId = session.id
+  // the host says at once when a session starts, asks or gets done: the looks at it every few seconds are only for the rest
+  const onTerminals = useCallback(
+    async (sessions: TerminalSession[]) => {
+      await qc.cancelQueries({ queryKey: [id, 'terminals'], exact: true })
+      qc.setQueryData([id, 'terminals'], sessions)
+      void qc.invalidateQueries({ queryKey: [id, 'terminals', sessionId, 'screen'] })
+      void qc.invalidateQueries({ queryKey: [id, sessionId, 'subagents'] })
+    },
+    [qc, id, sessionId],
+  )
+  const { load, reconnect } = useTranscript(api, sessionId, session.cwd, undefined, onTerminals)
+  const view = load.status === 'ready' ? load.view : null
+  const post = useCallback(
+    async (text: string, attached: Attachment[]) => {
+      try {
+        await api.sendToTerminal(
+          sessionId,
+          text,
+          attached.flatMap((a) => (a.kind === 'image' ? [a.image] : [])),
+          attached.flatMap((a) => (a.kind === 'file' ? [a.file] : [])),
+        )
+      } catch (err) {
+        onError(err as Error)
+        throw err
+      } finally {
+        void qc.invalidateQueries({ queryKey: [id, 'terminals'] })
+      }
+    },
+    [api, qc, id, sessionId],
+  )
+  const { sending, send, sent } = useOutbox(sessionId, view, post)
+  const fileUrl = useCallback((name: string) => api.fileUrl(sessionId, name), [api, sessionId])
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
@@ -191,27 +247,31 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
           <UserRound className="size-3.5" />
           {session.profile}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 font-mono">
+        <span className="hidden min-w-0 items-center gap-1.5 font-mono sm:flex">
           <FolderOpen className="size-3.5 shrink-0" />
           <span className="truncate">{session.cwd}</span>
         </span>
-        {session.state === 'working' && (
-          <span className="ml-auto flex items-center gap-1.5 text-claude" data-testid="session-running">
-            <Mark className="spin-slow size-3" label={null} />
-            working
-          </span>
-        )}
+        {!agent && <PastSubagents agents={agents} onOpen={setAgentId} />}
+        <span className="flex w-full items-center gap-3 whitespace-nowrap sm:ml-auto sm:w-auto">
+          {session.state === 'working' && (
+            <span className="hidden items-center gap-1.5 text-claude sm:flex" data-testid="session-running">
+              <Mark className="spin-slow size-3" label={null} />
+              working
+            </span>
+          )}
+          {view?.model && <Facts session={session} view={view} model={view.model} />}
+        </span>
       </div>
       {agent && <SubagentPanel key={agent.id} sessionId={session.id} agent={agent} cwd={session.cwd} deciding={false} canStop={false} onDecide={() => undefined} onBack={() => setAgentId(null)} />}
       {/* kept while a subagent is on screen: a half-written message must still be there afterwards */}
       <div className={cn('flex min-h-0 flex-1 flex-col', agent && 'hidden')}>
         <SubagentStrip agents={agents} asks={NOBODY} onOpen={setAgentId} />
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <ChatScroll latest={view ? `${view.lastSeq}` : ''} sent={sent}>
           {load.status === 'error' && <EmptyState title="Couldn’t read this conversation" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />}
           {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
-          {load.status === 'ready' && <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} readOnly agents={agents} fileUrl={(name) => api.fileUrl(session.id, name)} onOpenAgent={setAgentId} />}
-        </div>
-        {session.tmux ? <TmuxControls session={session} tmux={session.tmux} /> : <TakeOver session={session} subagents={agents.filter((a) => a.state === 'running').length} />}
+          {load.status === 'ready' && <Transcript key={sessionId} view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} />}
+        </ChatScroll>
+        {session.tmux ? <TmuxControls session={session} tmux={session.tmux} onSend={send} /> : <TakeOver session={session} subagents={agents.filter((a) => a.state === 'running').length} />}
       </div>
     </div>
   )

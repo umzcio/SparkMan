@@ -99,6 +99,42 @@ describe('TranscriptReader', () => {
   })
 })
 
+describe('what a session runs with', () => {
+  const answered = (cache: number, effort: string, more: object = {}) => ({ ...assistant({ type: 'text', text: 'ok' }, more), effort, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 2, cache_creation_input_tokens: 98, cache_read_input_tokens: cache, output_tokens: 100 } } })
+  const facts = (lines: object[]) => read(lines).filter((e) => e.kind === 'model' || e.kind === 'context')
+
+  it('says how much of the context is taken, and the effort, whenever that changes', () => {
+    expect(facts([answered(1000, 'high'), answered(1000, 'high'), answered(3000, 'high'), answered(3000, 'max')])).toEqual([
+      { kind: 'model', model: 'claude-opus-5-5' },
+      { kind: 'context', tokens: 1200, effort: 'high' },
+      { kind: 'context', tokens: 3200, effort: 'high' },
+      { kind: 'context', tokens: 3200, effort: 'max' },
+    ])
+  })
+
+  it('knows that a compacted conversation takes less, but not how much until the next answer', () => {
+    const compacted = { type: 'system', subtype: 'compact_boundary', compactMetadata: { preTokens: 1200, postTokens: 40 } }
+    expect(facts([answered(1000, 'high'), compacted, answered(1000, 'high')]).slice(1)).toEqual([
+      { kind: 'context', tokens: 1200, effort: 'high' },
+      { kind: 'context', tokens: null },
+      { kind: 'context', tokens: 1200, effort: 'high' },
+    ])
+  })
+
+  it('goes by the mode a message was sent in: the lines about the mode itself come late', () => {
+    const mode = (permissionMode: string) => ({ type: 'permission-mode', permissionMode })
+    expect(read([mode('default'), user('one', { permissionMode: 'default' }), mode('default'), user('two', { permissionMode: 'plan' }), mode('default')]).filter((e) => e.kind === 'mode')).toEqual([
+      { kind: 'mode', mode: 'default' },
+      { kind: 'mode', mode: 'plan' },
+    ])
+    expect(read([mode('auto')])).toEqual([{ kind: 'mode', mode: 'auto' }])
+  })
+
+  it('leaves out Claude Code’s own filler, which used nothing', () => {
+    expect(facts([{ ...answered(0, 'high'), message: { id: 'm', model: '<synthetic>', content: [], usage: { input_tokens: 0, output_tokens: 0 } } }])).toEqual([])
+  })
+})
+
 describe('TranscriptFeed', () => {
   let dir: string
   let file: string

@@ -25,6 +25,9 @@ export interface SessionView {
   lastSeq: number
   mode: HostMode
   model: string | null
+  /** a session in a terminal: how hard Claude thinks, and how full its context was after its last answer */
+  effort: string | null
+  contextTokens: number | null
   /** Claude: the login it runs as; null on sessions from before there was a choice */
   profile: string | null
   cwd: string
@@ -49,6 +52,8 @@ export function initialView(summary: SessionSummary): SessionView {
     lastSeq: 0,
     mode: summary.mode,
     model: summary.model,
+    effort: null,
+    contextTokens: null,
     profile: summary.profile ?? null,
     cwd: summary.cwd,
     version: null,
@@ -117,6 +122,8 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return { ...v, mode: ev.mode }
     case 'model':
       return { ...v, model: ev.model }
+    case 'context':
+      return { ...v, contextTokens: ev.tokens, effort: ev.effort ?? v.effort }
     case 'profile':
       return { ...append(v, { type: 'notice', key, level: 'info', source: 'profile', text: `Continues as ${ev.profile}` }), profile: ev.profile }
     case 'show_thinking':

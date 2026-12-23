@@ -26,7 +26,7 @@ describe('a session in tmux, used from here', () => {
     const profiles = createFakeProfiles(path.join(home, 'home'))
     terminals = new FakeTerminals(path.join(home, 'home'), { profiles, onTaking: () => undefined, onTaken: () => undefined, onStarted: () => undefined })
     store = new SessionStore({ dir: path.join(home, 'data'), queryFn: createFakeQuery(), defaultCwd: '/', profiles })
-    app = createApp({ store, claudeProfiles: profiles, terminals, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
+    app = createApp({ store, claudeProfiles: profiles, terminals, contextWindow: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
   })
   afterEach(() => {
     terminals.close()
@@ -86,6 +86,26 @@ describe('a session in tmux, used from here', () => {
     const all = await Promise.all(['first '.repeat(90), 'second '.repeat(90)].map((text) => call(`/terminals/${SUITE}/messages`, { text })))
     expect(all.map((r) => r.status)).toEqual([202, 202])
     expect((await said(SUITE)).flatMap((e) => (e.kind === 'queued' && e.on ? [e.text] : []))).toEqual(['first '.repeat(90).trim(), 'second '.repeat(90).trim()])
+  })
+
+  it('tells whoever watches as soon as a session starts to work and gets done', async () => {
+    const stream = await app.request(`/api/claude/transcripts/${DOCS}/stream`)
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let text = ''
+    const states = () => [...text.matchAll(/event: terminals\ndata: (.*)\n/g)].map((m) => (JSON.parse(m[1]) as TerminalSession[]).find((t) => t.id === DOCS)?.state)
+    const until = async (done: () => boolean) => {
+      while (!done()) text += (await reader.read()).value ?? ''
+    }
+    await call(`/terminals/${DOCS}/messages`, { text: 'Fix the links, too.' })
+    await until(() => states().at(-1) === 'working')
+    await until(() => states().at(-1) === 'idle')
+    expect(text).toContain('Done, in this terminal.')
+    await reader.cancel()
+  })
+
+  it('says how much fits into the context of the model that answered last', async () => {
+    expect((await call(`/terminals/${DOCS}/context-window`)).body).toEqual({ maxTokens: 1_000_000 })
+    expect((await call('/terminals/11111111-2222-4333-8444-555555555555/context-window')).body).toEqual({ maxTokens: null })
   })
 
   it('says why it can’t', async () => {

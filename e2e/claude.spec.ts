@@ -234,6 +234,92 @@ test('makes a photo smaller when it is too large to send', async ({ page }) => {
   await expect(page.getByTestId('user-message').getByRole('img')).toBeVisible()
 })
 
+/** A terminal session whose conversation has 200 messages; what comes later is said by `say`. */
+async function longChat(page: Page) {
+  const line = (seq: number, text: string) => ({ seq, ts: 0, event: seq % 2 ? { kind: 'user', text } : { kind: 'assistant_text', messageId: `m${seq}`, text } })
+  await page.route(/\/transcripts\/[^/]+$/, (r) => r.fulfill({ json: { events: Array.from({ length: 200 }, (_, i) => line(i + 1, `message ${i + 1}`)) } }))
+  let next = 201
+  await page.addInitScript(() => {
+    const w = window as unknown as { EventSource: unknown; __say: (data: string) => void }
+    w.EventSource = class extends EventTarget {
+      onmessage: ((m: { data: string }) => void) | null = null
+      constructor() {
+        super()
+        w.__say = (data) => this.onmessage?.({ data })
+      }
+      close() {}
+    }
+  })
+  await page.goto('/claude')
+  await page.getByTestId('terminal-item').filter({ hasText: 'nightly-suite' }).click()
+  await expect(page.getByText('message 200', { exact: true })).toBeInViewport()
+  return (text: string) => page.evaluate((data) => (window as unknown as { __say: (data: string) => void }).__say(data), JSON.stringify(line(next++, text)))
+}
+
+test('stays where somebody reads back, and follows the chat again from its end', async ({ page }) => {
+  const say = await longChat(page)
+  await say('first news')
+  await expect(page.getByText('first news')).toBeInViewport()
+
+  const box = page.getByTestId('chat-scroll')
+  await box.hover()
+  await page.mouse.wheel(0, -700)
+  const latest = page.getByTestId('to-latest')
+  await expect(latest).toHaveText('Latest')
+  const top = () => box.evaluate((el) => el.scrollTop)
+  // a wheel turn takes a moment
+  await expect.poll(async () => { const a = await top(); await page.waitForTimeout(120); return (await top()) === a }).toBe(true)
+  const at = await top()
+  await say('second news')
+  await expect(latest).toHaveText('New messages')
+  expect(await top()).toBe(at)
+  await latest.click()
+  await expect(page.getByText('second news')).toBeInViewport()
+  await expect(latest).toHaveCount(0)
+  await say('third news')
+  await expect(page.getByText('third news')).toBeInViewport()
+})
+
+test('draws the end of a long chat, and the rest while somebody reads back', async ({ page }) => {
+  await longChat(page)
+  const items = page.getByTestId('transcript').locator('> *')
+  expect(await items.count()).toBeLessThan(200)
+  const box = page.getByTestId('chat-scroll')
+  await box.hover()
+  await expect(async () => {
+    await page.mouse.wheel(0, -1500)
+    await expect(page.getByText('message 1', { exact: true })).toBeInViewport({ timeout: 100 })
+  }).toPass({ timeout: 15_000 })
+  await expect(items).toHaveCount(201)
+})
+
+test('shows a message the moment it is sent, and gives it back when it can’t be', async ({ page, consoleErrors }) => {
+  await page.goto('/claude')
+  await page.getByTestId('terminal-item').filter({ hasText: 'nightly-suite' }).click()
+  await expect(page.getByTestId('transcript')).toBeVisible()
+  let refuse = () => {}
+  const held = new Promise<void>((r) => (refuse = r))
+  await page.route('**/terminals/*/messages', async (r) => {
+    await held
+    await r.fulfill({ status: 409, json: { error: 'The window is gone.' } })
+  })
+  const box = page.getByRole('textbox', { name: 'Message Claude' })
+  await page.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
+  await expect(page.getByTestId('attachments')).toBeVisible()
+  await send(page, 'Is it there?')
+  await expect(page.getByTestId('sending-message')).toContainText('Is it there?')
+  await expect(page.getByTestId('sending-message')).toContainText('notes.txt')
+  await expect(box).toHaveValue('')
+  await box.fill('and this')
+  refuse()
+  await expect(page.getByText('The window is gone.')).toBeVisible()
+  await expect(page.getByTestId('sending-message')).toHaveCount(0)
+  await expect(box).toHaveValue('Is it there?\nand this')
+  await expect(page.getByTestId('attachments')).toContainText('notes.txt')
+  // the browser notes the refusal
+  expect(consoleErrors.splice(0)).toEqual([expect.stringContaining('409')])
+})
+
 // one after the other: they use the same few terminals
 test.describe('sessions in terminals', () => {
   test.describe.configure({ mode: 'serial' })
@@ -246,6 +332,14 @@ test.describe('sessions in terminals', () => {
     await item.click()
     const panel = page.getByTestId('terminal-panel')
     await expect(panel).toContainText('tmux evals')
+    await expect(page.getByTestId('terminal-facts')).toContainText('Opus 5.5')
+    await expect(page.getByTestId('terminal-facts')).toContainText('high effort')
+    // what the window says, not what the conversation said last
+    await expect(page.getByTestId('terminal-facts')).toContainText('Manual mode')
+    await expect(page.getByTestId('context-meter')).toHaveText(/^3\d%$/)
+    await page.getByTestId('context-meter').click()
+    await expect(page.getByTestId('context-breakdown')).toContainText(/6\d\.\dK \/ 200/)
+    await page.keyboard.press('Escape')
     await expect(panel.getByTestId('user-message')).toHaveText('Is the suite still on schedule?')
     // said while somebody watches
     await expect(panel).toContainText('Task 39 of 89 is done too.')
@@ -333,6 +427,7 @@ test.describe('sessions in terminals', () => {
   test('takes over a session outside tmux as soon as Claude is done, and moves it to tmux', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()
+    await expect(page.getByTestId('terminal-facts')).toContainText('Accept edits')
     await expect(page.getByTestId('terminal-panel')).toContainText('Watching a terminal')
     await expect(page.getByRole('textbox', { name: 'Message Claude' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Take over' }).click()

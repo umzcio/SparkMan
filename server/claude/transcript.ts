@@ -15,7 +15,8 @@ interface Line {
   isCompactSummary?: boolean
   isApiErrorMessage?: boolean
   origin?: { kind?: string }
-  message?: { id?: string; model?: string; content?: unknown }
+  message?: { id?: string; model?: string; content?: unknown; usage?: Usage }
+  effort?: string
   attachment?: { type?: string; prompt?: unknown; commandMode?: string; origin?: { kind?: string } }
   content?: unknown
   /** of a message that waits for Claude: `enqueue`, and `remove`, `dequeue` or `popAll` once it doesn't */
@@ -26,6 +27,16 @@ interface Line {
   /** the program that wrote the line: `cli` in a terminal */
   entrypoint?: string
 }
+
+interface Usage {
+  input_tokens?: number
+  cache_creation_input_tokens?: number | null
+  cache_read_input_tokens?: number | null
+  output_tokens?: number
+}
+
+/** What a request and its answer take up together: the number Claude Code itself goes by. */
+const taken = (u: Usage): number => (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0)
 
 type Block = { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean; content?: unknown }
 
@@ -123,8 +134,11 @@ export class TranscriptReader {
   private readonly turnOf = new Map<string, number>()
   private turn = 0
   private lastAssistant = ''
-  private model = ''
+  /** the one that answered last */
+  model = ''
   private mode = ''
+  private told = false
+  private context = { tokens: 0, effort: '' }
   /** messages Claude hasn't got to */
   private queued: Array<{ raw: string; text: string }> = []
   /** the last thing said in a terminal, not in a session run by a program: when, and which number it has */
@@ -176,20 +190,25 @@ export class TranscriptReader {
       return []
     }
     if (!this.agent && d.isSidechain) return []
-    const events = this.arrived(d, this.events(d))
+    const events = [...this.changedMode(d), ...this.arrived(d, this.events(d))]
     if (d.uuid) this.turnOf.set(d.uuid, this.turn)
     const ts = Date.parse(d.timestamp ?? '') || 0
-    if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.length > 0) this.terminal = { ts, seq: at + events.length }
+    if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.some((e) => e.kind !== 'context' && e.kind !== 'mode')) this.terminal = { ts, seq: at + events.length }
     return events.map((event, i) => ({ seq: at + 1 + i, ts, event }))
+  }
+
+  /** A message says which mode it was sent in; the lines that are only about the mode come later. */
+  private changedMode(d: Line): AgentEvent[] {
+    if (this.agent || !isClaudeMode(d.permissionMode) || d.permissionMode === this.mode) return []
+    // once messages say it, those lines would only bring back an older one
+    if (d.type === 'user') this.told = true
+    else if (this.told) return []
+    this.mode = d.permissionMode
+    return [{ kind: 'mode', mode: d.permissionMode }]
   }
 
   private events(d: Line): AgentEvent[] {
     switch (d.type) {
-      case 'permission-mode': {
-        if (!isClaudeMode(d.permissionMode) || d.permissionMode === this.mode) return []
-        this.mode = d.permissionMode
-        return [{ kind: 'mode', mode: d.permissionMode }]
-      }
       case 'attachment': {
         const a = d.attachment
         if (a?.type !== 'queued_command' || typeof a.prompt !== 'string') return []
@@ -212,14 +231,25 @@ export class TranscriptReader {
       }
       case 'assistant': {
         if (d.uuid) this.lastAssistant = d.uuid
-        const model = d.message?.model
+        const { model, usage } = d.message ?? {}
         const out = assistantLine(d)
-        if (!model || model === '<synthetic>' || model === this.model) return out
+        if (!model || model === '<synthetic>') return out
+        const [tokens, effort] = [usage ? taken(usage) : 0, d.effort ?? this.context.effort]
+        // every part of an answer repeats it
+        if (tokens > 0 && (tokens !== this.context.tokens || effort !== this.context.effort)) {
+          this.context = { tokens, effort }
+          out.unshift({ kind: 'context', tokens, ...(effort ? { effort } : {}) })
+        }
+        if (model !== this.model) out.unshift({ kind: 'model', model })
         this.model = model
-        return [{ kind: 'model', model }, ...out]
+        return out
       }
       case 'system': {
         const out = systemLine(d)
+        if (d.subtype === 'compact_boundary') {
+          this.context.tokens = 0
+          out.push({ kind: 'context', tokens: null })
+        }
         if (d.subtype !== 'turn_duration' || !this.lastAssistant) return out
         return [{ kind: 'checkpoint', assistantUuid: this.lastAssistant }, ...out]
       }
@@ -300,6 +330,11 @@ export class TranscriptFeed {
     return this.reader.terminal
   }
 
+  /** The model that answered last, as far as the file has been read. */
+  get model(): string | null {
+    return this.reader.model || null
+  }
+
   eventsAfter(after: number): EventEnvelope[] {
     return this.events.filter((e) => e.seq > after)
   }
@@ -324,7 +359,7 @@ export class TranscriptFeed {
           this.timer = null
           this.follow()
         })
-    }, this.opts.pollMs ?? 1000)
+    }, this.opts.pollMs ?? 200)
     this.timer.unref?.()
   }
 

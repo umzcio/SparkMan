@@ -169,6 +169,7 @@ export interface TerminalsOptions {
   onTaken: (session: TakenOver) => void
   /** one that was sent to tmux runs there, or never will */
   onStarted: (id: string) => void
+  /** how often to look for something new while somebody watches */
   pollMs?: number
   /** the pause between two looks at a window that is being typed into */
   tickMs?: number
@@ -177,7 +178,7 @@ export interface TerminalsOptions {
   startTries?: number
 }
 
-const toScreen = ({ ready, id, lines, options, asked }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }) })
+const toScreen = ({ ready, id, lines, options, asked, mode }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }), ...(mode ? { mode } : {}) })
 
 const SHELL = /^-?(?:bash|zsh|fish|sh|dash)$/
 const stillStarting = (to: TmuxWindow) => `Claude Code hasn’t started in tmux ${to.session} yet. It may be asking you something there.`
@@ -198,6 +199,8 @@ export class Terminals {
   private readonly typing = new Map<string, Promise<unknown>>()
   /** on their way to tmux; `late`: nothing has shown up there in time, but it may still */
   private readonly starting = new Map<string, { to?: TmuxWindow; late: boolean }>()
+  private readonly watchers = new Set<(sessions: TerminalSession[]) => void>()
+  private look: ReturnType<typeof setInterval> | null = null
 
   constructor(opts: TerminalsOptions) {
     this.opts = opts
@@ -259,6 +262,28 @@ export class Terminals {
       .filter(isPersons)
       .map((s) => this.toSession(s))
       .sort((a, b) => a.title.localeCompare(b.title))
+  }
+
+  /** Tells about every change in `list()`, soon after it happens; returns how to stop that. */
+  watch(fn: (sessions: TerminalSession[]) => void): () => void {
+    this.watchers.add(fn)
+    if (!this.look) {
+      let last = JSON.stringify(this.list())
+      this.look = setInterval(() => {
+        const now = this.list()
+        const text = JSON.stringify(now)
+        if (text === last) return
+        last = text
+        for (const f of this.watchers) f(now)
+      }, this.opts.pollMs ?? 250)
+      this.look.unref()
+    }
+    return () => {
+      this.watchers.delete(fn)
+      if (this.watchers.size > 0 || !this.look) return
+      clearInterval(this.look)
+      this.look = null
+    }
   }
 
   /** When the process of a session in a terminal started; null when no terminal has it. */
@@ -448,6 +473,7 @@ export class Terminals {
   }
 
   close(): void {
+    if (this.look) clearInterval(this.look)
     for (const id of [...this.waiting.keys()]) this.cancel(id)
   }
 

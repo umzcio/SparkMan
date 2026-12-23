@@ -9,7 +9,7 @@ import type { NavPath } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 
 export function PageHeader({
-  crumbs, title, description, actions, tabs, fleetData = true,
+  crumbs, title, description, actions, tabs, fleetData = true, compact = false,
 }: {
   crumbs: { label: string; to?: NavPath }[]
   title: ReactNode
@@ -22,12 +22,25 @@ export function PageHeader({
    * whose data comes from that one area, so the badge goes away as soon as it's live.
    */
   fleetData?: boolean | FleetArea
+  /** one low row, for a page that needs the height for itself */
+  compact?: boolean
 }) {
   const source = useFleetDataSource(typeof fleetData === 'string' ? fleetData : undefined)
   const notLive = fleetData !== false && source !== 'live'
   const simulatorOn = useSimulatorOn()
   const simulated = notLive && simulatorOn
   const disconnected = notLive && !simulatorOn
+  if (compact) {
+    return (
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 md:px-6">
+        <div className="flex min-w-0 items-center gap-4">
+          <h1 className="min-w-0 text-lg font-semibold tracking-tight">{title}</h1>
+          {description && <div className="hidden truncate text-sm text-muted-foreground md:block">{description}</div>}
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      </header>
+    )
+  }
   return (
     <header className="flex flex-col gap-4 border-b px-4 pt-4 pb-4 md:gap-5 md:px-6 md:pb-5">
       <div className="flex items-center justify-between gap-3">

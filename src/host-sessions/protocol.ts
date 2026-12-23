@@ -101,6 +101,8 @@ export type AgentEvent =
   | { kind: 'suggestion'; text: string }
   | { kind: 'commands_changed' }
   | { kind: 'model'; model: string }
+  /** how many tokens Claude's last answer took up, and how hard it thought; `tokens: null` until the next answer says */
+  | { kind: 'context'; tokens: number | null; effort?: string }
   /** the session goes on under another Claude Code login */
   | { kind: 'profile'; profile: string }
   | { kind: 'show_thinking'; enabled: boolean }
@@ -204,6 +206,8 @@ export interface TerminalScreen {
   asked?: number
   /** why nothing can be written into it right now, whatever it shows */
   blocked?: string
+  /** the permission mode, which stands below the message box */
+  mode?: ClaudeMode
 }
 
 export interface TerminalAnswerBody {
@@ -316,6 +320,11 @@ export interface McpServerInfo {
   scope?: string
   version?: string
   tools: { name: string; description?: string; readOnly?: boolean; destructive?: boolean }[]
+}
+
+/** How much fits into the context of a session in a terminal; null when Claude Code didn't say. */
+export interface ContextWindow {
+  maxTokens: number | null
 }
 
 export interface ContextUsage {

@@ -13,6 +13,7 @@ import { formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { PermissionCard } from './permission-card'
 import { useProvider } from './providers'
+import { ChatScroll } from './chat-scroll'
 import { Transcript } from './transcript'
 
 type Permission = Extract<TranscriptItem, { type: 'permission' }>
@@ -28,7 +29,7 @@ export function useSubagents(sessionId: string): SubagentInfo[] {
 export const asking = (view: SessionView): Map<string, Permission> => new Map(view.items.flatMap((i) => (i.type === 'permission' && i.agentId && isPendingPermission(i, view) ? [[i.agentId, i] as const] : [])))
 
 /** `claude-opus-5-5` → "Opus 5.5" */
-function modelLabel(model: string): string {
+export function modelLabel(model: string): string {
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(model)
   if (!m) return model.charAt(0).toUpperCase() + model.slice(1)
   return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
@@ -47,13 +48,57 @@ function State({ agent, asks }: { agent: SubagentInfo; asks: boolean }) {
   return <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
 }
 
-/** The subagents of a session above its chat: those at work by name, the others behind a count. */
+/** The subagents of a session that are done, behind their number. */
+function Finished({ agents, short, onOpen }: { agents: SubagentInfo[]; /** only the number on a phone */ short?: boolean; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" className="shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted/50">
+          {agents.length}
+          <span className={cn(short && 'sr-only sm:not-sr-only')}> finished</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="max-h-80 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-1">
+        {agents.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              onOpen(a.id)
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+          >
+            <State agent={a} asks={false} />
+            <span className="min-w-0 flex-1 truncate">{a.name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{a.state === 'stopped' ? 'stopped' : took(a)}</span>
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const isRunning = (a: SubagentInfo) => a.state === 'running'
+
+/** While no subagent is at work, the finished ones don't need a row of their own: this goes into the bar at the top. */
+export function PastSubagents({ agents, onOpen }: { agents: SubagentInfo[]; onOpen: (id: string) => void }) {
+  if (agents.length === 0 || agents.some(isRunning)) return null
+  return (
+    <span className="flex items-center gap-1.5 text-xs" role="group" aria-label="Subagents" data-testid="subagents">
+      <Bot className="size-3.5 shrink-0 text-muted-foreground" />
+      <Finished agents={agents} short onOpen={onOpen} />
+    </span>
+  )
+}
+
+/** The subagents at work above the chat, by name, with the finished ones behind their number. */
 export function SubagentStrip({ agents, asks, onOpen }: { agents: SubagentInfo[]; asks: ReadonlyMap<string, unknown>; onOpen: (id: string) => void }) {
-  const [listOpen, setListOpen] = useState(false)
-  if (agents.length === 0) return null
   // the oldest first, so that a new one doesn't push the others along
-  const running = agents.filter((a) => a.state === 'running').reverse()
-  const over = agents.filter((a) => a.state !== 'running')
+  const running = agents.filter(isRunning).reverse()
+  const over = agents.filter((a) => !isRunning(a))
+  if (running.length === 0) return null
   return (
     <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2 text-xs" role="group" aria-label="Subagents" data-testid="subagents">
       <Bot className="size-3.5 shrink-0 text-muted-foreground" />
@@ -69,32 +114,7 @@ export function SubagentStrip({ agents, asks, onOpen }: { agents: SubagentInfo[]
           {asks.has(a.id) && <span className="shrink-0">· needs your OK</span>}
         </button>
       ))}
-      {over.length > 0 && (
-        <Popover open={listOpen} onOpenChange={setListOpen}>
-          <PopoverTrigger asChild>
-            <button type="button" className="shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted/50">
-              {over.length} finished
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="max-h-80 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-1">
-            {over.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => {
-                  setListOpen(false)
-                  onOpen(a.id)
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50"
-              >
-                <State agent={a} asks={false} />
-                <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{a.state === 'stopped' ? 'stopped' : took(a)}</span>
-              </button>
-            ))}
-          </PopoverContent>
-        </Popover>
-      )}
+      {over.length > 0 && <Finished agents={over} onOpen={onOpen} />}
     </div>
   )
 }
@@ -135,7 +155,7 @@ export function SubagentPanel({
           {permission ? 'needs your OK' : running ? 'working' : agent.state === 'done' ? 'finished' : 'stopped'} · {took(agent)}
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <ChatScroll latest={load.status === 'ready' ? String(load.view.lastSeq) : ''}>
         {load.status === 'error' && <EmptyState title="Couldn’t open this subagent" description={load.message} />}
         {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
         {load.status === 'ready' && (
@@ -149,7 +169,7 @@ export function SubagentPanel({
             <PermissionCard toolName={permission.toolName} input={permission.input} reason={permission.reason} subagent={agent.name} pending busy={deciding} onDecide={(body) => onDecide(permission.requestId, body)} />
           </div>
         )}
-      </div>
+      </ChatScroll>
       <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm text-muted-foreground">
         <p>{running ? `You’re reading along. ${name} gets its answer when it’s done.` : agent.state === 'done' ? `Finished. ${name} has its answer.` : 'It was stopped before it had an answer.'}</p>
         {canStop && running && (

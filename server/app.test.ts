@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -203,5 +203,33 @@ describe('SDK feature routes', () => {
     expect((await app.request(`/api/claude/sessions/${id}/fork`, json({}))).status).toBe(400)
     expect((await app.request(`/api/claude/sessions/${id}/fork`, json({ atUuid: 'nope' }))).status).toBe(400)
     expect((await app.request('/api/claude/sessions/missing/fork', json({ atUuid: 'x' }))).status).toBe(404)
+  })
+})
+
+describe('what goes over the network', () => {
+  const get = (app: ReturnType<typeof makeApp>, url: string) => app.request(url, { headers: { 'accept-encoding': 'gzip' } })
+
+  it('shrinks text, keeps built files in the browser, and has the page itself asked for each time', async () => {
+    const built = path.join(dir, 'dist')
+    mkdirSync(path.join(built, 'assets'), { recursive: true })
+    writeFileSync(path.join(built, 'index.html'), '<!doctype html>page')
+    writeFileSync(path.join(built, 'assets/app-1a2b.js'), 'const a = 1\n'.repeat(500))
+    const store = new SessionStore({ dir, queryFn: createFakeQuery(), defaultCwd: '/srv' })
+    stores.push(store)
+    const app = createApp({ store, allowedUsers: [], defaultCwd: '/srv', fake: true, isLoopback: () => true, staticDir: built })
+    const file = await get(app, '/assets/app-1a2b.js')
+    expect(file.headers.get('content-encoding')).toBe('gzip')
+    expect(file.headers.get('cache-control')).toContain('immutable')
+    expect(await new Response(file.body!.pipeThrough(new DecompressionStream('gzip'))).text()).toBe('const a = 1\n'.repeat(500))
+    for (const url of ['/', '/claude']) expect((await get(app, url)).headers.get('cache-control')).toBe('no-cache')
+  })
+
+  it('leaves a stream alone: it must arrive line by line', async () => {
+    const app = makeApp()
+    const { id } = (await (await app.request('/api/claude/sessions', json({ cwd: dir }))).json()) as SessionSummary
+    const res = await get(app, `/api/claude/sessions/${id}/stream`)
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    expect(res.headers.get('content-encoding')).toBe(null)
+    await res.body!.cancel()
   })
 })

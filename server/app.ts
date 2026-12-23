@@ -3,6 +3,7 @@ import path from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { Hono, type Context } from 'hono'
+import { compress } from 'hono/compress'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -20,6 +21,7 @@ import {
   type Effort,
   type Capabilities,
   type ContextUsage,
+  type ContextWindow,
   type CreateSessionBody,
   type EventEnvelope,
   type FileAttachment,
@@ -48,6 +50,7 @@ import {
   type TranscriptDetail,
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
+import type { ContextWindows } from './claude/context-window.ts'
 import type { Terminals } from './claude/terminals.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
@@ -63,6 +66,8 @@ export interface AppConfig {
   claudeProfiles?: ClaudeProfiles
   /** the Claude Code sessions in terminals on this host */
   terminals?: Terminals
+  /** how much fits into the context of a model */
+  contextWindow?: ContextWindows
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
@@ -167,6 +172,9 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   const extraHosts = new Set((cfg.allowedHosts ?? []).map((h) => h.toLowerCase()))
   const hostAllowed = (h: string | null) => h !== null && (LOOPBACK_HOSTNAMES.has(h) || h.endsWith('.ts.net') || extraHosts.has(h))
 
+  // text shrinks to a fraction on its way to the browser; streams, pictures and small answers go out as they are
+  app.use(compress())
+
   // Auth, in order:
   // 1. Every request must arrive on a loopback socket (the server binds 127.0.0.1; tailscale serve
   //    connects from loopback), so a forged identity header from the network is never honoured.
@@ -238,12 +246,23 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   const comeBack = (stream: SSEStreamingApi) => stream.writeSSE({ event: 'ping', data: '', retry: 500 })
 
   /** Sends what a conversation says from `after` on, and then whatever it says next, until the page goes away. */
-  const follow = (c: Context<Env>, source: { eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void, ended?: () => void): () => void }, after: number) =>
+  const follow = (
+    c: Context<Env>,
+    source: { eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void, ended?: () => void): () => void },
+    after: number,
+    /** tells what else changes: it goes along as `terminals` */
+    watch?: (fn: (sessions: TerminalSession[]) => void) => () => void,
+  ) =>
     streamSSE(c, async (stream) => {
       const backlog: EventEnvelope[] = source.eventsAfter(after)
       let wake: (() => void) | null = null
       let closed = false
       let ended = false
+      let changed: TerminalSession[] | null = null
+      const unwatch = watch?.((sessions) => {
+        changed = sessions
+        wake?.()
+      })
       const unsubscribe = source.subscribe(
         (env) => {
           backlog.push(env)
@@ -264,6 +283,13 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             const env = backlog.shift()!
             await stream.writeSSE({ id: String(env.seq), data: JSON.stringify(env) })
           }
+          if (changed && !closed) {
+            const data = JSON.stringify(changed)
+            changed = null
+            await stream.writeSSE({ event: 'terminals', data })
+          }
+          // more came in while that was on its way
+          if (!ended && (backlog.length > 0 || changed)) continue
           if (ended && !closed) await comeBack(stream)
           if (closed || ended) break
           const woke = await new Promise<boolean>((resolve) => {
@@ -278,6 +304,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         }
       } finally {
         unsubscribe()
+        unwatch?.()
       }
     })
 
@@ -537,13 +564,25 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         )
         app.get(`${route}/stream`, (c) =>
           attempt(c, async () => {
-            const feed = terminals.feed(c.req.param('id') ?? '', c.req.param('agent'))
+            const agent = c.req.param('agent')
+            const feed = terminals.feed(c.req.param('id') ?? '', agent)
             if (!feed) return c.json({ error: 'No such conversation on this host' }, 404)
             await feed.all()
-            return follow(c, feed, Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0))
+            // what was said comes before the news that it is done
+            const watch = (fn: (sessions: TerminalSession[]) => void) => terminals.watch((sessions) => void feed.all().catch(() => undefined).then(() => fn(sessions)))
+            return follow(c, feed, Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0), agent === undefined ? watch : undefined)
           }),
         )
       }
+      app.get(`${base}/terminals/:id/context-window`, async (c) => {
+        const id = c.req.param('id')
+        const feed = terminals.feed(id)
+        // the model is in there
+        await feed?.all()
+        const model = feed?.model
+        const profile = terminals.list().find((t) => t.id === id)?.profile
+        return c.json<ContextWindow>({ maxTokens: model && profile && cfg.contextWindow ? await cfg.contextWindow(model, profile) : null })
+      })
 
       /** why a session can't go on in a terminal right now */
       const notYet = (session: Session): string | null => {
@@ -706,8 +745,10 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       if (mtime !== indexHtml.mtime) indexHtml = { mtime, html: readFileSync(indexFile, 'utf8') }
       return indexHtml.html
     }
-    app.use('/*', serveStatic({ root }))
-    app.get('*', (c) => c.html(index())) // SPA fallback for client-side routes
+    // the name of a built file changes with what is in it; the page itself must be asked for each time, or a new version isn't seen
+    const keep = (file: string, c: Context) => c.header('cache-control', path.relative(root, file).startsWith('assets') ? 'public, max-age=31536000, immutable' : 'no-cache')
+    app.use('/*', serveStatic({ root, onFound: keep }))
+    app.get('*', (c) => c.html(index(), 200, { 'cache-control': 'no-cache' })) // SPA fallback for client-side routes
   }
 
   return app

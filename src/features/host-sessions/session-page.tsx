@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, ChevronLeft, GitBranch, PanelRight, Paperclip, Plus } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { CreateSessionBody, HostMode, PermissionDecisionBody, SessionSummary, TerminalSession, TmuxWindow } from '@/host-sessions/protocol'
@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatRelative, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ChatScroll } from './chat-scroll'
 import { Composer, type MenuCommand } from './composer'
 import { ModePicker } from './mode-picker'
 import { NewSessionDialog } from './new-session-dialog'
@@ -23,10 +24,11 @@ import { ProviderProvider, useProvider, type AgentProvider } from './providers'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, ModelPicker, ThinkingToggle } from './session-controls'
 import { SessionPanel } from './session-panel'
-import { asking, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
+import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
 import { Transcript } from './transcript'
 import { useAttachments } from './use-attachments'
+import { useOutbox } from './use-outbox'
 
 const onError = (e: Error) => toast.error(e.message)
 
@@ -175,7 +177,12 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
     onSuccess: refreshList,
     onError,
   })
+  const { mutateAsync } = send
+  const { sending, send: sendNow, sent } = useOutbox(sessionId, view, useCallback((text: string, attached: Attachment[]) => mutateAsync({ text, attached }), [mutateAsync]))
+  const fileUrl = useCallback((name: string) => api.fileUrl(sessionId, name), [api, sessionId])
   const decide = useMutation({ mutationFn: (v: { requestId: string; body: PermissionDecisionBody }) => api.decide(sessionId, v.requestId, v.body), onError })
+  const { mutate: decideNow } = decide
+  const onDecide = useCallback((requestId: string, body: PermissionDecisionBody) => decideNow({ requestId, body }), [decideNow])
   const setMode = useMutation({ mutationFn: (mode: HostMode) => api.setMode(sessionId, mode), onSuccess: refreshList, onError })
   const setModel = useMutation({ mutationFn: (model: string) => api.setModel(sessionId, model), onError })
   const setProfile = useMutation({ mutationFn: (name: string) => api.setProfile(sessionId, name), onSuccess: refreshList, onError })
@@ -237,6 +244,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
         <span className="hidden truncate font-mono text-xs text-muted-foreground 2xl:inline" title={view.cwd}>
           {view.cwd}
         </span>
+        {!agent && <PastSubagents agents={agents} onOpen={setAgentId} />}
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           {running && (
             <span className="enter-fade mr-1 flex items-center gap-1.5 text-claude" data-testid="session-running">
@@ -264,32 +272,32 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
           permission={asks.get(agent.id)}
           deciding={decide.isPending}
           canStop
-          onDecide={(requestId, body) => decide.mutate({ requestId, body })}
+          onDecide={onDecide}
           onBack={() => setAgentId(null)}
         />
       )}
       {/* kept while a subagent is on screen: a half-written message must still be there afterwards */}
       <div className={cn('flex min-h-0 flex-1 flex-col', agent && 'hidden')}>
         <SubagentStrip agents={agents} asks={asks} onOpen={setAgentId} />
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <ChatScroll latest={`${view.lastSeq}`} sent={sent}>
           <Transcript
             view={view}
+            sending={sending}
             deciding={decide.isPending}
             agents={agents}
-            fileUrl={(name) => api.fileUrl(sessionId, name)}
-            onDecide={(requestId, body) => decide.mutate({ requestId, body })}
+            fileUrl={fileUrl}
+            onDecide={onDecide}
             onRewind={setRewindUuid}
-            onFork={(at) => fork.mutate(at)}
+            onFork={fork.mutate}
             onOpenAgent={setAgentId}
           />
-        </div>
+        </ChatScroll>
         <Composer
           running={running}
-          sending={send.isPending}
           commands={commands}
           suggestion={view.suggestion}
           attachments={attachments}
-          onSend={(text, attached) => send.mutateAsync({ text, attached })}
+          onSend={sendNow}
           onStop={() => stop.mutate()}
         />
       </div>
@@ -338,15 +346,24 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
     onError,
   })
 
+  /** of the session on screen, which takes the whole page on a phone */
+  const openTitle = sessionId ? (terminal?.title ?? sessions.data?.find((s) => s.id === sessionId)?.title ?? 'Session') : null
   const working = (sessions.data?.filter((x) => x.state === 'running').length ?? 0) + terminals.filter((t) => t.state === 'working').length
   const header = (
     <PageHeader
       crumbs={[{ label: 'SparkMan', to: '/' }, { label: name }]}
       fleetData={false}
+      compact
       title={
-        <span className="flex items-center gap-3">
-          <Mark className="size-8" label={null} />
-          {name}
+        <span className="flex min-w-0 items-center gap-2.5">
+          {openTitle && (
+            <Button variant="ghost" size="icon" className="-ml-2 lg:hidden" onClick={() => onSelect(null)} aria-label="Sessions" data-testid="back-to-sessions">
+              <ChevronLeft />
+            </Button>
+          )}
+          <Mark className={cn('size-5 shrink-0', openTitle && 'hidden lg:block')} label={null} />
+          <span className={cn(openTitle && 'sr-only lg:not-sr-only')}>{name}</span>
+          {openTitle && <span className="truncate text-base font-medium lg:hidden">{openTitle}</span>}
         </span>
       }
       description={
@@ -369,16 +386,10 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
       actions={
         health.data && (
           <>
-            {sessionId && (
-              <Button variant="outline" className="lg:hidden" onClick={() => onSelect(null)} data-testid="back-to-sessions">
-                <ChevronLeft />
-                Sessions
-              </Button>
-            )}
             {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
-            <Button onClick={() => setNewOpen(true)}>
+            <Button size="sm" onClick={() => setNewOpen(true)} aria-label="New session">
               <Plus />
-              New session
+              <span className={cn(openTitle && 'hidden sm:inline')}>New session</span>
             </Button>
           </>
         )
@@ -417,9 +428,9 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
   return (
     <>
       {header}
-      <PageBody className="pb-6">
+      <PageBody className="p-3 md:p-4">
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
-        <div className="grid h-[calc(100dvh-16.5rem)] min-h-[22rem] gap-4 md:h-[calc(100svh-14rem)] md:min-h-[28rem] lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <div className="grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && 'hidden lg:flex')}>
             {!sessions.data ? (
               <Skeleton className="h-40" />

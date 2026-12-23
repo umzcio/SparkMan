@@ -68,6 +68,8 @@ export function ToolCard({ name, input, result, elapsedSeconds, onOpen }: { name
   const [open, setOpen] = useState(false)
   const Icon = toolIcon(name)
   const edits = fileEdits(name, input)
+  // Claude says in words what a command is for; the command itself is one click away
+  const words = str(input.command) && str(input.description)
   const todos = name === 'TodoWrite' && Array.isArray(input.todos) ? (input.todos as TodoItem[]) : null
   return (
     <div className={cn('rounded-lg border bg-card text-sm', result?.isError && 'border-level-error/40')} data-testid="tool-card">
@@ -75,7 +77,7 @@ export function ToolCard({ name, input, result, elapsedSeconds, onOpen }: { name
         <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-(--ease-out-strong)', open && 'rotate-90')} />
         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="font-medium">{name}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{toolSummary(name, input)}</span>
+        <span className={cn('min-w-0 flex-1 truncate text-muted-foreground', !words && 'font-mono text-xs')}>{words || toolSummary(name, input)}</span>
         {onOpen && <span className="text-xs text-muted-foreground">{result ? 'Open' : 'Read along'}</span>}
         {!result && elapsedSeconds !== undefined && <span className="font-mono text-xs tabular-nums text-muted-foreground">{Math.round(elapsedSeconds)}s</span>}
         {!result && <Loader className="size-3.5 shrink-0 text-level-info motion-safe:animate-spin" aria-label="running" />}

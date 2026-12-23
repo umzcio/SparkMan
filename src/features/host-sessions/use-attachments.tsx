@@ -9,6 +9,8 @@ export interface Attachments {
   add: (files: Iterable<File>) => void
   remove: (id: string) => void
   clear: () => void
+  /** back into the message: it couldn't be sent */
+  putBack: (items: Attachment[]) => void
   /** for the element files can be dropped on */
   drop: { onDragEnter: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void }
 }
@@ -34,6 +36,7 @@ export function useAttachments(): Attachments {
     add,
     remove: (id) => setItems((cur) => cur.filter((i) => i.id !== id)),
     clear: () => setItems([]),
+    putBack: (back) => setItems((cur) => [...back, ...cur]),
     drop: {
       onDragEnter: (e) => {
         if (!hasFiles(e)) return

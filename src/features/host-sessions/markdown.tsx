@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -26,7 +27,8 @@ const components: Components = {
   blockquote: ({ children }) => <blockquote className="mt-3 border-l-2 pl-3 text-muted-foreground">{children}</blockquote>,
 }
 
-export function Markdown({ text }: { text: string }) {
+/** Drawn again only when the text changes: that is most of the work in a long chat. */
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="text-sm">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
@@ -34,4 +36,4 @@ export function Markdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   )
-}
+})

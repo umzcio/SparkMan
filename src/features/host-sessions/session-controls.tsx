@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Brain } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { ContextUsage, ModelOption } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -116,21 +117,57 @@ function ContextBreakdown({ usage }: { usage: ContextUsage }) {
   )
 }
 
-export function ContextMeter({ sessionId, turns }: { sessionId: string; turns: number }) {
-  const { api, id } = useProvider()
-  const ctx = useQuery({ queryKey: [id, sessionId, 'context', turns], queryFn: () => api.context(sessionId), retry: false, staleTime: 60_000 })
-  const pct = ctx.data?.percentage ?? 0
+/** The ring with what is behind it. */
+function ContextButton({ pct, label, children }: { pct: number; label: string; children: ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 font-mono text-xs tabular-nums text-muted-foreground" aria-label="Context usage" data-testid="context-meter">
           <Ring pct={pct} />
-          {ctx.data ? `${Math.round(pct)}%` : '–'}
+          {label}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
-        {ctx.data ? <ContextBreakdown usage={ctx.data} /> : ctx.isError ? <p className="text-sm text-muted-foreground">{ctx.error.message}</p> : <Skeleton className="h-32" />}
+        {children}
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** How full the context of a session in a terminal is: as much of it as its transcript says. */
+export function TerminalContext({ sessionId, model, tokens }: { sessionId: string; model: string; tokens: number | null }) {
+  const { api, id, name } = useProvider()
+  const window = useQuery({ queryKey: [id, 'context-window', sessionId, model], queryFn: () => api.contextWindow(sessionId), retry: false, staleTime: (q) => (q.state.data?.maxTokens ? Infinity : 60_000) })
+  const max = window.data?.maxTokens ?? null
+  const pct = tokens !== null && max ? (tokens / max) * 100 : 0
+  return (
+    <ContextButton pct={pct} label={tokens === null ? '–' : max ? `${Math.round(pct)}%` : formatCompact(tokens)}>
+      <div className="space-y-3 text-sm" data-testid="context-breakdown">
+        <div className="flex items-baseline justify-between">
+          <span className="font-medium">Context window</span>
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
+            {tokens === null ? '–' : formatCompact(tokens)}
+            {max ? ` / ${formatCompact(max)}` : ''}
+          </span>
+        </div>
+        {max !== null && (
+          <div className="h-2 overflow-hidden rounded-full bg-muted">
+            <span className="block h-full bg-claude" style={{ width: `${Math.min(100, pct)}%` }} />
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">{tokens === null ? `It was just compacted. ${name}’s next answer says how full it is now.` : `As of ${name}’s last answer.`}</p>
+      </div>
+    </ContextButton>
+  )
+}
+
+export function ContextMeter({ sessionId, turns }: { sessionId: string; turns: number }) {
+  const { api, id } = useProvider()
+  const ctx = useQuery({ queryKey: [id, sessionId, 'context', turns], queryFn: () => api.context(sessionId), retry: false, staleTime: 60_000 })
+  const pct = ctx.data?.percentage ?? 0
+  return (
+    <ContextButton pct={pct} label={ctx.data ? `${Math.round(pct)}%` : '–'}>
+      {ctx.data ? <ContextBreakdown usage={ctx.data} /> : ctx.isError ? <p className="text-sm text-muted-foreground">{ctx.error.message}</p> : <Skeleton className="h-32" />}
+    </ContextButton>
   )
 }

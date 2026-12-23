@@ -14,7 +14,7 @@ const nextUuid = () => `00000000-0000-4000-8000-${String(++count).padStart(12, '
 
 const said = (text: string): Entry => ({ type: 'user', uuid: nextUuid(), origin: { kind: 'human' }, message: { role: 'user', content: text } })
 const task = (text: string): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: text } })
-const block = (content: Entry, stop_reason: string | null, model = 'claude-opus-5-5'): Entry => ({ type: 'assistant', uuid: nextUuid(), message: { id: `msg_${count}`, role: 'assistant', model, stop_reason, content: [content] } })
+const block = (content: Entry, stop_reason: string | null, model = 'claude-opus-5-5'): Entry => ({ type: 'assistant', uuid: nextUuid(), effort: 'high', message: { id: `msg_${count}`, role: 'assistant', model, stop_reason, content: [content], usage: { input_tokens: 4, cache_creation_input_tokens: 900, cache_read_input_tokens: 61_000 + count * 40, output_tokens: 300 } } })
 const answer = (text: string, model?: string) => block({ type: 'text', text }, 'end_turn', model)
 const words = (text: string, model?: string) => block({ type: 'text', text }, 'tool_use', model)
 const call = (id: string, name: string, input: Entry, model?: string) => block({ type: 'tool_use', id, name, input }, 'tool_use', model)
@@ -103,7 +103,7 @@ export class FakeTerminals extends Terminals {
     this.processes = processes
     this.windows = windows
     TERMINALS.forEach((t, i) => {
-      this.write(t.id, t.cwd, t.lines)
+      this.write(t.id, t.cwd, [{ type: 'permission-mode', permissionMode: 'acceptEdits' }, ...t.lines])
       if (t.tmux) this.windows.set(`%${i}`, { session: t.tmux, cwd: t.cwd })
       this.run(t, `%${i}`)
       for (const a of t.agents ?? []) this.agent(t.id, t.cwd, a)
