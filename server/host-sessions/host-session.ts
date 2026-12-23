@@ -38,7 +38,8 @@ export interface SessionHooks {
 export interface HostSession {
   readonly summary: SessionSummary
   readonly id: string
-  subscribe(fn: (env: EventEnvelope) => void): () => void
+  /** `ended`: this object is closed, and the session goes on in another one or in a terminal */
+  subscribe(fn: (env: EventEnvelope) => void, ended?: () => void): () => void
   eventsAfter(after: number): EventEnvelope[]
   allEvents(): EventEnvelope[]
   /** `saved`: what came with it and is on this host now */
@@ -61,7 +62,7 @@ export interface HostSession {
   plugins(): Promise<PluginInfo[]>
   pluginAction(id: string, action: PluginActionBody['action']): Promise<void>
   /** what the list shows of a session at work */
-  readonly activity: { asks: boolean; /** when its process started; null without one */ since: number | null }
+  readonly activity: { asks: boolean; /** when its process started; null without one */ since: number | null; /** what it runs in the background */ tasks: number }
   /** end its process (it must be idle), so that something else can go on with the conversation */
   release(): Promise<void>
   close(): void

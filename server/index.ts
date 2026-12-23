@@ -7,7 +7,7 @@ import { isClaudeMode } from '../src/host-sessions/protocol.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
-import { Terminals, type TakenOver } from './claude/terminals.ts'
+import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
 import { SessionStore } from './host-sessions/store.ts'
 import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
@@ -55,12 +55,13 @@ if (!['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
 // the simulated agent gets a home folder of its own, with sessions in terminals and their transcripts
 const fakeHome = fake ? path.join(dataDir, 'home') : null
 const claudeProfiles = fakeHome ? createFakeProfiles(fakeHome) : createProfiles()
-const onTaken = (session: TakenOver) => void store.adopt(session)
-const fakeTerminals = fakeHome ? new FakeTerminals(fakeHome, { profiles: claudeProfiles, onTaken }) : null
-const terminals = fakeTerminals ?? new Terminals({ profiles: claudeProfiles, onTaken })
+const moves = { onTaking: (session: Omit<TakenOver, 'events'>) => store.expect(session), onTaken: (session: TakenOver) => void store.adopt(session), onStarted: (id: string) => store.started(id) }
+const fakeTerminals = fakeHome ? new FakeTerminals(fakeHome, { profiles: claudeProfiles, ...moves }) : null
+const terminals = fakeTerminals ?? new Terminals({ profiles: claudeProfiles, ...moves })
 const queryFn: QueryFn = fakeTerminals ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120), agents: fakeTerminals }) : (query as unknown as QueryFn)
 
 const store = new SessionStore({ dir: dataDir, queryFn, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+const stopWatching = keepApart(store, terminals)
 
 /** First executable named `bin` on PATH (or `bin` itself when it's a path). */
 function findBinary(bin: string): string | null {
@@ -146,6 +147,7 @@ function shutdown() {
   // systemd signals the whole group, so pnpm's forwarded SIGTERM arrives as a second one
   if (shuttingDown) return
   shuttingDown = true
+  stopWatching()
   terminals.close()
   store.closeAll()
   fleet?.stop()

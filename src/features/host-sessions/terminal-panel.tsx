@@ -36,7 +36,7 @@ function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake
         <DialogHeader>
           <DialogTitle>Take over {session.title}?</DialogTitle>
           <DialogDescription>
-            {session.state === 'working' ? `${name} is working in it right now.` : busy ? `${name} is done, but something it started is still running.` : `${name} isn’t working in it right now.`}
+            {session.state === 'working' ? `${name} is working in it right now.` : session.state === 'waiting' ? `${name} waits for an answer in it right now.` : busy ? `${name} is done, but something it started is still running.` : `${name} isn’t working in it right now.`}
           </DialogDescription>
         </DialogHeader>
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
@@ -129,7 +129,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
             <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
-              {session.taking ? 'It moves here as soon as Claude is done.' : 'You’re watching. New messages show up here as they come; answer it in its terminal, or take it over.'}
+              {session.taking ? 'It moves here as soon as Claude is done.' : session.state === 'waiting' ? 'Claude waits for an answer. Give it in the terminal, or take the session over.' : 'You’re watching. New messages show up here as they come; answer it in its terminal, or take it over.'}
             </p>
             {session.taking ? (
               <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
@@ -154,7 +154,7 @@ export function ToTerminal({ sessionId, view, tmux }: { sessionId: string; view:
   const { api, id, name } = useProvider()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const command = useQuery({ queryKey: [id, sessionId, 'terminal', view.profile], queryFn: () => api.terminalCommand(sessionId), enabled: open, retry: false })
+  const command = useQuery({ queryKey: [id, sessionId, 'terminal', view.profile], queryFn: () => api.terminalCommand(sessionId), enabled: open && view.state !== 'running', retry: false })
   const move = useMutation({
     mutationFn: () => api.toTerminal(sessionId),
     onSuccess: async (to) => {
@@ -176,10 +176,10 @@ export function ToTerminal({ sessionId, view, tmux }: { sessionId: string; view:
           <DialogHeader>
             <DialogTitle>{tmux ? 'Back to tmux?' : 'Go on in tmux?'}</DialogTitle>
             <DialogDescription>
-              {working ? `${name} is working. Stop it or wait for the answer first.` : `It ends here and starts again in tmux${tmux ? ` ${tmux.session}` : ''}, with everything said here.`}
+              {working ? `${name} is working. Stop it or wait for the answer first.` : command.error ? command.error.message : `It ends here and starts again in tmux${tmux ? ` ${tmux.session}` : ''}, with everything said here.`}
             </DialogDescription>
           </DialogHeader>
-          {command.data && (
+          {command.data && !working && (
             <>
               <p className="text-sm text-muted-foreground">Or start it yourself in any terminal on the host:</p>
               <div className="flex items-center gap-2 rounded-md border bg-surface-2 py-1.5 pr-1.5 pl-3 font-mono text-xs">
@@ -192,7 +192,7 @@ export function ToTerminal({ sessionId, view, tmux }: { sessionId: string; view:
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => move.mutate()} disabled={working || move.isPending}>
+            <Button onClick={() => move.mutate()} disabled={working || command.isError || move.isPending}>
               <SquareTerminal />
               {move.isPending ? 'Starting…' : 'Start it in tmux'}
             </Button>

@@ -48,7 +48,7 @@ export function createSessionApi(base: string) {
     sendMessage: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
       post<{ ok: true }>(`/sessions/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
     /** a picture or file that came with a message */
-    fileUrl: (id: string, name: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name)}`,
+    fileUrl: (id: string, name: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_'))}`,
     // Claude only: sessions in terminals on the host, and moving them here and back
     terminals: () => call<TerminalSession[]>('/terminals'),
     take: (id: string, wait: boolean) => post<{ ok: true }>(`/terminals/${id}/take`, { wait }),

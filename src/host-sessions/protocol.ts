@@ -139,6 +139,10 @@ export interface SessionSummary {
   tmux?: TmuxWindow
   /** Claude: its conversation went on in a terminal, so what is kept here is out of date */
   inTerminal?: boolean
+  /** Claude: sent to tmux, and not seen running there yet */
+  starting?: boolean
+  /** Claude: how far its transcript had been read when it last came from a terminal */
+  transcriptSeq?: number
   /** Claude: subagents at work right now (only in the list) */
   subagents?: number
   /** something waits for an answer (only in the list) */
@@ -159,8 +163,8 @@ export interface TerminalSession {
   cwd: string
   /** none when it runs outside tmux */
   tmux?: TmuxWindow
-  /** `background`: Claude is done, something it started isn't */
-  state: 'working' | 'background' | 'idle'
+  /** `waiting`: for an answer in the terminal; `background`: Claude is done, something it started isn't */
+  state: 'working' | 'waiting' | 'background' | 'idle'
   /** when it got into that state */
   since: number
   subagents: number

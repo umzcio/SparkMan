@@ -13,17 +13,31 @@ const TYPES: Record<string, string> = Object.fromEntries(Object.entries(EXTENSIO
 /** The type a saved picture is shown as; anything else is only ever downloaded. */
 export const pictureType = (name: string): string | undefined => TYPES[path.extname(name).slice(1).toLowerCase()]
 
-/** A name that is only a name: no folders, nothing hidden, nothing that breaks a line. */
+/** The start of `text` that fits into so many bytes, without cutting a character in two. */
+function clipBytes(text: string, most: number): string {
+  let out = ''
+  let size = 0
+  for (const char of text) {
+    size += Buffer.byteLength(char)
+    if (size > most) break
+    out += char
+  }
+  return out
+}
+
+/** A name that is only a name: no folders, nothing hidden, nothing that breaks a line, and short enough for any disk. */
 export function safeName(name: string): string {
   const base = name
     .replace(/^.*[\\/]/, '')
+    // half of a character can't be part of an address
+    .replace(/\p{Surrogate}/gu, '_')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f"<>|:*?`$]/g, '_')
     .replace(/^\.+/, '')
     .trim()
   if (!base) return 'file'
-  const ext = path.extname(base).slice(0, 20)
-  return `${base.slice(0, base.length - path.extname(base).length).slice(0, 100)}${ext}`
+  const ext = path.extname(base)
+  return `${clipBytes(base.slice(0, base.length - ext.length), 180)}${clipBytes(ext, 40)}`
 }
 
 /** Writes `data` under `name`, or `name-2` and so on when that is taken: nothing saved earlier is replaced. */

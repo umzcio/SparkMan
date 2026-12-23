@@ -87,6 +87,7 @@ export class FakeTerminals extends Terminals {
       pollMs: 300,
       host: {
         alive: (pid) => processes.has(pid),
+        configDir: () => undefined,
         end: (pid) => void setTimeout(() => processes.delete(pid), 50),
         tmux: async (args) => this.fakeTmux(args),
       },
@@ -131,7 +132,7 @@ export class FakeTerminals extends Terminals {
   write(id: string, cwd: string, lines: Entry[]): void {
     const file = `${this.base(id, cwd)}.jsonl`
     mkdirSync(path.dirname(file), { recursive: true })
-    appendFileSync(file, lines.map((l) => `${JSON.stringify({ timestamp: new Date().toISOString(), sessionId: id, ...l })}\n`).join(''))
+    appendFileSync(file, lines.map((l) => `${JSON.stringify({ timestamp: new Date().toISOString(), sessionId: id, entrypoint: 'cli', ...l })}\n`).join(''))
   }
 
   /** Writes a subagent's files, or adds to them. */
@@ -155,7 +156,7 @@ export class FakeTerminals extends Terminals {
     const dir = path.join(this.home, `.${t.profile}`, 'sessions')
     mkdirSync(dir, { recursive: true })
     const at = Date.now() - t.sinceMs
-    writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, startedAt: Date.now() - 3600_000, entrypoint: 'cli', tmux: `${t.tmux}:@0.${pane}`, name: t.name, status: t.status, statusUpdatedAt: at }))
+    writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, procStart: '1', startedAt: Date.now() - 3600_000, entrypoint: 'cli', kind: 'interactive', tmux: `${t.tmux}:@0.${pane}`, name: t.name, status: t.status, statusUpdatedAt: at }))
   }
 
   private fakeTmux(args: string[]): string {
@@ -163,6 +164,7 @@ export class FakeTerminals extends Terminals {
     if (args[0] === 'list-sessions') return [...new Set([...this.windows.values()].map((w) => w.session))].join('\n')
     if (args[0] === 'display-message') {
       const w = this.windows.get(target)
+      if (args.at(-1) === '#{pane_current_command}') return w ? 'bash' : ''
       return w ? `${w.session}\nbash\n${w.cwd}` : ''
     }
     if (args[0] === 'new-session') {

@@ -14,7 +14,10 @@ describe('attached files', () => {
 
   it('makes a name out of anything', () => {
     expect(['../../etc/passwd', 'C:\\x\\a b.csv', '.bashrc', 'a\nb`$(x)`.txt', '..', ''].map(safeName)).toEqual(['passwd', 'a b.csv', 'bashrc', 'a_b__(x)_.txt', 'file', 'file'])
-    expect(safeName(`${'x'.repeat(300)}.log`)).toBe(`${'x'.repeat(100)}.log`)
+    expect(safeName(`${'x'.repeat(300)}.log`)).toBe(`${'x'.repeat(180)}.log`)
+    // half of a character breaks the address of the file, and with it the chat
+    expect(safeName('a\ud83d.txt')).toBe('a_.txt')
+    expect(() => encodeURIComponent(safeName(`${'x'.repeat(179)}😀.pdf`))).not.toThrow()
   })
 
   it('keeps every file, for this user only, and never replaces one', () => {
@@ -24,6 +27,13 @@ describe('attached files', () => {
     expect(two.files).toEqual([{ name: 'a-2.csv', size: 3, path: path.join(dir, 'a-2.csv') }])
     expect(readFileSync(one.files[0].path, 'utf8')).toBe('1,2')
     expect(statSync(one.files[0].path).mode & 0o777).toBe(0o600)
+  })
+
+  it('saves names that are too long for the disk under shorter ones', () => {
+    for (const name of [`${'報'.repeat(90)}.pdf`, `x.${'報'.repeat(90)}`]) {
+      const names = [1, 2].map(() => saveAttachments(dir, [], [{ name, data: b64('1') }]).files[0].name)
+      expect(names[0]).not.toBe(names[1])
+    }
   })
 
   it('tells the agent where they are, and finds them in the message again', () => {

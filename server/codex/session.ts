@@ -96,8 +96,8 @@ export class CodexSession implements HostSession, ThreadListener {
     return [...this.events]
   }
 
-  get activity(): { asks: boolean; since: number | null } {
-    return { asks: this.pending.size > 0, since: null }
+  get activity(): HostSession['activity'] {
+    return { asks: this.pending.size > 0, since: null, tasks: 0 }
   }
 
   async release(): Promise<void> {

@@ -59,7 +59,7 @@ export class ClaudeSession implements HostSession {
   private readonly deps: SessionDeps
   private readonly events: EventEnvelope[]
   private seq: number
-  private listeners = new Set<(env: EventEnvelope) => void>()
+  private listeners = new Map<(env: EventEnvelope) => void, (() => void) | undefined>()
   private queue: InputQueue<SDKUserMessage> | null = null
   private query: AgentQuery | null = null
   /** settles once the current process's messages have all been handled */
@@ -101,8 +101,9 @@ export class ClaudeSession implements HostSession {
     return this.summary.id
   }
 
-  subscribe(fn: (env: EventEnvelope) => void): () => void {
-    this.listeners.add(fn)
+  subscribe(fn: (env: EventEnvelope) => void, ended?: () => void): () => void {
+    if (this.closing) ended?.()
+    this.listeners.set(fn, ended)
     return () => {
       this.listeners.delete(fn)
     }
@@ -117,8 +118,8 @@ export class ClaudeSession implements HostSession {
     return [...this.events]
   }
 
-  get activity(): { asks: boolean; since: number | null } {
-    return { asks: this.pending.size > 0, since: this.since }
+  get activity(): HostSession['activity'] {
+    return { asks: this.pending.size > 0, since: this.since, tasks: this.runningTasks.size }
   }
 
   send(text: string, images: ImageAttachment[] = [], saved: { pictures: string[]; files: SavedFile[] } = { pictures: [], files: [] }): void {
@@ -279,16 +280,18 @@ export class ClaudeSession implements HostSession {
   }
 
   close(): void {
-    this.closing = true
     this.clearIdleTimer()
+    // first: nobody can answer these any more, and the log should say so
     this.denyAllPending('Session closed.')
+    this.closing = true
     this.query?.close()
     this.queue?.close()
+    for (const ended of this.listeners.values()) ended?.()
   }
 
   /** The running query, starting the Claude Code process first if needed. */
   private ensureLive(): AgentQuery {
-    if (this.switching) throw new BusyError('This session is being moved. Try again in a moment.')
+    if (this.switching || this.closing) throw new BusyError('This session is being moved. Try again in a moment.')
     if (this.query) {
       if (this.summary.state === 'idle') this.scheduleIdleClose()
       return this.query
@@ -467,14 +470,16 @@ export class ClaudeSession implements HostSession {
     // Live-only events (text deltas, tool timers, suggestions) reuse the current seq instead of consuming
     // one, so seq always equals the last persisted event and a restarted server never hands out numbers
     // clients have seen.
-    const ts = (this.deps.now ?? Date.now)()
     const live = isLiveOnly(event)
+    // the session goes on in another object: a number given out here would be used there again
+    if (this.closing && !live) return
+    const ts = (this.deps.now ?? Date.now)()
     const env: EventEnvelope = { seq: live ? this.seq : ++this.seq, ts, event }
-    if (!live && !this.closing) {
+    if (!live) {
       this.events.push(env)
       this.deps.persist(this.id, env)
       this.summary.updatedAt = env.ts
     }
-    for (const fn of this.listeners) fn(env)
+    for (const fn of this.listeners.keys()) fn(env)
   }
 }

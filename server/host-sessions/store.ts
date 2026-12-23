@@ -6,6 +6,7 @@ import type { HostSession, SessionHooks } from './host-session.ts'
 import { ClaudeSession } from '../claude/session.ts'
 import type { ClaudeProfiles } from '../claude/profiles.ts'
 import type { TakenOver } from '../claude/terminals.ts'
+import type { Said } from '../claude/transcript.ts'
 import type { QueryFn } from '../claude/types.ts'
 
 /** Builds a session for a summary (Codex stores pass one; the default builds a Claude Code session from `queryFn`). */
@@ -31,6 +32,22 @@ export class ForkError extends Error {
     super(message)
     this.status = status
   }
+}
+
+const SAID = new Set<AgentEvent['kind']>(['user', 'assistant_text', 'thinking', 'tool_use', 'tool_result', 'turn_end'])
+/** When a conversation last went on; what this program notes down beside it doesn't count. */
+const lastSaid = (events: EventEnvelope[]): number => events.findLast((e) => SAID.has(e.event.kind))?.ts ?? 0
+
+const last = <K extends AgentEvent['kind']>(events: EventEnvelope[], kind: K) => events.findLast((e) => e.event.kind === kind)?.event as Extract<AgentEvent, { kind: K }> | undefined
+
+/** The part of a transcript that isn't in what was kept here. `seq`: how far it had been read the last time. */
+function newer(kept: EventEnvelope[], transcript: EventEnvelope[], seq: number): EventEnvelope[] {
+  const after = lastSaid(kept)
+  const known = new Set(kept.flatMap(({ event: e }) => (e.kind === 'user' && e.uuid ? [e.uuid] : [])))
+  const fresh = transcript.filter(({ ts, seq: at, event: e }) => at > seq && ts > after && !(e.kind === 'user' && e.uuid && known.has(e.uuid)))
+  // the end of a turn is written down a moment after it was seen here
+  const first = fresh.findIndex((e) => e.event.kind !== 'turn_end' && e.event.kind !== 'checkpoint')
+  return first < 0 ? [] : fresh.slice(first)
 }
 
 /** Session index + per-session JSONL event logs on disk; live sessions in memory. */
@@ -87,7 +104,7 @@ export class SessionStore {
     const end = events.findIndex((e, i) => i > at && e.event.kind === 'turn_end')
     const kept = events.slice(0, end < 0 ? at + 1 : end + 1).filter((e) => e.event.kind !== 'status' && e.event.kind !== 'profile')
     const now = (this.opts.now ?? Date.now)()
-    const { tmux: _, inTerminal: __, ...from } = parent.summary
+    const { tmux: _, inTerminal: __, transcriptSeq: ___, starting: ____, ...from } = parent.summary
     const summary: SessionSummary = {
       ...from,
       // bypass is never inherited silently: the fork starts in default unless this host allows bypass
@@ -130,49 +147,95 @@ export class SessionStore {
 
   /** What only a running session knows: whether something waits for an answer, and since when its process runs. */
   activity(id: string): HostSession['activity'] {
-    return this.live.get(id)?.activity ?? { asks: false, since: null }
+    return this.live.get(id)?.activity ?? { asks: false, since: null, tasks: 0 }
   }
 
-  /** Go on here with a session that left its terminal, or that was in one: what it said there takes the place of what was kept. */
+  /** A session is about to come here from a terminal: keep it, so that it is found again even when that fails half-way. */
+  expect(from: Omit<TakenOver, 'events'>): void {
+    if (this.index.has(from.id)) return this.leave(from.id, from.tmux)
+    const now = (this.opts.now ?? Date.now)()
+    this.index.set(from.id, { ...this.blank(from.id, from.cwd, now), title: from.title, profile: from.profile, inTerminal: true, ...(from.tmux ? { tmux: from.tmux } : {}) })
+    this.saveIndex()
+  }
+
+  /**
+   * Catch up with what was said in a terminal, also when nobody looked at the time. `events`: its transcript;
+   * `terminal`: the last thing in there that was said in a terminal.
+   */
+  catchUp(id: string, events: EventEnvelope[], terminal: Said = { ts: 0, seq: 0 }): void {
+    const known = this.index.get(id)
+    if (!known || known.state === 'running') return
+    if (!known.inTerminal && (terminal.seq <= (known.transcriptSeq ?? 0) || terminal.ts <= lastSaid(this.get(id)?.allEvents() ?? []))) return
+    const { title, cwd, tmux } = known
+    this.adopt({ id, title, cwd, profile: known.profile ?? this.opts.profiles?.list()[0]?.name ?? 'claude', ...(tmux ? { tmux } : {}), events })
+  }
+
+  /** Go on here with a session that was in a terminal. What was kept of it stays; what was said there since is added. */
   adopt(from: TakenOver): HostSession {
     const now = (this.opts.now ?? Date.now)()
+    // first: it may have a last word for the log. Whoever follows it comes back a moment later, for the new one
+    this.live.get(from.id)?.close()
     const known = this.index.get(from.id)
-    const last = <K extends AgentEvent['kind']>(kind: K) => from.events.findLast((e) => e.event.kind === kind)?.event as Extract<AgentEvent, { kind: K }> | undefined
-    const mode = last('mode')?.mode
-    const { inTerminal: _, tmux: __, ...kept } = known ?? this.blank(from.id, from.cwd, now)
+    const before = this.live.get(from.id)?.allEvents() ?? this.readEvents(from.id)
+    const said = before.length > 0 ? newer(before, from.events, known?.transcriptSeq ?? 0) : from.events
+    const { inTerminal: _, tmux: __, starting: ___, ...kept } = known ?? this.blank(from.id, from.cwd, now)
+    const mode = (said.length > 0 ? last(from.events, 'mode')?.mode : undefined) ?? kept.mode
+    const transcriptSeq = from.events.at(-1)?.seq ?? kept.transcriptSeq
     const summary: SessionSummary = {
       ...kept,
-      title: from.title,
+      title: before.length > 0 && kept.title !== 'New session' ? kept.title : from.title,
       cwd: from.cwd,
       profile: from.profile,
       mode: isClaudeMode(mode) && (mode !== 'bypassPermissions' || this.opts.allowBypass === true) ? mode : (this.opts.defaultMode ?? 'default'),
-      model: last('model')?.model ?? kept.model,
+      model: last(said, 'model')?.model ?? kept.model,
       state: 'idle',
       updatedAt: now,
+      ...(transcriptSeq === undefined ? {} : { transcriptSeq }),
       ...(from.tmux ? { tmux: from.tmux } : {}),
     }
     // a tool that was at work when the terminal's process ended has no result any more
-    const answered = new Set(from.events.flatMap(({ event: e }) => (e.kind === 'tool_result' ? [e.toolUseId] : [])))
-    const cut = from.events.flatMap(({ event: e }): AgentEvent[] => (e.kind === 'tool_use' && !answered.has(e.toolUseId) ? [{ kind: 'tool_result', toolUseId: e.toolUseId, content: 'Stopped', isError: true }] : []))
-    const moved: AgentEvent = { kind: 'notice', level: 'info', source: 'terminal', text: from.tmux ? `Taken over from tmux ${from.tmux.session}` : 'Taken over from the terminal' }
-    const events = [...from.events, ...[...cut, moved].map((event) => ({ ts: now, event }))].map((e, i) => ({ ...e, seq: i + 1 }))
-    this.live.get(from.id)?.close()
-    this.live.delete(from.id)
+    const answered = new Set(said.flatMap(({ event: e }) => (e.kind === 'tool_result' ? [e.toolUseId] : [])))
+    const cut = said.flatMap(({ event: e }): AgentEvent[] => (e.kind === 'tool_use' && !answered.has(e.toolUseId) ? [{ kind: 'tool_result', toolUseId: e.toolUseId, content: 'Stopped', isError: true }] : []))
+    const shownMode = last([...before, ...said], 'mode')?.mode
+    const news: AgentEvent[] = [
+      ...cut,
+      // the mode it goes on in, when what was said last isn't it
+      ...(shownMode !== undefined && shownMode !== summary.mode ? [{ kind: 'mode' as const, mode: summary.mode }] : []),
+      ...(before.length > 0 && kept.profile !== from.profile ? [{ kind: 'profile' as const, profile: from.profile }] : []),
+      // nothing happened to one that went to a terminal and came back without a word
+      ...(said.length > 0 ? [{ kind: 'notice' as const, level: 'info' as const, source: 'terminal', text: from.tmux ? `Taken over from tmux ${from.tmux.session}` : 'Taken over from the terminal' }] : []),
+    ]
+    // the numbers go on: a page that has the conversation open only needs what is new
+    const start = before.at(-1)?.seq ?? 0
+    const added = [...said, ...news.map((event) => ({ ts: now, event }))].map((e, i) => ({ ...e, seq: start + i + 1 }))
     this.index.set(from.id, summary)
-    writeFileSync(this.logPath(from.id), events.map((e) => `${JSON.stringify(e)}\n`).join(''))
-    const session = this.makeSession(summary, events, true)
+    appendFileSync(this.logPath(from.id), added.map((e) => `${JSON.stringify(e)}\n`).join(''))
+    const session = this.makeSession(summary, [...before, ...added], true)
     this.saveIndex()
     return session
   }
 
   /** The session went on in a terminal: no process of ours may touch it until it comes back. */
-  leave(id: string, tmux?: TmuxWindow): void {
+  leave(id: string, tmux?: TmuxWindow, starting = false): void {
     const summary = this.index.get(id)
     if (!summary || (summary.inTerminal && !tmux)) return
     this.live.get(id)?.close()
     this.live.delete(id)
-    this.index.set(id, { ...summary, state: 'idle', inTerminal: true, ...(tmux ? { tmux } : {}) })
+    this.index.set(id, { ...summary, state: 'idle', inTerminal: true, ...(tmux ? { tmux } : {}), ...(starting ? { starting } : {}) })
     this.saveIndex()
+  }
+
+  /** The start in tmux that `leave` was told about is over. */
+  started(id: string): void {
+    const summary = this.index.get(id)
+    if (!summary?.starting) return
+    delete summary.starting
+    this.saveIndex()
+  }
+
+  /** Somebody went on with these in a terminal: leave them to that, except one that is at work here right now. */
+  yieldTo(open: Set<string>): void {
+    for (const s of [...this.index.values()]) if (open.has(s.id) && s.state !== 'running') this.leave(s.id)
   }
 
   closeAll(): void {

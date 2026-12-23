@@ -33,6 +33,20 @@ function collect(session: { subscribe: (fn: (e: EventEnvelope) => void) => () =>
 }
 
 describe('ClaudeSession + SessionStore', () => {
+  it('gives out no number that isn’t in the log when it is closed', async () => {
+    const store = makeStore()
+    const s = store.create()
+    const asked = collect(s, (e) => e.kind === 'permission_request')
+    s.send('How full is the disk?')
+    await asked
+    let last = 0
+    s.subscribe((e) => (last = Math.max(last, e.seq)))
+    s.close()
+    await new Promise((r) => setTimeout(r, 20))
+    const log = new SessionStore({ dir, queryFn: createFakeQuery(), defaultCwd: '/srv' }).get(s.id)!.allEvents()
+    expect(log.at(-1)).toMatchObject({ seq: last, event: { kind: 'permission_resolved', behavior: 'deny' } })
+  })
+
   it('runs a turn: streams text, asks permission, applies the decision, reports cost', async () => {
     const store = makeStore()
     const s = store.create()

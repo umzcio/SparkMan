@@ -3,7 +3,7 @@ import path from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { Hono, type Context } from 'hono'
-import { streamSSE } from 'hono/streaming'
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, type AuthStore } from './auth.ts'
@@ -131,7 +131,6 @@ const isImage = (v: unknown): v is ImageAttachment =>
   isPlainObject(v) && IMAGE_TYPES.has(v.mediaType as string) && typeof v.data === 'string' && v.data.length > 0 && v.data.length <= MAX_IMAGE_BASE64 && /^[A-Za-z0-9+/]+=*$/.test(v.data)
 const isFile = (v: unknown): v is FileAttachment =>
   isPlainObject(v) && typeof v.name === 'string' && v.name.trim() !== '' && v.name.length <= 500 && typeof v.data === 'string' && v.data.length <= MAX_FILE_BASE64 && /^[A-Za-z0-9+/]*=*$/.test(v.data)
-const IN_TERMINAL = 'This session is open in a terminal. Take it over there first.'
 
 function isDirectory(p: string): boolean {
   try {
@@ -230,16 +229,26 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   /** The session API for one host agent, mounted under `base`. */
+  /** Before a stream ends here: the browser asks for the rest right away, from the last number it has. */
+  const comeBack = (stream: SSEStreamingApi) => stream.writeSSE({ event: 'ping', data: '', retry: 500 })
+
   /** Sends what a conversation says from `after` on, and then whatever it says next, until the page goes away. */
-  const follow = (c: Context<Env>, source: { eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void): () => void }, after: number) =>
+  const follow = (c: Context<Env>, source: { eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void, ended?: () => void): () => void }, after: number) =>
     streamSSE(c, async (stream) => {
       const backlog: EventEnvelope[] = source.eventsAfter(after)
       let wake: (() => void) | null = null
       let closed = false
-      const unsubscribe = source.subscribe((env) => {
-        backlog.push(env)
-        wake?.()
-      })
+      let ended = false
+      const unsubscribe = source.subscribe(
+        (env) => {
+          backlog.push(env)
+          wake?.()
+        },
+        () => {
+          ended = true
+          wake?.()
+        },
+      )
       stream.onAbort(() => {
         closed = true
         wake?.()
@@ -250,7 +259,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             const env = backlog.shift()!
             await stream.writeSSE({ id: String(env.seq), data: JSON.stringify(env) })
           }
-          if (closed) break
+          if (ended && !closed) await comeBack(stream)
+          if (closed || ended) break
           const woke = await new Promise<boolean>((resolve) => {
             const timer = setTimeout(() => resolve(false), HEARTBEAT_MS)
             wake = () => {
@@ -274,8 +284,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
     app.get(`${base}/sessions`, (c) => {
       const open = new Set(terminals?.list().map((t) => t.id))
-      // somebody went on with one of ours in a terminal: leave it to them, unless it is at work here
-      for (const id of open) if (store.activity(id).since === null) store.leave(id)
+      if (terminals) store.yieldTo(terminals.open())
       return c.json(
         store
           .list()
@@ -303,38 +312,71 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       return c.json(session.summary, 201)
     })
 
+    /**
+     * The session as it is now: with what was said in a terminal meanwhile, and refused while a terminal has it.
+     * Nothing may be awaited between this and the use of what it returns.
+     */
+    const current = async (id: string) => {
+      if (terminals && store.has(id)) {
+        await terminals.settle(id)
+        const feed = store.get(id)?.summary.state === 'running' ? null : terminals.feed(id)
+        // one that can't be read now is read the next time
+        const events = (await feed?.all().catch(() => undefined)) ?? []
+        const held = terminals.holds(id)
+        // a second process would write the same conversation
+        if (held) throw new BusyError(held)
+        store.catchUp(id, events, feed?.terminal)
+      }
+      return store.get(id)
+    }
+
     app.get(`${base}/sessions/:id`, async (c) => {
       const id = c.req.param('id')
-      let session = store.get(id)
-      if (!session) return c.json({ error: 'Session not found' }, 404)
-      if (terminals && session.summary.inTerminal) {
-        if (terminals.startedAt(id) !== null) return c.json({ error: IN_TERMINAL }, 409)
-        // it ended in its terminal: go on from what was said there
-        const { title, cwd, profile = profiles?.list()[0]?.name ?? 'claude', tmux } = session.summary
-        const events = (await terminals.feed(id)?.all()) ?? session.allEvents()
-        session = store.adopt({ id, title, cwd, profile, ...(tmux ? { tmux } : {}), events })
+      try {
+        // one that is at work here can always be looked at
+        const session = store.get(id)?.summary.state === 'running' ? store.get(id) : await current(id)
+        return session ? c.json<SessionDetail>({ session: session.summary, events: session.allEvents() }) : c.json({ error: 'Session not found' }, 404)
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof BusyError ? 409 : 500)
       }
-      return c.json<SessionDetail>({ session: session.summary, events: session.allEvents() })
     })
 
-    app.get(`${base}/sessions/:id/stream`, (c) => {
-      const session = store.get(c.req.param('id'))
-      if (!session) return c.json({ error: 'Session not found' }, 404)
+    app.get(`${base}/sessions/:id/stream`, async (c) => {
+      const id = c.req.param('id')
+      if (!store.has(id)) return c.json({ error: 'Session not found' }, 404)
       const after = Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0)
-      return follow(c, session, after)
+      if (terminals?.holds(id) && store.get(id)?.summary.state !== 'running') {
+        // a page that was left open: nothing to say until the session is back
+        return streamSSE(c, async (stream) => {
+          let closed = false
+          stream.onAbort(() => {
+            closed = true
+          })
+          for (let s = 1; !closed && terminals.holds(id); s++) {
+            await stream.sleep(1000)
+            if (s % (HEARTBEAT_MS / 1000) === 0) await stream.writeSSE({ event: 'ping', data: '' })
+            await terminals.settle(id)
+          }
+          if (!closed) await comeBack(stream)
+        })
+      }
+      const session = (await current(id).catch(() => null)) ?? store.get(id)
+      return session ? follow(c, session, after) : c.json({ error: 'Session not found' }, 404)
     })
 
     type Ctx = Context<Env>
     type Session = NonNullable<ReturnType<SessionStore['get']>>
     const fail = (c: Ctx, err: unknown, status: 400 | 500 = 500) => c.json({ error: err instanceof Error ? err.message : String(err) }, status)
     const readBody = async <T,>(c: Ctx) => (await c.req.json().catch(() => ({}))) as Partial<T>
-    /** Look up the session, run `fn`, and map thrown errors to a JSON 500. */
-    const withSession = (fn: (c: Ctx, s: Session) => Promise<Response> | Response) => async (c: Ctx) => {
-      const session = store.get(c.req.param('id') ?? '')
-      if (!session) return c.json({ error: 'Session not found' }, 404)
+    /** Look up the session, run `fn`, and map thrown errors to a JSON 500. `asItIs`: also while a terminal has it. */
+    const withSession = (fn: (c: Ctx, s: Session) => Promise<Response> | Response, asItIs = false) => async (c: Ctx) => {
+      const id = c.req.param('id') ?? ''
+      if (!store.has(id)) return c.json({ error: 'Session not found' }, 404)
       try {
-        // a second process would write the same conversation
-        if (terminals && terminals.startedAt(session.id) !== null) throw new BusyError(IN_TERMINAL)
+        // first all of the message: the session can move while a large one arrives
+        if (c.req.method === 'POST') await c.req.text()
+        const session = asItIs ? store.get(id) : await current(id)
+        if (!session) return c.json({ error: 'Session not found' }, 404)
         return await fn(c, session)
       } catch (err) {
         if (err instanceof UnsupportedError) return c.json({ error: err.message }, 501)
@@ -394,7 +436,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           ...(body.mode ? { mode: body.mode } : {}),
         })
         return ok ? c.json({ ok: true }) : c.json({ error: 'That permission request is no longer pending' }, 409)
-      }),
+      }, true),
     )
 
     app.post(
@@ -461,10 +503,20 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         )
       }
 
+      /** why a session can't go on in a terminal right now */
+      const notYet = (session: Session): string | null => {
+        const { state, forkAt } = session.summary
+        if (forkAt || !session.allEvents().some((e) => e.event.kind === 'assistant_text')) return 'Nothing has been said here yet: there is nothing to go on with in a terminal.'
+        if (state === 'running') return 'Claude is working. Stop it or wait for the answer first.'
+        return session.activity.tasks > 0 ? 'A background task of this session is still running. Stop it or wait for it first.' : null
+      }
+
       // how to go on with a session in a terminal, and doing that in tmux
       app.get(
         `${base}/sessions/:id/terminal`,
         withSession((c, session) => {
+          const no = notYet(session)
+          if (no) return c.json({ error: no }, 409)
           const { cwd, profile } = session.summary
           return c.json({ command: `cd '${cwd.replaceAll("'", `'\\''`)}' && ${terminals.command(profile ?? profiles?.list()[0]?.name ?? 'claude')} --resume ${session.id}` })
         }),
@@ -472,12 +524,16 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       app.post(
         `${base}/sessions/:id/terminal`,
         withSession(async (c, session) => {
+          const no = notYet(session)
+          if (no) return c.json({ error: no }, 409)
           const { id, title, cwd, mode, tmux, profile = profiles?.list()[0]?.name ?? 'claude' } = session.summary
-          if (!session.allEvents().some((e) => e.event.kind === 'assistant_text')) return c.json({ error: 'Nothing has been said here yet: there is nothing to go on with in a terminal.' }, 409)
-          await session.release()
-          const window = await terminals.start({ id, title, profile, cwd, mode: isClaudeMode(mode) ? mode : 'default', ...(tmux ? { tmux } : {}) })
-          store.leave(id, window)
-          return c.json(window)
+          return c.json(
+            await terminals.start(
+              { id, title, profile, cwd, mode: isClaudeMode(mode) ? mode : 'default', ...(tmux ? { tmux } : {}) },
+              () => session.release(),
+              (to) => store.leave(id, to, true),
+            ),
+          )
         }),
       )
     }
@@ -516,7 +572,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       withSession(async (c, session) => {
         await session.interrupt()
         return c.json({ ok: true })
-      }),
+      }, true),
     )
 
     app.get(`${base}/sessions/:id/capabilities`, withSession(async (c, session) => c.json<Capabilities>(await session.capabilities())))

@@ -42,7 +42,7 @@ function AtWork({ count, asks }: { count: number; asks?: boolean }) {
   )
 }
 
-const STATE = { working: 'working for', background: 'background task for', idle: 'idle for' }
+const STATE = { working: 'working for', waiting: 'waiting for you,', background: 'background task for', idle: 'idle for' }
 
 const howLong = (since: number, now: number) => {
   const m = Math.max(0, Math.floor((now - since) / 60_000))
@@ -67,7 +67,7 @@ function TerminalList({ sessions, selected, onSelect }: { sessions: TerminalSess
             <div className="flex items-center gap-2">
               {s.state === 'working' ? <Mark className="spin-slow size-3" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
               <span className="truncate text-sm">{s.title}</span>
-              <AtWork count={s.subagents} />
+              <AtWork count={s.subagents} asks={s.state === 'waiting'} />
             </div>
             <div className="mt-0.5 truncate pl-3.5 text-xs text-muted-foreground">
               {STATE[s.state]} {howLong(s.since, now)} · {s.profile}
@@ -197,7 +197,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
     return caps.data.commands.filter((c) => !hidden.has(c.name)).map((c) => ({ ...c, skill: caps.data.skills.includes(c.name) }))
   }, [caps.data])
 
-  if (load.status === 'error') return <EmptyState title="Couldn’t open this session" description={load.message} />
+  if (load.status === 'error') return <EmptyState title="Couldn’t open this session" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />
   if (load.status !== 'ready' || !view) return <Skeleton className="h-full w-full" />
 
   const { connection } = load

@@ -21,6 +21,8 @@ interface Line {
   level?: string
   durationMs?: number
   permissionMode?: string
+  /** the program that wrote the line: `cli` in a terminal */
+  entrypoint?: string
 }
 
 type Block = { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean; content?: unknown }
@@ -94,6 +96,11 @@ function systemLine(d: Line): AgentEvent[] {
 /** The kinds of line that can show up in a chat; the rest (most of the file) isn't worth parsing. */
 const WANTED = /"type":"(?:user|assistant|system|attachment|permission-mode)"/
 
+export interface Said {
+  ts: number
+  seq: number
+}
+
 /** Turns the lines of one transcript into the events the chat is drawn from. */
 export class TranscriptReader {
   private readonly agent: boolean
@@ -103,6 +110,8 @@ export class TranscriptReader {
   private lastAssistant = ''
   private model = ''
   private mode = ''
+  /** the last thing said in a terminal, not in a session run by a program: when, and which number it has */
+  terminal: Said = { ts: 0, seq: 0 }
 
   constructor(opts: { agent?: boolean } = {}) {
     this.agent = opts.agent === true
@@ -121,6 +130,7 @@ export class TranscriptReader {
     const events = this.events(d)
     if (d.uuid) this.turnOf.set(d.uuid, this.turn)
     const ts = Date.parse(d.timestamp ?? '') || 0
+    if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.length > 0) this.terminal = { ts, seq: at + events.length }
     return events.map((event, i) => ({ seq: at + 1 + i, ts, event }))
   }
 
@@ -231,6 +241,11 @@ export class TranscriptFeed {
   async all(): Promise<EventEnvelope[]> {
     await this.refresh()
     return [...this.events]
+  }
+
+  /** The last thing said in a terminal, as far as the file has been read. */
+  get terminal(): Said {
+    return this.reader.terminal
   }
 
   eventsAfter(after: number): EventEnvelope[] {

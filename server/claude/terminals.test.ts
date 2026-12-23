@@ -19,7 +19,7 @@ describe('Terminals', () => {
 
   const session = (pid: number, more: object = {}, dir = '.claude') => {
     mkdirSync(path.join(home, dir, 'sessions'), { recursive: true })
-    writeFileSync(path.join(home, dir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID, cwd: '/srv/docs', startedAt: 1000, entrypoint: 'cli', tmux: 'my docs:@1.%4', name: 'docs', status: 'idle', statusUpdatedAt: 2000, ...more }))
+    writeFileSync(path.join(home, dir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: ID, cwd: '/srv/docs', procStart: '7', startedAt: 1000, entrypoint: 'cli', tmux: 'my docs:@1.%4', name: 'docs', status: 'idle', statusUpdatedAt: 2000, ...more }))
     alive.add(pid)
   }
   const base = () => path.join(home, '.claude/projects/-srv-docs', ID)
@@ -49,9 +49,12 @@ describe('Terminals', () => {
     t = new Terminals({
       profiles: createProfiles({ home, env: {} }),
       pollMs: 10,
+      onTaking: () => undefined,
+      onStarted: () => undefined,
       onTaken: (s) => taken.push(s),
       host: {
         alive: (pid) => alive.has(pid),
+        configDir: () => undefined,
         end: (pid) => {
           ended.push(pid)
           setTimeout(() => alive.delete(pid), 20)
@@ -135,21 +138,22 @@ describe('Terminals', () => {
   })
 
   const back = { id: ID, title: 'My docs!', profile: 'claude-work', cwd: '/srv/docs', mode: 'plan' as const, tmux: { session: 'docs', pane: '%4' } }
+  const go = (s: Parameters<Terminals['start']>[0]) => t.start(s, async () => undefined, () => undefined)
   const typed = () => tmuxCalls.find((c) => c.includes('-l'))?.at(-1)
 
   it('goes back to the window it came from when that waits at a prompt in the same folder', async () => {
     tmuxAnswers['display-message'] = 'docs\nbash\n/srv/docs'
-    expect(await t.start(back)).toEqual({ session: 'docs', pane: '%4' })
+    expect(await go(back)).toEqual({ session: 'docs', pane: '%4' })
     expect(typed()).toBe(`CLAUDE_CONFIG_DIR='${path.join(home, '.claude-work')}' claude --resume ${ID} --permission-mode plan`)
     expect(tmuxCalls.some((c) => c[0] === 'new-session')).toBe(false)
   })
 
   it('opens a new window when the old one is in use, and never starts tmux itself', async () => {
     tmuxAnswers['display-message'] = 'docs\nvim\n/srv/docs'
-    await expect(t.start(back)).rejects.toThrow('tmux isn’t running')
+    await expect(go(back)).rejects.toThrow('tmux isn’t running')
     tmuxAnswers['list-sessions'] = 'docs\nother'
     tmuxAnswers['new-session'] = '%9'
-    expect(await t.start({ ...back, profile: 'claude', mode: 'default' })).toEqual({ session: 'docs-2', pane: '%9' })
+    expect(await go({ ...back, profile: 'claude', mode: 'default' })).toEqual({ session: 'docs-2', pane: '%9' })
     expect(typed()).toBe(`claude --resume ${ID}`)
     expect(tmuxCalls.find((c) => c[0] === 'new-session')).toEqual(expect.arrayContaining(['-c', '/srv/docs']))
   })
