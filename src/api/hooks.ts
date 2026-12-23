@@ -43,6 +43,7 @@ export const qk = {
   cooling: ['cooling'] as const,
   coolingSeries: (range: TimeRange) => ['cooling', 'series', range] as const,
   network: ['network'] as const,
+  storage: ['storage'] as const,
   jobs: (q: JobQuery) => ['jobs', 'list', q] as const,
   job: (id: string) => ['jobs', id] as const,
   leaderboard: ['leaderboard'] as const,
@@ -65,6 +66,7 @@ const TOPIC_KEYS: Record<Topic, readonly (readonly unknown[])[]> = {
   benchmarks: [['benchmarks']],
   cooling: [['cooling'], ['activity']],
   network: [['network']],
+  storage: [qk.storage],
   leaderboard: [['leaderboard']],
 }
 
@@ -229,6 +231,10 @@ export function useCooling() {
 export function useNetwork() {
   const c = useClient()
   return useQuery({ queryKey: qk.network, queryFn: () => c.getNetwork(), meta: LIVE })
+}
+export function useStorage() {
+  const c = useClient()
+  return useQuery({ queryKey: qk.storage, queryFn: () => c.getStorage(), meta: LIVE })
 }
 export function useCoolingSeries(range: TimeRange) {
   const c = useClient()

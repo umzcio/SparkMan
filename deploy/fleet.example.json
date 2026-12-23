@@ -63,6 +63,16 @@
       "expectMbps": 200000
     }
   ],
+  "storage": [
+    {
+      "id": "nas-01",
+      "host": "admin@10.0.1.5",
+      "pools": [
+        "pool"
+      ],
+      "nfs": true
+    }
+  ],
   "library": {
     "host": "admin@10.0.1.5",
     "root": "/pool/models",

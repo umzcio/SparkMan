@@ -149,6 +149,8 @@ export const ALERT_RULES: AlertRule[] = [
   { id: 'rule-cooling-link', name: 'Cooling controller offline', condition: 'no Pico heartbeat for {hold}', severity: 'critical', enabled: true, limits: [limit('hold', 'For at least', 's', 10, 5, 600)] },
   { id: 'rule-switch-down', name: 'Switch unreachable', condition: 'a switch misses {polls} in a row (one every 15 s)', severity: 'critical', enabled: true, limits: [limit('polls', 'Missed in a row', 'polls', 2, 1, 40)] },
   { id: 'rule-switch-port', name: 'Node link below speed', condition: "a node's switch port runs below its expected speed for {hold}", severity: 'warning', enabled: true, limits: [limit('hold', 'For at least', 's', 60, 0, 3600)] },
+  { id: 'rule-pool-state', name: 'Storage pool not healthy', condition: 'a pool is not ONLINE, has lost data or is missing for {hold}', severity: 'critical', enabled: true, limits: [limit('hold', 'For at least', 'min', 1, 0, 60, 0.5)] },
+  { id: 'rule-drive-temp', name: 'Storage drive hot', condition: 'a pool drive reads ≥ {hdd} (hard drive), ≥ {ssd} (SSD) or ≥ {nvme} (NVMe)', severity: 'warning', enabled: true, limits: [limit('hdd', 'Hard drive at or above', '°C', 55, 30, 80), limit('ssd', 'SSD at or above', '°C', 65, 30, 100), limit('nvme', 'NVMe drive at or above', '°C', 75, 30, 100)] },
   { id: 'rule-fan-stall', name: 'Fan stalled', condition: 'a fan driven at ≥ {duty} reads ~0 RPM for {hold}', severity: 'critical', enabled: true, limits: [limit('duty', 'Driven at or above', '%', 20, 10, 90), limit('hold', 'For at least', 's', 5, 1, 300)] },
 ]
 

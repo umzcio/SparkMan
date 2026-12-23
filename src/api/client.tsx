@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
+  StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, ActivityEvent, BenchRun, BenchRunFilter, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FailureInjection, FleetNode, FleetSummary,
   GatewayInfo, GatewayPoint, GatewayRoute, GpuProcess, Incident, JobDetail, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, LogQueryResult, MetricPoint, NodeHealth,
   NodeInventory, NodeUpdateStatus, Rollout, SimEvent, SparkToolEnvelope, StartBenchInput, StartRolloutInput, TimeRange, UsageReport,
   ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers,
@@ -107,6 +107,7 @@ export interface SparkManClient {
   setRackFan(patch: Partial<RackPolicy>): Promise<void>
   /** The fleet's switches (read-only): their health, every port and what is on it, and each node's own links. */
   getNetwork(): Promise<NetworkState>
+  getStorage(): Promise<StorageState>
   /** Every build measured: the site's seed of historic results merged with the results SparkMan stores. */
   getLeaderboard(): Promise<Leaderboard>
   /** Stored full-suite results, oldest first (optionally one build's). */

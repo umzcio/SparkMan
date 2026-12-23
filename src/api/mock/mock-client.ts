@@ -6,6 +6,7 @@ import { MockShowcase } from './showcase'
 import { mockLeaderboard } from './leaderboard'
 import { MockSuites } from './suites'
 import { mockNetwork } from './network'
+import { mockStorage } from './storage'
 import { SimError, type Simulator } from './simulator'
 
 export class MockClient implements SparkManClient {
@@ -100,6 +101,7 @@ export class MockClient implements SparkManClient {
   setFanZones(zones: Record<string, string[]>) { return this.run(() => this.sim.setFanZones(zones)) }
   setRackFan(patch: Partial<RackPolicy>) { return this.run(() => this.sim.setRackFan(patch)) }
   getNetwork() { return this.run(() => mockNetwork(this.sim.getNodes(), Date.now())) }
+  getStorage() { return this.run(() => mockStorage(Date.now())) }
   listJobs(q?: JobQuery) { return this.run(() => this.jobs.query(q)) }
   getLeaderboard() { return this.run(() => mockLeaderboard(this.sim.getBenchResults())) }
   listBenchResults(buildId?: string) { return this.run(() => this.sim.getBenchResults().filter((r) => !buildId || r.build.id === buildId)) }

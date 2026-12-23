@@ -40,7 +40,7 @@ window.fetch = async (...args) => {
 // Phase 2: on a host with a live fleet, live areas come from the backend and the rest show nothing
 // ("Not connected yet"); without one (dev, e2e) the whole console runs on the simulator.
 const health = await LiveClient.probe()
-const liveAreas = new Set((health?.live ?? []).filter((a): a is FleetArea => (FLEET_AREAS as string[]).includes(a)))
+const liveAreas = new Set((health?.live ?? []).filter((a): a is FleetArea => (FLEET_AREAS as readonly string[]).includes(a)))
 const simulatorOn = liveAreas.size === 0
 let client: SparkManClient
 if (simulatorOn) {

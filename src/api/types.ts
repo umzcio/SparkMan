@@ -625,7 +625,7 @@ export interface FailureInjection {
 }
 
 export type Topic =
-  | 'nodes' | 'deployments' | 'keys' | 'rules' | 'incidents' | 'updates' | 'rollouts' | 'activity' | 'failures' | 'benchmarks' | 'cooling' | 'network' | 'leaderboard'
+  | 'nodes' | 'deployments' | 'keys' | 'rules' | 'incidents' | 'updates' | 'rollouts' | 'activity' | 'failures' | 'benchmarks' | 'cooling' | 'network' | 'storage' | 'leaderboard'
 
 export type SimEvent = { type: 'tick'; now: number } | { type: 'changed'; topic: Topic }
 
@@ -1007,6 +1007,102 @@ export interface NodeNetwork {
 export interface NetworkState {
   switches: NetworkSwitch[]
   nodes: NodeNetwork[]
+}
+
+// ---------- storage (the hosts models and backups live on, read-only) ----------
+
+/** What a group of drives is for: files, the pool's metadata, … */
+export type StorageRole = 'data' | 'metadata' | 'dedup' | 'log' | 'cache' | 'spare'
+
+/** What a drive says about itself (SMART). Null where it doesn't say. */
+export interface DriveHealth {
+  passed: boolean | null
+  tempC: number | null
+  /** the highest temperature it allows while it works */
+  maxTempC: number | null
+  poweredOnHours: number | null
+  /** sectors it replaced with spare ones, and sectors it can't read */
+  reallocated: number | null
+  unreadable: number | null
+  /** transfers that arrived damaged since it was made (CRC errors): its cable or backplane, not the drive */
+  linkErrors: number | null
+  /** how much of its write life a flash drive has used, 0–100 and beyond */
+  wornPct: number | null
+  readAt: number
+}
+
+export interface StorageDrive {
+  /** its name in /dev/disk/by-id, or whatever the pool calls it */
+  id: string
+  model: string
+  serial: string
+  kind: 'hdd' | 'ssd' | 'nvme' | null
+  /** the pool's name for the drives it belongs with ('raidz2-0'); empty for a drive on its own */
+  group: string
+  role: StorageRole
+  /** ONLINE, or ZFS's word for what it is instead; a spare is AVAIL or INUSE */
+  state: string
+  /** ZFS's reason, when it gives one: 'too many errors' */
+  reason: string | null
+  /** since the pool was imported or the counters were cleared */
+  errors: { read: number; write: number; checksum: number }
+  health: DriveHealth | null
+  /** what its alerts would say: errors, or how hot it is; null when all is well */
+  problem: string | null
+  hot: boolean
+}
+
+/** The pool's last (or running) check of every block, or rebuild of a drive. */
+export interface StorageScan {
+  kind: 'scrub' | 'resilver'
+  state: 'running' | 'paused' | 'finished' | 'canceled'
+  startedAt: number
+  endedAt?: number
+  /** blocks it could not repair */
+  errors: number
+  /** while it runs: 0–100, and how long is left at its pace */
+  percent?: number
+  leftMs?: number
+}
+
+export interface StoragePool {
+  name: string
+  /** ONLINE, DEGRADED, FAULTED, …; MISSING when the host no longer lists it */
+  state: string
+  /** 'raidz2 of 6 drives, metadata on a mirror of 2' */
+  layout: string
+  /** what ZFS says is wrong, null when nothing is */
+  problem: string | null
+  /** files or blocks that are lost for good */
+  dataErrors: number
+  /** as its datasets see it, after parity */
+  usedBytes: number | null
+  freeBytes: number | null
+  scan: StorageScan | null
+  drives: StorageDrive[]
+}
+
+export interface StorageHost {
+  id: string
+  name: string
+  /** its last reading worked */
+  reachable: boolean
+  /** answered at least once; false for one that was just added (no alerts yet) */
+  everReached: boolean
+  /** why the last reading failed */
+  error: string | null
+  readAt: number | null
+  /** whether its NFS server answers SparkMan's host; null when that isn't checked */
+  nfs: { ok: boolean; ms: number | null; error: string | null } | null
+  /** why its drives' own health can't be read; null when it can */
+  healthError: string | null
+  pools: StoragePool[]
+}
+
+export interface StorageState {
+  hosts: StorageHost[]
+  /** a pool this full raises an alert, % */
+  fullPct: number
 }
 
 // ---------- jobs ----------

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { NodeModel, RackPosition, UpdateRing } from '../../src/api/types.ts'
 import { DEFAULT_JOBS_DIR } from './jobs.ts'
+import type { StorageConfig } from './storage.ts'
 import type { SwitchConfig } from './switches.ts'
 
 /**
@@ -26,6 +27,8 @@ export interface FleetFileConfig {
   nodes: { id: string; rack: RackPosition; model?: NodeModel; ip?: string; ring?: UpdateRing }[]
   /** switches the network page reads (read-only): the fleet LAN switch, the ConnectX-7 fabric switch */
   switches?: SwitchConfig[]
+  /** hosts with ZFS pools the Storage page reads (read-only): the NAS the models live on */
+  storage?: StorageConfig[]
   /** background jobs started with `pnpm job run` (the Jobs page); default /var/lib/sparkman/jobs */
   jobsDir?: string
 }
@@ -50,6 +53,7 @@ export interface FleetConfigResolved {
   toolsDir: string
   hosts: FleetHost[]
   switches: SwitchConfig[]
+  storage: StorageConfig[]
   fanShelf: number
   /** where `pnpm job run` records jobs (see resolveJobsDir) */
   jobsDir?: string
@@ -134,5 +138,9 @@ export function loadFleetConfig(file = process.env.SPARKMAN_FLEET_CONFIG ?? DEFA
     }
     return s
   })
-  return { groups: (cfg.groups ?? []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1), sshUser: cfg.sshUser, sshKeyPath: cfg.sshKeyPath, toolsDir: cfg.toolsDir ?? '/opt/dgx_spark_management', hosts, switches, fanShelf: Number.isInteger(cfg.fanShelf) ? cfg.fanShelf! : 1, jobsDir: resolveJobsDir(file) }
+  const storage = (cfg.storage ?? []).map((s) => {
+    if (!s.id || !/^[^@\s]+@[^@\s]+$/.test(s.host ?? '')) throw new Error(`${file}: each storage host needs id and host (user@address)`)
+    return s
+  })
+  return { groups: (cfg.groups ?? []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1), sshUser: cfg.sshUser, sshKeyPath: cfg.sshKeyPath, toolsDir: cfg.toolsDir ?? '/opt/dgx_spark_management', hosts, switches, storage, fanShelf: Number.isInteger(cfg.fanShelf) ? cfg.fanShelf! : 1, jobsDir: resolveJobsDir(file) }
 }

@@ -214,6 +214,9 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
   }))
   // network: the switches, read-only
   app.get(`${base}/network`, wrap((c) => (fleet.network ? fleet.network.state() : c.json({ error: 'No switches in the site config' }, 404))))
+
+  // storage: the hosts with ZFS pools, read-only
+  app.get(`${base}/storage`, wrap((c) => (fleet.storage ? fleet.storage.state() : c.json({ error: 'No storage hosts in the site config' }, 404))))
   app.get(`${base}/updates`, wrap(() => fleet.updates.list()))
   app.post(`${base}/updates/:id/check`, wrap((c) => {
     void fleet.updates.check(nid(c))

@@ -41,9 +41,10 @@
 | **Nodes** | Per-node telemetry every 2 s (GB10 unified memory, GPU, power, thermals, ConnectX-7 traffic including RDMA), processes, inventory, health checks, reboot / drain / diagnostics. |
 | **Cooling** | Three 140 mm fans in front of one shelf (the top one unless `fanShelf` in the fleet config names another) on a Raspberry Pi Pico. SparkMan sets each fan from the hottest box in its zone (a drag-to-edit temperature curve plus a load floor that spins up before the heat shows), with manual override, live RPM, history, and a watchdog failsafe on the Pico. A separate rack fan (on the rack's roof) runs at a fixed speed or follows a rack-air probe on its own curve. |
 | **Network** | The fleet's switches, read-only: the 10G LAN switch over SNMPv3 and the QSFP fabric switch over RouterOS REST, each drawn from photos of its front panel with every port's live state, and its health, firmware and console cable. Hover a port for its peer, speed, MTU, traffic, errors, drops, pause frames, FEC and module; click it to open the node on the other end. Ports are matched to nodes by the switch's MAC table (LLDP as a fallback), and each node lists its own links, where they land and its RDMA errors. Alerts when a switch stops answering or a node's port runs below speed. |
+| **Storage** | The hosts your models and backups live on, read-only: each ZFS pool's state, free space, last scrub or running rebuild, and whether its NFS server answers this host. Every drive with its errors, temperature, SMART result and age. Alerts when a pool isn't healthy, fills up or stops answering, and when a drive has errors or runs hot. |
 | **AI Gateway** | One OpenAI- and Anthropic-compatible endpoint routed by model name, deployments (vLLM, Ollama, NIM, SGLang; single-node and ConnectX-7 groups) with a page each (queue, KV cache, speed, cache hits, drafts kept, time to first token and failures over time), launchers that run your own start/stop scripts for any engine or multi-node ring, usage by model and key with the prompt-cache hit rate (prefill vs cached vs generated), API keys, and connect snippets for Claude Code, Codex and Kimi. |
 | **Benchmarks** | Decode (any temperature, thinking on or off), prefill, quality (GSM8K, MMLU, …) and tool-calling benches after [sparkDash](https://github.com/MiaAI-Lab/sparkDash). Benches a node, a tensor-parallel group through its head, or every copy of a model through the gateway with a per-copy breakdown. Quality runs with the same questions and scoring compare with a McNemar test. |
-| **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules whose limits you set, and incidents with timelines; **Jobs**, a live terminal view of long commands started on the host (engine builds, bench runs, quality suites) with their history. |
+| **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules whose limits you set, and incidents with timelines; **Jobs**, the long commands started on the host (engine builds, bench runs, quality suites): how far each is, how long it has left, its log as it is written, and a searchable history. |
 | **Maintain** | DGX OS, apt and firmware updates rolled out ring by ring with approval; settings. |
 | **Claude & Codex** | Claude Code (Agent SDK) and OpenAI Codex (`codex app-server`) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, rewind and fork. |
 
@@ -143,11 +144,12 @@ More in [`docs/screenshots`](docs/screenshots) (every page, light and dark).
 | Nodes, metrics | one SSH stream per box (`/proc`, `/sys`, `nvidia-smi` and the ConnectX-7 ports' RDMA counters every 2 s, their RDMA error counters every 30 s); history in SQLite (raw for a day; averages, lows and highs per minute for 30 days) |
 | Inventory, health, reboot, diagnostics | NVIDIA's DGX Spark lifecycle tools (`spark_updatectl`, `spark_diagctl`, `firmware_reporter`, …) over SSH |
 | Logs | `journalctl -f -o json` from every box, a week hot, then gzip JSONL to an archive directory (e.g. an NFS mount) |
-| Alerts | built-in rules over live telemetry and the kernel log (offline, GPU heat or throttling, Xid, ConnectX-7 link, RDMA packet loss and receiver-not-ready errors, disk, memory, NVMe), the fan controller (Pico offline, a fan stalled) and the switches (unreachable, a node's port below speed); limits set on the Alerts page |
+| Alerts | built-in rules over live telemetry and the kernel log (offline, GPU heat or throttling, Xid, ConnectX-7 link, RDMA packet loss and receiver-not-ready errors, disk, memory, NVMe), the fan controller (Pico offline, a fan stalled), the switches (unreachable, a node's port below speed) and the storage hosts (not answering, a pool not healthy or filling up, a drive with errors or hot); limits set on the Alerts page |
 | Updates | `spark_updatectl update check` + fwupd per node; ring-by-ring rollouts (dry run unless `SPARKMAN_ROLLOUT_APPLY=1`) |
 | Deployments | discovered llama-swap / Ollama / vLLM / SGLang / TensorFold servers and your launchers; each one's history from its engine's `/metrics` every 15 s, kept 30 days in SQLite (vLLM, SGLang, TensorFold) |
 | Cooling | the Pico over USB serial (`firmware/pico-fan`): SparkMan sets each fan and the rack fan every second and reads their RPM and the rack-air probe back |
 | Network | the switches listed in the site config, every 15 s: SNMPv3 (IF-MIB, BRIDGE-MIB, LLDP-MIB) or RouterOS REST, read-only accounts |
+| Storage | the hosts in the site config's `storage` list over SSH: `zpool status` and `zfs list` every 30 s, `smartctl` every 10 minutes, and a NULL call to the NFS server, which never touches a mount |
 | AI Gateway, Usage, Keys | `sparkman-gateway`: one OpenAI- and Anthropic-compatible `/v1`, routed by model, with keys and per-request usage; traffic sent straight to an engine is counted from its `/metrics` and shown as *Direct to engine* |
 | Benchmarks | decode, prefill, quality ([sparkDash](https://github.com/MiaAI-Lab/sparkDash)'s suite, vendored) and tool-eval ([tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench)) |
 
@@ -196,7 +198,13 @@ sudo tailscale serve --bg --set-path /v1 http://127.0.0.1:4200/v1     # the gate
   slot and update ring, ConnectX-7 groups (head first), and optionally a dnsmasq leases file and enrollment
   snapshots to fill in addresses, serials and BIOS versions, and the switches for the Network page (address,
   read-only credentials file, the speed a node's port should run at, and optionally the console cable's serial
-  device). See `deploy/fleet.example.json`.
+  device), and the storage hosts for the Storage page. See `deploy/fleet.example.json`.
+- **Each storage host** (`storage`: `id`, `host` as `user@address`, and optionally `name`, `sshKeyPath`, `nfs: true` to
+  check its NFS server too, and `pools`, so one that isn't imported is noticed) needs OpenZFS 2.3 or newer and the SSH
+  key. Temperatures and SMART need `smartctl` as root. For an account without passwordless sudo, a file in
+  `/etc/sudoers.d/` can allow exactly that read, with one line per drive (a pattern like `/dev/sd[a-z]` never matches in
+  sudo-rs, which newer Ubuntu releases use):
+  `admin ALL=(root) NOPASSWD: /usr/sbin/smartctl --json\=c -n standby -i -H -A -l scttempsts /dev/sda`
 - **Each box** needs the SSH key with passwordless sudo, NVIDIA's lifecycle tools in `/opt/dgx_spark_management`,
   Docker with the NVIDIA runtime (for deployments) and a firewall that lets the SparkMan host in.
 - **Accounts:** `pnpm user:set|remove|list` (scrypt hashes in `/etc/sparkman/users.json`). Sessions are 30-day

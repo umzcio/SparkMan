@@ -15,6 +15,7 @@ import { UpdateManager } from './updates.ts'
 import { JobStore } from './jobs.ts'
 import { CoolingManager } from './cooling.ts'
 import { NetworkManager } from './network.ts'
+import { StorageManager } from './storage.ts'
 import { DeploymentManager } from './deployments.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { deploymentRates, recentTokensPerSec } from '../gateway/stats.ts'
@@ -170,6 +171,13 @@ export class FleetService {
           changed: () => this.changed('network'),
         }, cfg.switches, { now: this.now, db })
       : null
+    this.storage = cfg.storage.length
+      ? new StorageManager({
+          incident: (ruleId, key, title, detail) => this.alerts.report(ruleId, key, title, detail),
+          limit: (ruleId, key) => this.alerts.limit(ruleId, key),
+          changed: () => this.changed('storage'),
+        }, cfg.storage, { now: this.now, db, sshKeyPath: cfg.sshKeyPath })
+      : null
     this.updates = new UpdateManager({
       nodes: () => [...this.nodes.values()].map((rt) => ({ id: rt.host.id, model: rt.host.model, dgxOs: rt.host.dgxOs, ring: rt.host.ring, status: this.statusOf(rt), maintenance: this.inMaintenance(rt.host.id), busy: this.deployments?.launchers.holding(rt.host.id)?.name })),
       tool: (id, script, args, timeoutMs) => this.tool(this.require(id), script, args, timeoutMs),
@@ -271,6 +279,7 @@ export class FleetService {
   readonly cooling: CoolingManager | null
   /** the switches' read-only view (null without `switches` in the site config) */
   readonly network: NetworkManager | null
+  readonly storage: StorageManager | null
   readonly deployments: DeploymentManager | null
   readonly benches: BenchManager | null
   readonly showcase: ShowcaseManager | null
@@ -376,6 +385,7 @@ export class FleetService {
       this.deployments?.start()
       this.cooling?.start()
       this.network?.start()
+      this.storage?.start()
     }
     if (this.opts.logs && this.opts.sample !== false) {
       this.logCollector = new LogCollector(this.opts.logs, this.ssh, (l) => {
@@ -482,6 +492,7 @@ export class FleetService {
     this.showcase?.stop()
     this.cooling?.stop()
     this.network?.stop()
+    this.storage?.stop()
     this.logCollector?.stop()
     this.opts.logs?.close()
     for (const rt of this.nodes.values()) {
@@ -803,7 +814,7 @@ export class FleetService {
 
   /** Areas this backend serves (the UI turns their pages live). */
   liveAreas(): string[] {
-    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.jobs ? ['jobs'] : []), ...(this.leaderboard ? ['leaderboard'] : []), ...(this.suites ? ['suites'] : []), ...this.extraAreas]
+    return ['nodes', 'alerts', 'updates', ...(this.opts.logs ? ['logs'] : []), ...(this.opts.gateway ? ['deployments', 'gateway', 'usage', 'keys', 'benchmarks'] : []), ...(this.cooling ? ['cooling'] : []), ...(this.network ? ['network'] : []), ...(this.storage ? ['storage'] : []), ...(this.jobs ? ['jobs'] : []), ...(this.leaderboard ? ['leaderboard'] : []), ...(this.suites ? ['suites'] : []), ...this.extraAreas]
   }
 
   /** areas added by the other backends as they attach (alerts, updates, gateway, …) */

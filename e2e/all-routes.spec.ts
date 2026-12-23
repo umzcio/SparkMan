@@ -2,7 +2,7 @@ import { expect, test } from './fixtures.ts'
 
 const ROUTES: [string, string][] = [
   ['/', 'Overview'], ['/nodes', 'Nodes'], ['/nodes/spark-01', 'spark-01'], ['/cooling', 'Cooling'], ['/gateway', 'Endpoint'], ['/deployments', 'Deployments'], ['/deployments/dep-qwen235', 'Qwen3 235B A22B Instruct'], ['/benchmarks', 'Benchmarks'],
-  ['/network', 'Network'], ['/usage', 'Usage'], ['/keys', 'API Keys'], ['/logs', 'Logs'], ['/jobs', 'Jobs'], ['/alerts', 'Alerts'], ['/updates', 'Updates'], ['/settings', 'Settings'], ['/agent', 'Claude'], ['/codex', 'Codex'],
+  ['/network', 'Network'], ['/storage', 'Storage'], ['/usage', 'Usage'], ['/keys', 'API Keys'], ['/logs', 'Logs'], ['/jobs', 'Jobs'], ['/alerts', 'Alerts'], ['/updates', 'Updates'], ['/settings', 'Settings'], ['/agent', 'Claude'], ['/codex', 'Codex'],
 ]
 
 for (const theme of ['dark', 'light'] as const) {

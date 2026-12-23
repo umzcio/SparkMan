@@ -1,9 +1,9 @@
 import type { ComponentType } from 'react'
 import { ClaudeIcon } from '@/components/claude-mark'
 import { CodexIcon } from '@/components/codex-mark'
-import { Bell, Boxes, ChartColumn, Fan, House, KeyRound, Network, PackageCheck, Plug, ScrollText, Server, Settings, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
+import { Bell, Boxes, ChartColumn, Fan, HardDrive, House, KeyRound, Network, PackageCheck, Plug, ScrollText, Server, Settings, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 
-export type NavPath = '/' | '/nodes' | '/cooling' | '/network' | '/gateway' | '/deployments' | '/benchmarks' | '/usage' | '/keys' | '/logs' | '/jobs' | '/alerts' | '/updates' | '/settings' | '/agent' | '/codex'
+export type NavPath = '/' | '/nodes' | '/cooling' | '/network' | '/storage' | '/gateway' | '/deployments' | '/benchmarks' | '/usage' | '/keys' | '/logs' | '/jobs' | '/alerts' | '/updates' | '/settings' | '/agent' | '/codex'
 
 export interface NavItem {
   to: NavPath
@@ -17,7 +17,7 @@ export interface NavGroup {
 }
 
 export const NAV_GROUPS: NavGroup[] = [
-  { label: 'Fleet', items: [{ to: '/', label: 'Overview', icon: House }, { to: '/nodes', label: 'Nodes', icon: Server }, { to: '/cooling', label: 'Cooling', icon: Fan }, { to: '/network', label: 'Network', icon: Network }] },
+  { label: 'Fleet', items: [{ to: '/', label: 'Overview', icon: House }, { to: '/nodes', label: 'Nodes', icon: Server }, { to: '/cooling', label: 'Cooling', icon: Fan }, { to: '/network', label: 'Network', icon: Network }, { to: '/storage', label: 'Storage', icon: HardDrive }] },
   {
     label: 'AI Gateway',
     items: [

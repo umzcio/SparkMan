@@ -2,7 +2,7 @@ import type { FleetConfig, SparkManClient, ClientEvent } from './client'
 import type {
   StartSuiteInput, SuiteRun, SuiteTarget, BenchResultRecord, Leaderboard, ActivityEvent, AlertRule, ApiKey, CreateKeyInput, UpdateKeyInput, BenchRun, BenchRunFilter, StartBenchInput, Deployment, DeploymentHistory, Launcher, LauncherInput, LibraryEntry, FleetNode, FleetSummary, GatewayInfo, GatewayPoint, GatewayRoute,
   GpuProcess, Incident, JobDetail, JobInfo, JobList, JobQuery, JobSource, JobStreamHandlers, LogQueryInput, LogFacets, LogFields, LogPatternResult, SavedLogSearch, NodeUpdateStatus, Rollout, StartRolloutInput, UsageReport, LogQueryResult, MetricPoint, NodeHealth, NodeInventory, SimEvent,
-  SparkToolEnvelope, ShowcaseDelta, ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState,
+  SparkToolEnvelope, ShowcaseDelta, ShowcaseInput, ShowcaseSession, ShowcaseStreamHandlers, TimeRange, CoolingPoint, CoolingPolicy, CoolingState, RackPolicy, NetworkState, StorageState,
 } from './types'
 import type { FleetArea } from '@/lib/data-source'
 
@@ -28,6 +28,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   listBenchRuns: 'benchmarks', getBenchRun: 'benchmarks', startBench: 'benchmarks', cancelBench: 'benchmarks', deleteBenchRun: 'benchmarks',
   getCooling: 'cooling', getCoolingSeries: 'cooling', setFanOverride: 'cooling', setCoolingPolicy: 'cooling', setFanZones: 'cooling', setRackFan: 'cooling',
   getNetwork: 'network',
+  getStorage: 'storage',
   listJobs: 'jobs', getJob: 'jobs', streamJob: 'jobs',
   listShowcases: 'benchmarks', startShowcase: 'benchmarks', cancelShowcase: 'benchmarks', streamShowcase: 'benchmarks',
   getLeaderboard: 'leaderboard', listBenchResults: 'leaderboard', refreshLogos: 'leaderboard',
@@ -210,6 +211,12 @@ export class LiveClient implements SparkManClient {
 
   getNetwork(): Promise<NetworkState> {
     return call('GET', '/api/fleet/network')
+  }
+
+  // ---------- storage ----------
+
+  getStorage(): Promise<StorageState> {
+    return call('GET', '/api/fleet/storage')
   }
 
   // ---------- cooling ----------

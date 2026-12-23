@@ -20,6 +20,7 @@ import { Route as KeysRouteImport } from './routes/keys'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as NetworkRouteImport } from './routes/network'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as StorageRouteImport } from './routes/storage'
 import { Route as UpdatesRouteImport } from './routes/updates'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as DeploymentsIndexRouteImport } from './routes/deployments.index'
@@ -84,6 +85,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StorageRoute = StorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UpdatesRoute = UpdatesRouteImport.update({
   id: '/updates',
   path: '/updates',
@@ -137,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
   '/settings': typeof SettingsRoute
+  '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
   '/deployments/$deploymentId': typeof DeploymentsDeploymentIdRoute
@@ -158,6 +165,7 @@ export interface FileRoutesByTo {
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
   '/settings': typeof SettingsRoute
+  '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
   '/deployments/$deploymentId': typeof DeploymentsDeploymentIdRoute
@@ -180,6 +188,7 @@ export interface FileRoutesById {
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
   '/settings': typeof SettingsRoute
+  '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
   '/deployments/$deploymentId': typeof DeploymentsDeploymentIdRoute
@@ -203,6 +212,7 @@ export interface FileRouteTypes {
     | '/logs'
     | '/network'
     | '/settings'
+    | '/storage'
     | '/updates'
     | '/usage'
     | '/deployments/$deploymentId'
@@ -224,6 +234,7 @@ export interface FileRouteTypes {
     | '/logs'
     | '/network'
     | '/settings'
+    | '/storage'
     | '/updates'
     | '/usage'
     | '/deployments/$deploymentId'
@@ -245,6 +256,7 @@ export interface FileRouteTypes {
     | '/logs'
     | '/network'
     | '/settings'
+    | '/storage'
     | '/updates'
     | '/usage'
     | '/deployments/$deploymentId'
@@ -267,6 +279,7 @@ export interface RootRouteChildren {
   LogsRoute: typeof LogsRoute
   NetworkRoute: typeof NetworkRoute
   SettingsRoute: typeof SettingsRoute
+  StorageRoute: typeof StorageRoute
   UpdatesRoute: typeof UpdatesRoute
   UsageRoute: typeof UsageRoute
   DeploymentsDeploymentIdRoute: typeof DeploymentsDeploymentIdRoute
@@ -356,6 +369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/storage': {
+      id: '/storage'
+      path: '/storage'
+      fullPath: '/storage'
+      preLoaderRoute: typeof StorageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/updates': {
       id: '/updates'
       path: '/updates'
@@ -427,6 +447,7 @@ const rootRouteChildren: RootRouteChildren = {
   LogsRoute: LogsRoute,
   NetworkRoute: NetworkRoute,
   SettingsRoute: SettingsRoute,
+  StorageRoute: StorageRoute,
   UpdatesRoute: UpdatesRoute,
   UsageRoute: UsageRoute,
   DeploymentsDeploymentIdRoute: DeploymentsDeploymentIdRoute,

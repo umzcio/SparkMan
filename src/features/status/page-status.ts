@@ -1,9 +1,10 @@
-import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useUsage } from '@/api/hooks'
+import { useBenchRuns, useCooling, useJobs, useDeployments, useGatewaySeries, useIncidents, useAlertRules, useKeys, useLogs, useNetwork, useNodeUpdates, useNodes, useRollouts, useStorage, useUsage } from '@/api/hooks'
 import type { StatusItem } from '@/components/status-line'
 import { BENCH_KIND_LABEL } from '@/lib/bench'
 import { reasonText } from '@/lib/cooling'
-import { formatCompact, formatDuration, formatRelative, formatTemp } from '@/lib/format'
+import { formatBytes, formatCompact, formatDuration, formatRelative, formatTemp } from '@/lib/format'
 import { useTempUnit } from '@/lib/use-temp-unit'
+import { poolOk, poolWord } from '@/features/storage/format'
 
 // Live page subtitles: each hook returns a few facts for its page, or null while loading.
 
@@ -175,6 +176,25 @@ export function useNetworkStatus(): StatusItem[] | null {
     ...switches.filter((sw) => !sw.reachable).map((sw) => (sw.everReached ? { text: `${sw.name} not answering`, tone: 'error' as const } : { text: `${sw.name} waiting for first contact`, tone: 'muted' as const })),
     ...(slow.length ? [{ text: `${plural(slow.length, 'slow link')}: ${slow.map((p) => p.peer?.label ?? p.name).join(', ')}`, tone: 'warn' as const }] : []),
     ...(switches.every((sw) => sw.reachable || !sw.everReached) && !slow.length ? [{ text: 'All links at speed', tone: 'ok' as const }] : []),
+  ]
+}
+
+export function useStorageStatus(): StatusItem[] | null {
+  const storage = useStorage()
+  const [unit] = useTempUnit()
+  if (!storage.data) return null
+  const { hosts } = storage.data
+  if (!hosts.length) return [{ text: 'No storage configured', tone: 'muted' }]
+  const pools = hosts.flatMap((h) => h.pools)
+  const drives = pools.flatMap((p) => p.drives)
+  const temps = drives.flatMap((d) => d.health?.tempC ?? [])
+  const wrong = drives.filter((d) => d.problem || d.hot)
+  return [
+    ...hosts.filter((h) => !h.reachable || h.nfs?.ok === false).map((h) => (h.everReached ? { text: `${h.name}${h.reachable ? '’s NFS' : ''} not answering`, tone: 'error' as const } : { text: `${h.name} waiting for first contact`, tone: 'muted' as const })),
+    ...pools.map((p) => (poolOk(p) ? { text: `${p.name} healthy`, tone: 'ok' as const } : { text: `${p.name} ${poolWord(p).toLowerCase()}`, tone: 'error' as const })),
+    ...(pools.some((p) => p.freeBytes !== null) ? [{ text: `${formatBytes(pools.reduce((s, p) => s + (p.freeBytes ?? 0), 0))} free` }] : []),
+    ...(wrong.length ? [{ text: `${plural(wrong.length, 'drive')} to look at`, tone: 'warn' as const }] : []),
+    ...(temps.length ? [{ text: `${plural(drives.length, 'drive')}, hottest ${formatTemp(Math.max(...temps), unit)}` }] : []),
   ]
 }
 

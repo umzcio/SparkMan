@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- **Storage page**: the hosts in the site config's new `storage` list, read-only over SSH. Each ZFS pool with its state,
+  free space, last scrub or running rebuild and whether the host's NFS server answers, and every drive with its errors,
+  temperature, SMART result and time powered on. The NFS check never touches a mount, so it can't hang on a storage
+  host that is gone. Five new alerts: storage not answering, a pool that isn't healthy, one that fills up, a drive with
+  errors and a hot drive. API: `GET /api/fleet/storage`. Needs OpenZFS 2.3 or newer there; see the README.
 - Jobs: **progress and time left**. A job that writes one file per finished item says which files to count
   (`pnpm job run --progress '/evals/atlas/*/result.json' --total 89 …`), and the page shows "38 of 89", a bar, when the
   last result came in and how long is left. The time left is a range around the pace so far, from 5 results on; replayed

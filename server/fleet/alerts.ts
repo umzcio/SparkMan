@@ -143,6 +143,36 @@ export const RULES: RuleDef[] = [
     id: 'rule-switch-port', name: 'Node link below speed', condition: "a node's switch port runs below its expected speed for {hold}", severity: 'warning', defaultEnabled: true, limits: [hold(60, 's')],
     title: (id) => `${id} link slow`,
   },
+  // fleet-level: the storage page's poller reports these (StorageManager)
+  {
+    id: 'rule-storage-down', name: 'Storage not answering', condition: 'a storage host gives no answer over SSH or NFS for {hold}', severity: 'critical', defaultEnabled: true, limits: [hold(3, 'min')],
+    title: (id) => `${id} not answering`,
+  },
+  {
+    id: 'rule-pool-state', name: 'Storage pool not healthy', condition: 'a pool is not ONLINE, has lost data or is missing for {hold}', severity: 'critical', defaultEnabled: true, limits: [hold(1, 'min')],
+    title: (id) => `${id}: pool is not healthy`,
+  },
+  {
+    id: 'rule-drive-errors', name: 'Storage drive errors', condition: 'a pool drive has {errors} or more read, write and checksum errors, can’t read sectors, or fails its SMART check', severity: 'warning', defaultEnabled: true,
+    limits: [{ key: 'errors', label: 'On one drive, at least', unit: 'errors', default: 1, min: 1, max: 1_000_000, step: 1 }],
+    note: 'ZFS keeps counting until `zpool clear` or a restart of the storage host, so the alert stays open until then.',
+    title: (id) => `${id}: drive has errors`,
+  },
+  {
+    id: 'rule-drive-temp', name: 'Storage drive hot', condition: 'a pool drive reads ≥ {hdd} (hard drive), ≥ {ssd} (SSD) or ≥ {nvme} (NVMe)', severity: 'warning', defaultEnabled: true,
+    limits: [
+      { key: 'hdd', label: 'Hard drive at or above', unit: '°C', default: 55, min: 30, max: 80, step: 1 },
+      { key: 'ssd', label: 'SSD at or above', unit: '°C', default: 65, min: 30, max: 100, step: 1 },
+      { key: 'nvme', label: 'NVMe drive at or above', unit: '°C', default: 75, min: 30, max: 100, step: 1 },
+    ],
+    note: 'Read every 10 minutes.',
+    title: (id) => `${id}: drive is hot`,
+  },
+  {
+    id: 'rule-pool-space', name: 'Storage filling up', condition: 'a pool is ≥ {used} full', severity: 'warning', defaultEnabled: true,
+    limits: [{ key: 'used', label: 'Pool used', unit: '%', default: 85, min: 10, max: 99, step: 1 }],
+    title: (id) => `${id}: pool is filling up`,
+  },
 ]
 
 const defOf = (id: string): RuleDef => {
