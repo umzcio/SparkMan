@@ -19,6 +19,8 @@ test('the table shows each engine’s queue and KV cache, and a dash where the e
 })
 
 test('a deployment’s page: tiles, charts with history, failures, and links to its nodes', async ({ page }) => {
+  // the simulated load follows the time of day: at quiet hours nobody waits, and a line at zero counts as hidden
+  await page.clock.install({ time: new Date(2026, 11, 22, 14) })
   await page.goto('/deployments')
   await page.getByRole('link', { name: 'gpt-oss 120B' }).click()
   await expect(page).toHaveURL(/\/deployments\/dep-gptoss120$/)
