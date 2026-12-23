@@ -343,6 +343,14 @@ test.describe('sessions in terminals', () => {
     await expect(panel.getByTestId('user-message')).toHaveText('Is the suite still on schedule?')
     // said while somebody watches
     await expect(panel).toContainText('Task 39 of 89 is done too.')
+    // a direct link to it isn't looked up among SparkMan's own sessions first: that would be an error in the console
+    await page.route('**/api/claude/terminals', async (r) => {
+      await new Promise((done) => setTimeout(done, 400))
+      await r.continue()
+    })
+    await page.reload()
+    await expect(panel).toContainText('Task 39 of 89 is done too.')
+    await page.unrouteAll({ behavior: 'wait' })
 
     await panel.getByTestId('tool-card').filter({ hasText: 'Compare with earlier runs' }).click()
     await expect(panel).toContainText('general-purpose · Opus 5.5')

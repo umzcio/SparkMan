@@ -321,7 +321,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
   const qc = useQueryClient()
   const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
   const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 4000, enabled: health.isSuccess })
-  const terminals = useTerminals()
+  const { terminals, known } = useTerminals()
   const listed = terminals.find((t) => t.id === sessionId)
   // a session that left its terminal may be one of ours now
   const inTerminals = terminals.map((t) => t.id).join()
@@ -371,7 +371,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
           items={
             health.isError
               ? [{ text: 'Not available on this host', tone: 'muted' }]
-              : sessions.data
+              : sessions.data && known
                 ? [
                     working > 0 ? { text: `${working} working`, tone: 'info' } : { text: 'Idle', tone: 'muted' },
                     ...(features.terminals
@@ -432,7 +432,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
         <div className="grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && 'hidden lg:flex')}>
-            {!sessions.data ? (
+            {!sessions.data || !known ? (
               <Skeleton className="h-40" />
             ) : features.terminals ? (
               <>
@@ -450,6 +450,9 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
           <Card className={cn('min-h-0 gap-0 overflow-hidden py-0', !sessionId && 'hidden lg:flex')}>
             {terminal ? (
               <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
+            ) : sessionId && !known ? (
+              // it may be one in a terminal
+              <Skeleton className="h-full w-full" />
             ) : sessionId ? (
               <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} tmux={sessions.data?.find((s) => s.id === sessionId)?.tmux} onOpenSession={onSelect} />
             ) : (

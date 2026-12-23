@@ -291,6 +291,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude: reloading the page, or opening a direct link, in a session in a terminal no longer looks for it among SparkMan's
+  own sessions first, which failed before the right one opened.
 - Deployments: requests **running, waiting and preempted** count only what clients sent. TensorFold can also queue tasks of
   its own (after each chat reply it prepares the conversation's next turn while idle) and reports them as requests, so a
   server nobody was using could show thousands waiting. They now show apart, as "background".

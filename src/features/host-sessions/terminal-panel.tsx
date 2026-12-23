@@ -27,10 +27,10 @@ const NOBODY: ReadonlyMap<string, unknown> = new Map()
 const onError = (e: Error) => toast.error(e.message)
 
 /** The sessions in terminals on the host; none for Codex, and on a server that can't look. */
-export function useTerminals(): TerminalSession[] {
+export function useTerminals(): { terminals: TerminalSession[]; /** false until the host has said which there are */ known: boolean } {
   const { api, id, features } = useProvider()
   const q = useQuery({ queryKey: [id, 'terminals'], queryFn: api.terminals, enabled: features.terminals, refetchInterval: 2500, retry: false })
-  return q.data ?? []
+  return { terminals: q.data ?? [], known: !features.terminals || !q.isPending }
 }
 
 function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake }: { session: TerminalSession; subagents: number; open: boolean; taking: boolean; onOpenChange: (open: boolean) => void; onTake: (wait: boolean) => void }) {
