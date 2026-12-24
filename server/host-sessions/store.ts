@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path'
 import { isClaudeMode, type AgentEvent, type CreateSessionBody, type EventEnvelope, type HostMode, type SessionSummary, type TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import type { HostSession, SessionHooks } from './host-session.ts'
-import { ClaudeSession } from '../claude/session.ts'
+import { ClaudeSession, type OwnTools } from '../claude/session.ts'
 import type { ClaudeProfiles } from '../claude/profiles.ts'
 import type { TakenOver } from '../claude/terminals.ts'
 import type { Said } from '../claude/transcript.ts'
@@ -25,6 +25,8 @@ export interface StoreOptions {
   profiles?: ClaudeProfiles
   /** Claude: the Claude Code to run */
   executable?: () => string | undefined
+  /** Claude: SparkMan's own tools for its sessions */
+  tools?: () => OwnTools | null
   now?: () => number
 }
 
@@ -255,7 +257,7 @@ export class SessionStore {
     if (this.opts.factory) session = this.opts.factory(summary, events, hooks, resumable)
     else {
       if (!this.opts.queryFn) throw new Error('SessionStore needs a queryFn or a factory')
-      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, executable: this.opts.executable, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
+      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, executable: this.opts.executable, tools: this.opts.tools, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
     }
     this.live.set(summary.id, session)
     return session

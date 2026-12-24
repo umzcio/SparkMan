@@ -43,7 +43,10 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export const baseName = (p: string): string => p.replace(/\/+$/, '').replace(/^.*\//, '') || p
 
-type Kind = 'edit' | 'command' | 'read' | 'find' | 'search' | 'page' | 'agent' | 'message' | 'other'
+type Kind = 'edit' | 'command' | 'read' | 'find' | 'search' | 'page' | 'agent' | 'message' | 'fleet' | 'other'
+
+/** SparkMan's own tools, as Claude names them. */
+const own = (tool: string) => `mcp__sparkman__${tool}`
 
 const KINDS: Record<string, Kind> = {
   Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', ApplyPatch: 'edit',
@@ -53,6 +56,7 @@ const KINDS: Record<string, Kind> = {
   WebSearch: 'search', WebFetch: 'page',
   Agent: 'agent', Task: 'agent',
   SendMessage: 'message',
+  [own('sparks')]: 'fleet', [own('models')]: 'fleet', [own('jobs')]: 'fleet', [own('temperatures')]: 'fleet', [own('logs')]: 'fleet',
 }
 
 /** The files a step is about. */
@@ -70,6 +74,7 @@ const DID: Record<Kind, (n: number) => string> = {
   page: (n) => `read ${count(n, 'web page')}`,
   agent: (n) => `started ${count(n, 'subagent')}`,
   message: (n) => `sent ${count(n, 'message')}`,
+  fleet: (n) => (n === 1 ? 'looked in SparkMan' : `looked in SparkMan ${n} times`),
   other: (n) => `used ${count(n, 'other tool')}`,
 }
 
@@ -128,6 +133,11 @@ const PLAIN: Record<string, (input: Record<string, unknown>) => Label | undefine
   Skill: (i) => (str(i.skill) ? { text: `Use the skill ${str(i.skill)}` } : undefined),
   ToolSearch: () => ({ text: 'Look for a tool' }),
   TaskStop: () => ({ text: 'Stop a background task' }),
+  [own('sparks')]: (i) => ({ text: `Look at ${str(i.spark) ?? 'the Sparks'}` }),
+  [own('models')]: (i) => ({ text: `Look at the ${i.show === 'launchers' ? 'launchers' : i.show === 'library' ? 'models library' : 'models being served'}` }),
+  [own('jobs')]: (i) => ({ text: str(i.id) ? `Read the job ${str(i.id)}` : 'Look at the jobs' }),
+  [own('temperatures')]: () => ({ text: 'Look at the temperatures' }),
+  [own('logs')]: (i) => ({ text: i.show === 'incidents' ? 'Look at the incidents' : str(i.query) ? `Search the logs for ${str(i.query)}` : 'Read the logs' }),
   ApplyPatch: (i) => {
     const files = list(i.changes).flatMap((c) => str((c as { path?: unknown }).path) ?? [])
     return files.length > 0 ? { text: `Edit ${nameSome(files)}` } : undefined

@@ -6,6 +6,7 @@ import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AgentEvent, EventEnvelope } from '../../src/host-sessions/protocol.ts'
 import { createFakeQuery } from './fake-query.ts'
+import type { ClaudeSession } from './session.ts'
 import { SessionStore } from '../host-sessions/store.ts'
 import type { QueryFn } from './types.ts'
 
@@ -375,5 +376,57 @@ describe('work in the background', () => {
     const done = waitFor(s, 'compacting', (e) => !e.on)
     s.send('/compact')
     expect((await done).seen.some((e) => e.event.kind === 'compacting' && e.event.on)).toBe(true)
+  })
+})
+
+describe('SparkMan’s own tools', () => {
+  const own = () => {
+    let made = 0
+    return () => ({ server: 'sparkman', make: () => ({ type: 'stdio' as const, command: `n${++made}` }), allowed: ['mcp__sparkman__sparks'] })
+  }
+  const turn = async (s: ReturnType<SessionStore['create']>) => {
+    const done = waitFor(s, 'turn_end')
+    s.send('todo')
+    await done
+  }
+
+  it('are made anew for every process, and run without asking', async () => {
+    const r = recording()
+    const store = track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: own() }))
+    await turn(store.create())
+    await turn(store.create())
+    expect(r.calls.map((c) => c.mcpServers)).toEqual([{ sparkman: { type: 'stdio', command: 'n1' } }, { sparkman: { type: 'stdio', command: 'n2' } }])
+    expect(r.calls[0].allowedTools).toEqual(['mcp__sparkman__sparks'])
+  })
+
+  it('are left out where there is no fleet', async () => {
+    const r = recording()
+    await turn(track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: () => null })).create())
+    expect(r.calls[0]).not.toHaveProperty('mcpServers')
+    expect(r.calls[0]).not.toHaveProperty('allowedTools')
+  })
+
+  it('stay off once they were switched off, until somebody switches them on', async () => {
+    const r = recording()
+    const open = () => track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: own() }))
+    const first = open()
+    const s = first.create() as ClaudeSession
+    const status = async (c: ClaudeSession) => (await c.mcpServers()).find((m) => m.name === 'sparkman')?.status
+    await turn(s)
+    expect(await status(s)).toBe('connected')
+    await s.mcpAction('sparkman', 'disable')
+    expect(await status(s)).toBe('disabled')
+    first.closeAll()
+    // a new process doesn't get them, and the page can still switch them on
+    const again = open().get(s.id) as ClaudeSession
+    await turn(again)
+    expect(r.calls.at(-1)).not.toHaveProperty('mcpServers')
+    expect(await status(again)).toBe('disabled')
+    await again.mcpAction('sparkman', 'enable')
+    expect(await status(again)).toBe('connected')
+    expect(again.summary.options.lookup).toBe(true)
+    // the other servers are none of this
+    await again.mcpAction('github', 'disable')
+    expect(again.summary.options.lookup).toBe(true)
   })
 })

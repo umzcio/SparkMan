@@ -68,6 +68,8 @@ export interface SessionOptions {
   fallbackModel?: FallbackModel
   /** Claude: commands only reach the folders and websites they are allowed to */
   sandbox?: boolean
+  /** Claude: false = it can't look things up in SparkMan (switched off in the MCP tab) */
+  lookup?: boolean
   additionalDirectories?: string[]
 }
 

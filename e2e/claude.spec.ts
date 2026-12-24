@@ -843,3 +843,15 @@ test('the sandbox switch says what is in the way, or what to look at', async ({ 
   await expect(toggle).toBeEnabled()
   await expect(page.getByRole('dialog')).toContainText('/opt/bwrap isn’t the same')
 })
+
+test('what Claude looks up in SparkMan is told in plain words', async ({ page }) => {
+  await newSession(page)
+  await send(page, 'Which Spark is the hottest?')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('spark-1 is the warmest')
+  const steps = page.getByTestId('steps').last()
+  await expect(steps.getByTestId('steps-line')).toHaveText(/^Looked in SparkMan 2 times/)
+  await steps.getByTestId('steps-line').click()
+  await expect(steps).toContainText('Look at the Sparks')
+  await expect(steps).toContainText('Search the logs for level:error host:spark-1')
+  await expect(page.getByTestId('permission-card')).toHaveCount(0)
+})

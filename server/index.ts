@@ -7,6 +7,7 @@ import { isClaudeMode } from '../src/host-sessions/protocol.ts'
 import { createModelFacts } from './claude/models.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { PastSessions } from './claude/past.ts'
+import { FLEET_SERVER, FLEET_TOOLS, fleetServer, fleetView } from './claude/fleet-tools.ts'
 import { checkSandbox, type SandboxState } from './claude/sandbox.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
@@ -86,7 +87,9 @@ const claudeBin = () => {
   return found ? realpathSync(found) : undefined
 }
 
-const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+// what Claude can look up here: the fleet as SparkMan's pages show it, read-only
+const claudeTools = () => (fleet && env.SPARKMAN_CLAUDE_TOOLS !== '0' ? { server: FLEET_SERVER, make: () => fleetServer(fleetView(fleet)), allowed: FLEET_TOOLS } : null)
+const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, tools: claudeTools, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 const stopWatching = keepApart(store, terminals)
 const claudeModels = createModelFacts({ queryFn, profiles: claudeProfiles, cwd: defaultCwd, executable: claudeBin })
 

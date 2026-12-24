@@ -1,4 +1,4 @@
-import { Bot, CheckCircle2, Circle, CircleDot, FilePen, FileText, Globe, ListTodo, MessageCircleQuestion, NotebookPen, Search, Send, Terminal, Wrench, type LucideIcon } from 'lucide-react'
+import { Bot, CheckCircle2, Circle, CircleDot, FilePen, FileText, Globe, ListTodo, MessageCircleQuestion, NotebookPen, Search, Send, Server, Terminal, Wrench, type LucideIcon } from 'lucide-react'
 import type { TodoItem } from '@/host-sessions/reduce-events'
 import { cn } from '@/lib/utils'
 
@@ -53,7 +53,7 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
 }
 
 export function toolIcon(name: string): LucideIcon {
-  return ICONS[name] ?? Wrench
+  return ICONS[name] ?? (name.startsWith('mcp__sparkman__') ? Server : Wrench)
 }
 
 export function TodoList({ todos }: { todos: TodoItem[] }) {

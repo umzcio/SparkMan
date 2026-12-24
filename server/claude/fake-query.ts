@@ -69,6 +69,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       { name: 'github', status: 'connected', scope: 'user', serverInfo: { name: 'github', version: '1.4.0' }, tools: [{ name: 'create_issue', description: 'Create an issue' }, { name: 'get_file', description: 'Read a file', annotations: { readOnly: true } }] },
       { name: 'linear', status: 'needs-auth', scope: 'project', tools: [] },
     ] as unknown as Mcp
+    for (const name of Object.keys(options.mcpServers ?? {})) mcp.push({ name, status: 'connected', tools: [] } as unknown as Mcp[number])
     const sessionId = options.sessionId ?? options.resume ?? 'fake-session'
     const msg = (m: Record<string, unknown>) =>
       ({ session_id: sessionId, uuid: `${sessionId}-${Math.random().toString(36).slice(2)}`, parent_tool_use_id: null, ...m }) as unknown as SDKMessage
@@ -132,6 +133,15 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       const d: PermissionResult = auto ? { behavior: 'allow', updatedInput: input } : mode === 'plan' || mode === 'dontAsk' ? { behavior: 'deny', message: 'Not allowed in this mode' } : await ask('Edit', input, toolUseId, undefined, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }])
       yield toolResult(toolUseId, d.behavior === 'allow' ? 'The file has been updated.' : denial(d), d.behavior !== 'allow')
       yield* say(`msg_${t}b`, d.behavior === 'allow' ? 'Replicas are now 3.' : "Okay — I won't edit it.")
+    }
+
+    /** what SparkMan's own tools look like */
+    async function* fleetTurn(t: number): AsyncGenerator<SDKMessage> {
+      yield toolUse(`msg_${t}a`, `toolu_fleet_${t}a`, 'mcp__sparkman__sparks', {})
+      yield toolResult(`toolu_fleet_${t}a`, '4 Sparks, 4 online.\nspark-1: online; GPU 96%, 78 °C, 61 W; memory 118 of 128 GB; serves Qwen3 (serving)')
+      yield toolUse(`msg_${t}b`, `toolu_fleet_${t}b`, 'mcp__sparkman__logs', { query: 'level:error host:spark-1' })
+      yield toolResult(`toolu_fleet_${t}b`, 'No line matches in the last 1h.')
+      yield* say(`msg_${t}c`, 'spark-1 is the warmest at 78 °C, and its logs show no errors.')
     }
 
     /** a command in the sandbox that wants a website */
@@ -259,6 +269,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       if (lower.includes('ask me')) yield* askQuestion(t)
       else if (lower.includes('sign in')) yield* formTurn(t)
       else if (lower.includes('website')) yield* websiteTurn(t)
+      else if (lower.includes('hottest')) yield* fleetTurn(t)
       else if (lower.includes('build')) {
         yield* buildTurn(t)
         if (backgrounded.has(`toolu_build_${t}`)) return
@@ -309,6 +320,10 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       initializationResult: async () => ({ ...INIT, account: accountFor(options.env?.CLAUDE_CONFIG_DIR) }) as Init,
       supportedCommands: async () => COMMANDS,
       mcpServerStatus: async () => mcp,
+      setMcpServers: async (servers) => {
+        for (const name of Object.keys(servers)) if (!mcp.some((m) => m.name === name)) mcp.push({ name, status: 'connected', tools: [] } as unknown as Mcp[number])
+        return { added: Object.keys(servers), removed: [], errors: {} }
+      },
       toggleMcpServer: async (name, enabled) => {
         const s = mcp.find((m) => m.name === name)
         if (!s) throw new Error(`Unknown MCP server: ${name}`)

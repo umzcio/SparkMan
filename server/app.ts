@@ -175,6 +175,7 @@ function validateOptions(o: CreateSessionBody['options']): string | null {
   if (o.tokenBudget !== undefined && !(Number.isInteger(o.tokenBudget) && (o.tokenBudget as number) >= MIN_TOKEN_BUDGET && (o.tokenBudget as number) <= 100_000_000)) return `A token budget is at least ${MIN_TOKEN_BUDGET.toLocaleString('en-US')}`
   if (o.fallbackModel !== undefined && !FALLBACK_MODELS.some((m) => m === o.fallbackModel)) return 'Unknown fallback model'
   if (o.sandbox !== undefined && typeof o.sandbox !== 'boolean') return 'sandbox must be a boolean'
+  if (o.lookup !== undefined && typeof o.lookup !== 'boolean') return 'lookup must be a boolean'
   if (o.additionalDirectories !== undefined) {
     if (!Array.isArray(o.additionalDirectories) || o.additionalDirectories.length > 20) return 'additionalDirectories must be a list'
     for (const d of o.additionalDirectories) {

@@ -51,6 +51,7 @@ describe('what steps come to', () => {
     expect(sumUp(stepsOf(call('a'), edit('b', '/a.ts'), edit('c', '/a.ts'), edit('d', '/b.ts'), call('e')))).toBe('Edited 2 files, ran 2 commands')
     expect(sumUp(stepsOf(call('a', 'Read', { file_path: '/a' }), call('b', 'Grep', { pattern: 'x' }), call('c', 'mcp__github__get_file', {})))).toBe('Read 1 file, searched the files, used 1 other tool')
     expect(sumUp(stepsOf(call('a', 'ToolSearch', {}), call('b', 'mcp__github__get_file', {})))).toBe('Used 2 tools')
+    expect(sumUp(stepsOf(call('a', 'mcp__sparkman__sparks', {}), call('b')))).toBe('Ran 1 command, looked in SparkMan')
     expect(sumUp(stepsOf(think))).toBe('Thought about it')
   })
 
@@ -63,6 +64,19 @@ describe('what steps come to', () => {
 })
 
 describe('labelOf', () => {
+  it('says what was looked up in SparkMan', () => {
+    const label = (tool: string, input: Record<string, unknown> = {}) => labelOf({ name: `mcp__sparkman__${tool}`, input }).text
+    expect(label('sparks')).toBe('Look at the Sparks')
+    expect(label('sparks', { spark: 'spark-1' })).toBe('Look at spark-1')
+    expect(label('models', { show: 'launchers' })).toBe('Look at the launchers')
+    expect(label('jobs', { id: 'job-1' })).toBe('Read the job job-1')
+    expect(label('temperatures')).toBe('Look at the temperatures')
+    expect(label('logs', { query: 'level:error' })).toBe('Search the logs for level:error')
+    expect(label('logs', { show: 'incidents' })).toBe('Look at the incidents')
+    // another server's tools, and one this page doesn't know yet
+    expect(label('restart')).toBe('Restart (sparkman)')
+  })
+
   it('says what a step does', () => {
     const label = (name: string, input: Record<string, unknown>) => labelOf({ name, input }).text
     expect(label('Bash', { command: 'pnpm test', description: 'Run the tests' })).toBe('Run the tests')

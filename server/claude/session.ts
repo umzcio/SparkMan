@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { CanUseTool, ElicitationResult, OnElicitation, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, ElicitationResult, McpServerConfig, OnElicitation, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import {
   ELICITATION,
   isClaudeMode,
@@ -29,6 +29,15 @@ import { normalize, type NormalizeContext } from './normalize.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
+/** SparkMan's own tools for Claude. */
+export interface OwnTools {
+  server: string
+  /** a new one for every process: one can serve only one */
+  make: () => McpServerConfig
+  /** those that run without asking */
+  allowed: string[]
+}
+
 export interface SessionDeps {
   queryFn: QueryFn
   model?: string
@@ -41,6 +50,7 @@ export interface SessionDeps {
   idleMs?: number
   /** the Claude Code to run, looked up at every start; the one inside the SDK when there is none */
   executable?: () => string | undefined
+  tools?: () => OwnTools | null
   /** folder for the files that come with this session's messages */
   filesDir?: string
   /** persist one event (live-only events are never persisted) */
@@ -73,6 +83,8 @@ export class ClaudeSession implements HostSession {
   /** settles once the current process's messages have all been handled */
   private pumping: Promise<void> = Promise.resolve()
   private switching = false
+  /** the current process has SparkMan's own tools */
+  private ownServed = false
   private pending = new Map<string, Pending>()
   /** true once an SDK transcript exists for this id (resume instead of starting fresh) */
   private resumable: boolean
@@ -257,13 +269,28 @@ export class ClaudeSession implements HostSession {
   }
 
   async mcpServers(): Promise<McpServerInfo[]> {
-    return (await this.ensureLive().mcpServerStatus()).map(toMcpServer)
+    const servers = (await this.ensureLive().mcpServerStatus()).map(toMcpServer)
+    const own = this.deps.tools?.()
+    // left out at the start, and still there to be switched on
+    if (own && this.summary.options.lookup === false && !servers.some((s) => s.name === own.server)) servers.push({ name: own.server, status: 'disabled', tools: [] })
+    return servers
   }
 
   async mcpAction(name: string, action: McpActionBody['action']): Promise<void> {
     const q = this.ensureLive()
-    if (action === 'reconnect') await q.reconnectMcpServer(name)
-    else await q.toggleMcpServer(name, action === 'enable')
+    if (action === 'reconnect') return q.reconnectMcpServer(name)
+    const on = action === 'enable'
+    const own = this.deps.tools?.()
+    if (name !== own?.server) return q.toggleMcpServer(name, on)
+    if (on && !this.ownServed) {
+      await q.setMcpServers({ [name]: own.make() })
+      this.ownServed = true
+      // it connects a moment later, and the page only asks once
+      for (let i = 0; i < 20 && (await q.mcpServerStatus()).find((m) => m.name === name)?.status === 'pending'; i++) await new Promise((r) => setTimeout(r, 100))
+    } else if (this.ownServed) await q.toggleMcpServer(name, on)
+    // Claude Code forgets it with the process, which also ends when nothing happens for a while
+    this.summary.options = { ...this.summary.options, lookup: on }
+    this.changed()
   }
 
   async context(): Promise<ContextUsage> {
@@ -343,6 +370,8 @@ export class ClaudeSession implements HostSession {
     const directories = [...(options.additionalDirectories ?? []), ...(filesDir ? [filesDir] : [])]
     this.since = Date.now()
     const executable = this.deps.executable?.()
+    const tools = this.deps.tools?.()
+    this.ownServed = !!tools && options.lookup !== false
     const query = this.deps.queryFn({
       prompt: this.queue,
       options: {
@@ -359,6 +388,7 @@ export class ClaudeSession implements HostSession {
         settingSources: ['user', 'project', 'local'],
         canUseTool: this.canUseTool,
         onElicitation: this.onElicitation,
+        ...(tools ? { ...(this.ownServed ? { mcpServers: { [tools.server]: tools.make() } } : {}), allowedTools: tools.allowed } : {}),
         ...(env ? { env } : {}),
         ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
         ...(model ? { model } : {}),

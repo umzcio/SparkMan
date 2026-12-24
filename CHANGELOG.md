@@ -13,6 +13,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: sessions started in SparkMan can **look things up in SparkMan**: the Sparks, the models being served, launchers and
+  the models library, jobs, temperatures and fans, logs and incidents. Five tools that only read, so they run without asking,
+  also in the sandbox. They leave out keys, launcher scripts and command lines, and mask keys and passwords in logs and job
+  output. A session's MCP tab switches them off for good in that session; `SPARKMAN_CLAUDE_TOOLS=0` does for all.
 - Claude and Codex: a click on a **picture in the chat** shows it in full on top of the page, with the others next to it an
   arrow key away. Before, it opened in a new tab; that still works with Ctrl or Cmd.
 - Claude: **earlier sessions**. Below the sessions that are open, the page lists the ones that ended, from Claude Code's

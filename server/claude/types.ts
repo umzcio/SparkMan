@@ -14,6 +14,7 @@ export type AgentQuery = AsyncIterable<SDKMessage> &
     | 'supportedCommands'
     | 'mcpServerStatus'
     | 'toggleMcpServer'
+    | 'setMcpServers'
     | 'reconnectMcpServer'
     | 'getContextUsage'
     | 'reloadSkills'

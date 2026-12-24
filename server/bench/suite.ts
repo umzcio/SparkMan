@@ -6,6 +6,7 @@ import type {
 import { qualityVersionLabel } from '../../src/lib/bench.ts'
 import { TIER2_TESTS } from '../../src/lib/leaderboard-merge.ts'
 import type { FleetDb } from '../fleet/db.ts'
+import { redactSecrets } from '../redact.ts'
 import { streamChat, type BenchTarget } from './client.ts'
 import { GATE_CLIENT, exactGate, needleGate, reuseGate, type JsonChatFn } from './gates.ts'
 import { LOAD_RULE, runLoadSweep } from './load.ts'
@@ -526,16 +527,8 @@ export class SuiteManager {
 
 class SkipStage extends Error {}
 
-/** Launcher flags as stored with a result: values of anything named like a key, token, secret or password, and
- * strings shaped like API keys, are replaced, so a stored result never carries a credential. */
-export function redactSecrets(text: string): string {
-  return text
-    .split('\n')
-    .map((l) => l.replace(/^(\s*(?:export\s+)?(?:[A-Za-z_][A-Za-z0-9_]*)?(?:KEY|TOKEN|SECRET|PASS(?:WORD)?|AUTH)[A-Za-z0-9_]*\s*=\s*).+$/i, '$1<redacted>'))
-    .join('\n')
-    .replace(/\b(hf_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/g, '<redacted>')
-    .replace(/(--(?:api-key|token|hf-token)[= ])(\S+)/gi, '$1<redacted>')
-}
+/** Launcher flags as stored with a result never carry a credential. */
+export { redactSecrets }
 
 const EXACT_DESC = '5 fixed prompts, 160 tokens, greedy: serial vs no-draft vs all at once'
 
