@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDuration, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ExplainButton } from './explain'
 import { IncidentSheet } from './incident-sheet'
 import { LimitsDialog } from './limits-dialog'
 import { listedIncidents } from './listed-incidents'
@@ -50,6 +51,9 @@ export function AlertsPage() {
                       <TableHead>Started</TableHead>
                       <TableHead>Duration</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>
+                        <span className="sr-only">Explain</span>
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -81,6 +85,9 @@ export function AlertsPage() {
                         <TableCell className="font-mono tabular-nums">{formatDuration((i.resolvedAt ?? now) - i.startedAt)}</TableCell>
                         <TableCell>
                           <span className={cn('text-sm font-medium', i.status === 'ongoing' ? 'text-level-warn' : 'text-muted-foreground')}>{i.status}</span>
+                        </TableCell>
+                        <TableCell className="py-1 text-right">
+                          <ExplainButton incident={i} variant="ghost" size="sm" className="text-muted-foreground" />
                         </TableCell>
                       </TableRow>
                     ))}

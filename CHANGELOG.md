@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Alerts: **Explain** on every incident, in the list and in its details. Claude looks up the logs, jobs, temperatures and
+  other incidents from that time and says in a few lines what happened, how sure that is, and what to do. This opens a
+  session on the Claude page, where you can ask on. It has SparkMan's five lookups and nothing else: no commands, no files,
+  no other MCP servers, and none of the host's Claude settings. API: `lookupOnly` in the options of
+  `POST /api/claude/sessions`.
 - Claude: sessions in **terminals** on the host can look things up in SparkMan, too, with the same five tools that only read.
   `pnpm claude:tools on` sets this up for every Claude login there, `off` undoes it. The tools are answered at `/mcp`, on
   `127.0.0.1` only and with a key only SparkMan's own user can read.

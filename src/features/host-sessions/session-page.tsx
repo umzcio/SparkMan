@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, ChevronLeft, GitBranch, PanelRight, Paperclip, Plus } from 'lucide-react'
+import { Bot, ChevronLeft, GitBranch, PanelRight, Paperclip, Plus, Search } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -142,7 +142,7 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
   )
 }
 
-function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId: string; allowBypass: boolean; tmux?: TmuxWindow; onOpenSession: (id: string) => void }) {
+function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; tmux?: TmuxWindow; onOpenSession: (id: string) => void }) {
   const { api, id, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
@@ -250,7 +250,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
           {view.cwd}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-          {features.terminals && turns > 0 && <ToTerminal sessionId={sessionId} view={view} tmux={tmux} />}
+          {features.terminals && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
           <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
             {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
           </span>
@@ -303,7 +303,14 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
               {profiles.length > 1 && (
                 <ProfilePicker profile={profile} profiles={profiles} started={view.items.some((i) => i.type === 'user')} disabled={running || setProfile.isPending} onChange={(p) => setProfile.mutate(p)} />
               )}
-              <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
+              {lookupOnly ? (
+                <span className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground" title="It has SparkMan’s lookups and nothing else: no commands and no files. Start a new session to have Claude do something." data-testid="lookup-only">
+                  <Search className="size-3.5 shrink-0" />
+                  <span className="truncate">Lookups only</span>
+                </span>
+              ) : (
+                <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
+              )}
               <PastSubagents agents={agents} onOpen={setAgentId} />
               <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 md:gap-1">
                 <ModelMenu
@@ -363,7 +370,8 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
   }, [nextId, onSelect])
   const terminal = listed ?? next
   const past = usePast(features.terminals && health.isSuccess && known, `${inTerminals};${sessions.data?.map((s) => s.id).sort().join()}`)
-  const ours = sessions.data?.some((s) => s.id === sessionId)
+  const ownSession = sessions.data?.find((s) => s.id === sessionId)
+  const ours = ownSession !== undefined
   const ended = ours || terminal ? undefined : past.data?.find((s) => s.id === sessionId)
   const [newOpen, setNewOpen] = useState(false)
   const create = useMutation({
@@ -495,7 +503,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
               // or one that just ended
               <Skeleton className="h-full w-full" />
             ) : sessionId ? (
-              <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} tmux={sessions.data?.find((s) => s.id === sessionId)?.tmux} onOpenSession={onSelect} />
+              <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} lookupOnly={ownSession?.options.lookupOnly} tmux={ownSession?.tmux} onOpenSession={onSelect} />
             ) : (
               <div className="grid h-full place-items-center">
                 <EmptyState

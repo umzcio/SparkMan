@@ -75,3 +75,38 @@ test('temperature limits are edited in the chosen unit', async ({ page }) => {
   await expect(rule.getByTestId('rule-condition')).toContainText('gpu_temp ≥ 190 °F for 5 min')
   await expect(rule.getByTestId('rule-condition')).toContainText('default 176 °F')
 })
+
+test('Claude explains an incident, and can only look things up for that', async ({ page }) => {
+  await page.goto('/alerts')
+  const row = page.getByTestId('incident-row').filter({ hasText: 'Xid 31 on spark-05' })
+  await row.getByRole('button', { name: /^Explain / }).click()
+  await expect(page).toHaveURL(/\/claude\?session=/)
+  await expect(page.getByTestId('user-message')).toContainText('Explain: Xid 31 on spark-05')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('its logs show no errors')
+  await expect(page.getByTestId('lookup-only')).toHaveText('Lookups only')
+  await expect(page.getByRole('combobox', { name: 'Permission mode' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'To tmux' }).click()
+  await expect(page.getByRole('dialog')).toContainText('In a terminal it can also run commands')
+
+  // the same from its details, with the keyboard
+  await page.goto('/alerts')
+  await row.click()
+  const explain = page.getByRole('dialog').getByRole('button', { name: /^Explain / })
+  await explain.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/claude\?session=/)
+  await expect(page.getByTestId('user-message')).toContainText('Xid 31 on spark-05')
+})
+
+test('there is no Explain where Claude can’t look things up', async ({ page }) => {
+  await page.route('**/api/claude/health', async (r) => {
+    const res = await r.fetch()
+    const { lookups: _, ...rest } = (await res.json()) as Record<string, unknown>
+    await r.fulfill({ response: res, json: rest })
+  })
+  await page.goto('/alerts')
+  await expect(page.getByTestId('incident-row').first()).toBeVisible()
+  await page.getByTestId('incident-row').first().click()
+  await expect(page.getByRole('link', { name: 'View related logs' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Explain / })).toHaveCount(0)
+})

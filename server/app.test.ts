@@ -19,10 +19,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function makeApp(opts: { loopback?: boolean; allowedUsers?: string[]; allowBypass?: boolean; allowedHosts?: string[]; sandbox?: () => Promise<{ off?: string; note?: string }> } = {}) {
+function makeApp(opts: { loopback?: boolean; allowedUsers?: string[]; allowBypass?: boolean; allowedHosts?: string[]; sandbox?: () => Promise<{ off?: string; note?: string }>; lookups?: () => boolean } = {}) {
   const store = new SessionStore({ dir, queryFn: createFakeQuery(), defaultCwd: '/srv' })
   stores.push(store)
-  return createApp({ store, allowedUsers: opts.allowedUsers ?? ['admin@example.com'], allowedHosts: opts.allowedHosts, allowBypass: opts.allowBypass, sandbox: opts.sandbox, defaultCwd: '/srv', fake: true, isLoopback: () => opts.loopback ?? true })
+  return createApp({ store, allowedUsers: opts.allowedUsers ?? ['admin@example.com'], allowedHosts: opts.allowedHosts, allowBypass: opts.allowBypass, sandbox: opts.sandbox, lookups: opts.lookups, defaultCwd: '/srv', fake: true, isLoopback: () => opts.loopback ?? true })
 }
 
 const json = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -138,6 +138,19 @@ describe('routes', () => {
     expect(await start({ tokenBudget: 1000 })).toBe(400)
     expect(await start({ fallbackModel: '--help' })).toBe(400)
     expect(await start({ sandbox: 'no' })).toBe(400)
+  })
+
+  it('starts a session that only looks things up where that works, and nowhere else', async () => {
+    const start = async (app: ReturnType<typeof makeApp>, lookupOnly: unknown) => (await app.request('/api/claude/sessions', json({ options: { lookupOnly } }))).status
+    const app = makeApp({ lookups: () => true })
+    expect(await (await app.request('/api/claude/health')).json()).toMatchObject({ lookups: true })
+    expect(await start(app, true)).toBe(201)
+    expect(await start(app, 'yes')).toBe(400)
+    const without = makeApp({ lookups: () => false })
+    expect(await (await without.request('/api/claude/health')).json()).not.toHaveProperty('lookups')
+    // it must not become one that can do everything
+    expect(await start(without, true)).toBe(400)
+    expect(await start(makeApp(), true)).toBe(400)
   })
 
   it('says why the sandbox is off, and starts nothing that needs it', async () => {

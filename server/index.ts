@@ -156,7 +156,7 @@ const sandboxState = () => {
 
 // the same for Claude Code in the terminals of this host, once `pnpm claude:tools on` told it where
 const fleetMcp = fleet && !fake ? new FleetMcp({ dir: dataDir, port, make: () => (claudeTools() ? fleetServer(fleetView(fleet), { terminal: true }) : null) }) : undefined
-const app = createApp({ fleetMcp, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ fleetMcp, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

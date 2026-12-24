@@ -269,7 +269,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       if (lower.includes('ask me')) yield* askQuestion(t)
       else if (lower.includes('sign in')) yield* formTurn(t)
       else if (lower.includes('website')) yield* websiteTurn(t)
-      else if (lower.includes('hottest')) yield* fleetTurn(t)
+      else if (lower.includes('hottest') || lower.startsWith('explain: ')) yield* fleetTurn(t)
       else if (lower.includes('build')) {
         yield* buildTurn(t)
         if (backgrounded.has(`toolu_build_${t}`)) return

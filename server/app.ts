@@ -96,6 +96,8 @@ export interface AppConfig {
   prompts?: PromptStore
   /** sessions that ended, from Claude Code's history */
   past?: PastSessions
+  /** whether Claude can look things up in SparkMan */
+  lookups?: () => boolean
   /** whether Claude Code's sandbox works here */
   sandbox?: () => Promise<SandboxState>
   /** Tailscale logins allowed to use the agent (lower-case). Empty = no tailnet access. */
@@ -185,6 +187,7 @@ function validateOptions(o: CreateSessionBody['options']): string | null {
   if (o.fallbackModel !== undefined && !FALLBACK_MODELS.some((m) => m === o.fallbackModel)) return 'Unknown fallback model'
   if (o.sandbox !== undefined && typeof o.sandbox !== 'boolean') return 'sandbox must be a boolean'
   if (o.lookup !== undefined && typeof o.lookup !== 'boolean') return 'lookup must be a boolean'
+  if (o.lookupOnly !== undefined && typeof o.lookupOnly !== 'boolean') return 'lookupOnly must be a boolean'
   if (o.additionalDirectories !== undefined) {
     if (!Array.isArray(o.additionalDirectories) || o.additionalDirectories.length > 20) return 'additionalDirectories must be a list'
     for (const d of o.additionalDirectories) {
@@ -362,9 +365,10 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
     const sandbox = async (): Promise<SandboxState> => (base === '/api/claude' && (await cfg.sandbox?.())) || {}
+    const lookups = () => base === '/api/claude' && cfg.lookups?.() === true
     app.get(`${base}/health`, async (c) => {
       const { off, note } = await sandbox()
-      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, sandboxOff: off, sandboxNote: note })
+      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, ...(lookups() ? { lookups: true } : {}), sandboxOff: off, sandboxNote: note })
     })
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
@@ -398,6 +402,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       if (optionsError) return c.json({ error: optionsError }, 400)
       const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
       if (noSandbox) return c.json({ error: `The sandbox isn’t available: ${noSandbox}` }, 400)
+      if (body.options?.lookupOnly && !lookups()) return c.json({ error: 'Nothing can be looked up in SparkMan here.' }, 400)
       const session = store.create(body)
       return c.json(session.summary, 201)
     })

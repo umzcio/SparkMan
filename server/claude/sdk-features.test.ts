@@ -414,6 +414,28 @@ describe('SparkMan’s own tools', () => {
     expect((await s.mcpServers()).map((m) => m.name)).not.toContain('github')
   })
 
+  it('are all that a session has which only looks things up', async () => {
+    const r = recording()
+    const open = () => track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: own() }))
+    const first = open()
+    const s = first.create({ options: { lookupOnly: true, lookup: false } }) as ClaudeSession
+    await turn(s)
+    const only = { tools: [], strictMcpConfig: true, settingSources: [], allowedTools: ['mcp__sparkman__sparks'] }
+    expect(r.calls[0]).toMatchObject(only)
+    expect(Object.keys(r.calls[0].mcpServers ?? {})).toEqual(['sparkman'])
+    expect(r.calls[0].systemPrompt).toMatchObject({ append: expect.stringContaining('can only look things up') })
+    first.closeAll()
+    // also after a restart, and in what branches off from it
+    const again = open()
+    await turn(again.get(s.id) as ClaudeSession)
+    expect(r.calls.at(-1)).toMatchObject(only)
+    // and without the lookups it has nothing at all
+    again.closeAll()
+    await turn(track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: () => null })).get(s.id) as ClaudeSession)
+    expect(r.calls.at(-1)).toMatchObject({ tools: [], strictMcpConfig: true, settingSources: [] })
+    expect(r.calls.at(-1)).not.toHaveProperty('mcpServers')
+  })
+
   it('stay off once they were switched off, until somebody switches them on', async () => {
     const r = recording()
     const open = () => track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: own() }))

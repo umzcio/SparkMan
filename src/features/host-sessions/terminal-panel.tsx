@@ -364,7 +364,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
 }
 
 /** Go on with a SparkMan session in a terminal: in tmux from here, or by hand. */
-export function ToTerminal({ sessionId, view, tmux }: { sessionId: string; view: SessionView; tmux?: TmuxWindow }) {
+export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sessionId: string; view: SessionView; tmux?: TmuxWindow; /** here it has SparkMan's tools and nothing else */ lookupOnly?: boolean }) {
   const { api, id, name } = useProvider()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -393,6 +393,7 @@ export function ToTerminal({ sessionId, view, tmux }: { sessionId: string; view:
               {working ? `${name} is working. Stop it or wait for the answer first.` : command.error ? command.error.message : `It goes on in tmux${tmux ? ` ${tmux.session}` : ''}, with everything said here. After that you can use it there and on this page.`}
             </DialogDescription>
           </DialogHeader>
+          {lookupOnly && <p className="text-sm">Here it only looks things up. In a terminal it can also run commands and change files, as any session there.</p>}
           {command.data && !working && (
             <>
               <p className="text-sm text-muted-foreground">Or start it yourself in any terminal on the host:</p>

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { formatDateTime, formatDuration } from '@/lib/format'
+import { ExplainButton } from './explain'
 
 export function IncidentSheet({ incident, onClose }: { incident: Incident | null; onClose: () => void }) {
   const resolve = useResolveIncident()
@@ -44,7 +45,8 @@ export function IncidentSheet({ incident, onClose }: { incident: Incident | null
                 )
               })}
             </ol>
-            <SheetFooter className="flex-row gap-2">
+            <SheetFooter className="flex-row flex-wrap gap-2">
+              <ExplainButton key={incident.id} incident={incident} />
               <Button variant="outline" asChild>
                 <Link to="/logs" search={{ incident: incident.id, q: incident.nodeId ? `host:${incident.nodeId}` : undefined }}>
                   View related logs

@@ -70,6 +70,8 @@ export interface SessionOptions {
   sandbox?: boolean
   /** Claude: false = it can't look things up in SparkMan (switched off in the MCP tab) */
   lookup?: boolean
+  /** Claude: it can look things up in SparkMan and nothing else: no commands, no files, no other servers, none of the host's own settings */
+  lookupOnly?: boolean
   additionalDirectories?: string[]
 }
 
@@ -507,6 +509,8 @@ export interface HealthResponse {
   fake: boolean
   defaultCwd: string
   allowBypass: boolean
+  /** Claude: sessions can look things up in SparkMan */
+  lookups?: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string
   /** Claude: they can, but the administrator should look at this */
