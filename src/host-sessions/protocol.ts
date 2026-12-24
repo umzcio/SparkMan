@@ -216,6 +216,17 @@ export interface TerminalSession {
   taking: boolean
 }
 
+/** A Claude Code session that isn't running: what Claude Code's history on the host still has of it. */
+export interface PastSession {
+  id: string
+  title: string
+  cwd: string
+  /** a login that has it in its history */
+  profile: string
+  /** when something was last said in it */
+  updatedAt: number
+}
+
 /** The keys that move around in what a terminal shows; an option is picked by its number. */
 export const TERMINAL_KEYS = ['Escape', 'Up', 'Down', 'Left', 'Right', 'Space', 'Tab', 'Enter'] as const
 export type TerminalKey = (typeof TERMINAL_KEYS)[number]

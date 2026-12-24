@@ -158,6 +158,8 @@ export interface TakenOver {
   profile: string
   cwd: string
   tmux?: TmuxWindow
+  /** it had ended before */
+  past?: boolean
   events: EventEnvelope[]
 }
 
@@ -256,6 +258,11 @@ export class Terminals {
   }
 
   /** Every session a process on this host has open, also those that aren't in a terminal. */
+  /** Is there a conversation by this name in a history on this host? */
+  knows(id: string): boolean {
+    return this.transcript(id) !== null
+  }
+
   open(): Set<string> {
     return new Set(this.running().map((s) => s.sessionId))
   }
@@ -598,7 +605,7 @@ export class Terminals {
     }
     // started from here, tmux itself would end with this service: only use one that is there already
     const taken = new Set((await this.host.tmux(['list-sessions', '-F', '#{session_name}']).catch(() => '')).split('\n').filter(Boolean))
-    if (taken.size === 0) throw new BusyError('tmux isn’t running on this host. Start it, or start the session yourself with the command below.')
+    if (taken.size === 0) throw new BusyError('tmux isn’t running on this host. Start it, or start the session yourself in a terminal.')
     const base = (s.tmux?.session ?? s.title).replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'claude'
     let name = base
     for (let n = 2; taken.has(name); n++) name = `${base}-${n}`

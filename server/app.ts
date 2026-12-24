@@ -56,9 +56,12 @@ import {
   type TerminalScreen,
   type TerminalSession,
   type TranscriptDetail,
+  type PastSession,
+  type TmuxWindow,
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
 import type { ModelFacts } from './claude/models.ts'
+import type { PastSessions } from './claude/past.ts'
 import { isPictureName } from './claude/pictures.ts'
 import type { Terminals } from './claude/terminals.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
@@ -83,6 +86,8 @@ export interface AppConfig {
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
   allowBypass?: boolean
+  /** sessions that ended, from Claude Code's history */
+  past?: PastSessions
   /** programs Claude Code's sandbox needs that aren't installed here */
   sandboxNeeds?: () => string[]
   /** Tailscale logins allowed to use the agent (lower-case). Empty = no tailnet access. */
@@ -456,7 +461,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     // the pictures and files that came with messages, and the pictures Claude looked at; only pictures are ever shown, the rest is handed over as a download
     app.get(`${base}/sessions/:id/files/:name`, async (c) => {
       const { id, name } = c.req.param()
-      if (!(store.has(id) || (terminals && terminals.startedAt(id) !== null)) || name !== path.basename(name) || name.startsWith('.')) return c.json({ error: 'File not found' }, 404)
+      if (!(store.has(id) || (terminals && (terminals.startedAt(id) !== null || terminals.knows(id)))) || name !== path.basename(name) || name.startsWith('.')) return c.json({ error: 'File not found' }, 404)
       let data: Buffer | undefined
       try {
         data = readFileSync(path.join(store.filesDir(id), name))
@@ -601,6 +606,42 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           }),
         )
       }
+
+      if (cfg.past) {
+        const past = cfg.past
+        const ended = () => {
+          const open = terminals.open()
+          return past.list((id) => store.has(id) || open.has(id))
+        }
+        /** one that can go on: its folder is there, and nothing else runs it */
+        const toResume = (id: string): PastSession => {
+          const held = terminals.holds(id)
+          if (held) throw new BusyError(held)
+          const session = ended().find((s) => s.id === id)
+          if (!session) throw new BusyError('This session isn’t among the earlier ones any more.')
+          if (!isDirectory(session.cwd)) throw new BusyError(`Its folder is gone: ${session.cwd}. Claude Code can only go on in there.`)
+          return session
+        }
+        app.get(`${base}/past`, (c) => c.json<PastSession[]>(ended()))
+        app.post(`${base}/past/:id/resume`, (c) =>
+          attempt(c, async () => {
+            const id = c.req.param('id')
+            const events = (await terminals.feed(id)?.all()) ?? []
+            // from here on nothing is awaited: it could start somewhere else meanwhile
+            const { title, cwd, profile } = toResume(id)
+            return c.json(store.adopt({ id, title, cwd, profile, past: true, events }).summary, 201)
+          }),
+        )
+        app.post(`${base}/past/:id/terminal`, (c) =>
+          attempt(c, async () => {
+            const { id, title, cwd, profile } = toResume(c.req.param('id'))
+            const mode = (await terminals.feed(id)?.all())?.findLast((e) => e.event.kind === 'mode')?.event
+            const wanted = mode?.kind === 'mode' && isClaudeMode(mode.mode) && modeAllowed(mode.mode) ? mode.mode : 'default'
+            return c.json<TmuxWindow>(await terminals.start({ id, title, profile, cwd, mode: wanted }, async () => undefined, () => undefined))
+          }),
+        )
+      }
+
       app.get(`${base}/terminals/:id/context-window`, async (c) => {
         const id = c.req.param('id')
         const feed = terminals.feed(id)

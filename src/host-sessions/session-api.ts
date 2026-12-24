@@ -12,6 +12,7 @@ import type {
   McpActionBody,
   McpServerInfo,
   ModelOption,
+  PastSession,
   SetModeBody,
   PermissionDecisionBody,
   PickModelBody,
@@ -72,6 +73,10 @@ export function createSessionApi(base: string) {
     setTerminalMode: (id: string, mode: HostMode) => post<TerminalScreen>(`/terminals/${id}/mode`, { mode } satisfies SetModeBody),
     stopTerminal: (id: string) => post<{ ok: true }>(`/terminals/${id}/stop`, {}),
     take: (id: string, wait: boolean) => post<{ ok: true }>(`/terminals/${id}/take`, { wait }),
+    /** Claude: sessions that ended, in Claude Code's history */
+    past: () => call<PastSession[]>('/past'),
+    resume: (id: string) => post<SessionSummary>(`/past/${id}/resume`, {}),
+    resumeInTmux: (id: string) => post<TmuxWindow>(`/past/${id}/terminal`, {}),
     cancelTake: (id: string) => post<{ ok: true }>(`/terminals/${id}/cancel`, {}),
     subagents: (id: string) => call<SubagentInfo[]>(`/terminals/${id}/subagents`),
     terminalCommand: (id: string) => call<{ command: string }>(`/sessions/${id}/terminal`),

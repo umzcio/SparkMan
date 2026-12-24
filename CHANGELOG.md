@@ -13,6 +13,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: **earlier sessions**. Below the sessions that are open, the page lists the ones that ended, from Claude Code's
+  own history on the host, whichever login they ran as. They can be read, and go on here or in a new tmux window. API:
+  `GET /api/claude/past`, `POST /api/claude/past/:id/resume` and `/terminal`.
 - Claude: **Don't ask again** on permission requests. It allows what Claude Code suggests, like in the terminal, and the
   card says exactly what that is and how long it lasts: a command or website in this folder from now on, or all edits
   until the session ends.

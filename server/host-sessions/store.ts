@@ -205,7 +205,7 @@ export class SessionStore {
       ...(shownMode !== undefined && shownMode !== summary.mode ? [{ kind: 'mode' as const, mode: summary.mode }] : []),
       ...(before.length > 0 && kept.profile !== from.profile ? [{ kind: 'profile' as const, profile: from.profile }] : []),
       // nothing happened to one that went to a terminal and came back without a word
-      ...(said.length > 0 ? [{ kind: 'notice' as const, level: 'info' as const, source: 'terminal', text: from.tmux ? `Taken over from tmux ${from.tmux.session}` : 'Taken over from the terminal' }] : []),
+      ...(said.length > 0 ? [{ kind: 'notice' as const, level: 'info' as const, source: 'terminal', text: from.past ? 'Resumed here' : from.tmux ? `Taken over from tmux ${from.tmux.session}` : 'Taken over from the terminal' }] : []),
     ]
     // the numbers go on: a page that has the conversation open only needs what is new
     const start = before.at(-1)?.seq ?? 0

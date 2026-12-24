@@ -19,6 +19,7 @@ import { ChatScroll } from './chat-scroll'
 import { Composer, type MenuCommand } from './composer'
 import { ModePicker } from './mode-picker'
 import { NewSessionDialog } from './new-session-dialog'
+import { PastList, PastPanel, usePast } from './past-panel'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { ProviderProvider, useProvider, type AgentProvider } from './providers'
 import { RewindDialog } from './rewind-dialog'
@@ -349,6 +350,9 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
     if (nextId) onSelect(nextId)
   }, [nextId, onSelect])
   const terminal = listed ?? next
+  const past = usePast(features.terminals && health.isSuccess && known, `${inTerminals};${sessions.data?.map((s) => s.id).sort().join()}`)
+  const ours = sessions.data?.some((s) => s.id === sessionId)
+  const ended = ours || terminal ? undefined : past.data?.find((s) => s.id === sessionId)
   const [newOpen, setNewOpen] = useState(false)
   const create = useMutation({
     mutationFn: (body: CreateSessionBody) => api.createSession(body),
@@ -361,7 +365,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
   })
 
   /** of the session on screen, which takes the whole page on a phone */
-  const openTitle = sessionId ? (terminal?.title ?? sessions.data?.find((s) => s.id === sessionId)?.title ?? 'Session') : null
+  const openTitle = sessionId ? (terminal?.title ?? sessions.data?.find((s) => s.id === sessionId)?.title ?? ended?.title ?? 'Session') : null
   const working = (sessions.data?.filter((x) => x.state === 'running').length ?? 0) + terminals.filter((t) => t.state === 'working').length
   const header = (
     <PageHeader
@@ -456,6 +460,11 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
                 <Group title="In SparkMan" count={sessions.data.length}>
                   <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
                 </Group>
+                {past.data && past.data.length > 0 && (
+                  <Group title="Earlier" count={past.data.length}>
+                    <PastList sessions={past.data} selected={sessionId} onSelect={onSelect} />
+                  </Group>
+                )}
               </>
             ) : (
               <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
@@ -466,6 +475,11 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
               <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
             ) : sessionId && !known ? (
               // it may be one in a terminal
+              <Skeleton className="h-full w-full" />
+            ) : ended ? (
+              <PastPanel key={ended.id} session={ended} />
+            ) : sessionId && !ours && features.terminals && (past.isPending || past.isPlaceholderData) ? (
+              // or one that just ended
               <Skeleton className="h-full w-full" />
             ) : sessionId ? (
               <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} tmux={sessions.data?.find((s) => s.id === sessionId)?.tmux} onOpenSession={onSelect} />

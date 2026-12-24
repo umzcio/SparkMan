@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { FakePane, type FakeModel } from './fake-pane.ts'
 import { Terminals, type TerminalsOptions } from './terminals.ts'
@@ -88,6 +88,14 @@ const TERMINALS: Terminal[] = [
   },
 ]
 
+const PAST: Array<{ id: string; title: string; cwd: string; hoursAgo: number; lines: Entry[] }> = [
+  { id: '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0b01', title: 'switch-firmware', cwd: '/', hoursAgo: 5, lines: [said('Is there newer firmware for the fabric switch?'), answer('Yes, one release. It fixes the counters of split ports; nothing else in it touches your setup.'), turn(48_000)] },
+  { id: '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0b02', title: 'Clean up the backup script', cwd: '/srv/tools', hoursAgo: 30, lines: [said('The backup script grew over the years. Clean it up.'), answer('It went from 210 lines to 90. The three copies of the retry loop are one function now.'), turn(180_000)] },
+  ...['Compare two quantizations', 'Why does node 3 run hotter', 'Draft the storage page', 'Move the logs to the new disk', 'Read the vendor changelog'].map((title, i) => ({
+    id: `7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0b1${i}`, title, cwd: '/srv/tools', hoursAgo: 60 + 50 * i, lines: [said(`${title}.`), answer('Done.'), turn(60_000)],
+  })),
+]
+
 /** Terminal sessions for the simulator: real files in a throwaway home, and processes and a tmux that only exist here. */
 export class FakeTerminals extends Terminals {
   private readonly home: string
@@ -116,6 +124,11 @@ export class FakeTerminals extends Terminals {
     this.home = home
     this.processes = processes
     this.windows = windows
+    for (const p of PAST) {
+      this.write(p.id, p.cwd, [...p.lines, { type: 'custom-title', customTitle: p.title }].map((l) => ({ cwd: p.cwd, ...l })))
+      const at = new Date(Date.now() - p.hoursAgo * 3_600_000)
+      utimesSync(`${this.base(p.id, p.cwd)}.jsonl`, at, at)
+    }
     TERMINALS.forEach((t, i) => {
       this.write(t.id, t.cwd, [{ type: 'permission-mode', permissionMode: 'acceptEdits' }, ...t.lines])
       if (t.tmux) this.windows.set(`%${i}`, { session: t.tmux, cwd: t.cwd })
