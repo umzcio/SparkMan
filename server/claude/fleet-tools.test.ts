@@ -44,7 +44,7 @@ function view(over: Partial<FleetView> = {}): FleetView {
 
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>
 async function call(name: string, args: Record<string, unknown> = {}, v = view()) {
-  const { instance } = fleetServer(v, () => NOW)
+  const { instance } = fleetServer(v, { now: () => NOW })
   const tools = (instance as unknown as { _registeredTools: Record<string, { handler: Handler; annotations?: { readOnlyHint?: boolean } }> })._registeredTools
   const r = await tools[name].handler(args, {})
   return { text: r.content[0].text, isError: r.isError === true, tools }

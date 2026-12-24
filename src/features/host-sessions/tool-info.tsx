@@ -1,5 +1,6 @@
 import { Bot, CheckCircle2, Circle, CircleDot, FilePen, FileText, Globe, ListTodo, MessageCircleQuestion, NotebookPen, Search, Send, Server, Terminal, Wrench, type LucideIcon } from 'lucide-react'
 import type { TodoItem } from '@/host-sessions/reduce-events'
+import { isOwn } from '@/host-sessions/steps'
 import { cn } from '@/lib/utils'
 
 /** What Claude Code asks with when a command in the sandbox wants a website it hasn't been allowed. */
@@ -53,7 +54,7 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
 }
 
 export function toolIcon(name: string): LucideIcon {
-  return ICONS[name] ?? (name.startsWith('mcp__sparkman__') ? Server : Wrench)
+  return ICONS[name] ?? (isOwn(name) ? Server : Wrench)
 }
 
 export function TodoList({ todos }: { todos: TodoItem[] }) {

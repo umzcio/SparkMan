@@ -406,6 +406,14 @@ describe('SparkMan’s own tools', () => {
     expect(r.calls[0]).not.toHaveProperty('allowedTools')
   })
 
+  it('are never the ones for terminals, which every session of the same login finds', async () => {
+    const r = recording()
+    const s = track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: own(), terminalTools: 'github' })).create() as ClaudeSession
+    await turn(s)
+    expect(r.calls[0].settings).toEqual({ deniedMcpServers: [{ serverName: 'github' }] })
+    expect((await s.mcpServers()).map((m) => m.name)).not.toContain('github')
+  })
+
   it('stay off once they were switched off, until somebody switches them on', async () => {
     const r = recording()
     const open = () => track(new SessionStore({ dir, queryFn: r.queryFn, defaultCwd: '/srv', tools: own() }))

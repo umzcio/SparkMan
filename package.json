@@ -25,6 +25,7 @@
     "user:list": "tsx server/user-cli.ts list",
     "logs:rebuild": "tsx server/logs-cli.ts",
     "job": "tsx server/job-cli.ts",
+    "claude:tools": "tsx server/claude-tools-cli.ts",
     "models:clean": "tsx server/models/cleanup-cli.ts"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-query": "^5.104.1",
     "@tanstack/react-router": "^1.170.41",

@@ -42,6 +42,8 @@ export interface OwnTools {
 
 export interface SessionDeps {
   queryFn: QueryFn
+  /** the MCP server that has the same tools for terminals: a session here mustn't have them twice, or although they are switched off */
+  terminalTools?: string
   model?: string
   /** the logins sessions can run as; without them every session uses the host's own */
   profiles?: ClaudeProfiles
@@ -329,7 +331,7 @@ export class ClaudeSession implements HostSession {
   }
 
   async mcpServers(): Promise<McpServerInfo[]> {
-    const servers = (await this.ensureLive().mcpServerStatus()).map(toMcpServer)
+    const servers = (await this.ensureLive().mcpServerStatus()).map(toMcpServer).filter((s) => s.name !== this.deps.terminalTools)
     const own = this.deps.tools?.()
     // left out at the start, and still there to be switched on
     if (own && this.summary.options.lookup === false && !servers.some((s) => s.name === own.server)) servers.push({ name: own.server, status: 'disabled', tools: [] })
@@ -449,6 +451,7 @@ export class ClaudeSession implements HostSession {
         canUseTool: this.canUseTool,
         onElicitation: this.onElicitation,
         ...(tools ? { ...(this.ownServed ? { mcpServers: { [tools.server]: tools.make() } } : {}), allowedTools: tools.allowed } : {}),
+        ...(this.deps.terminalTools ? { settings: { deniedMcpServers: [{ serverName: this.deps.terminalTools }] } } : {}),
         ...(env ? { env } : {}),
         ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
         ...(model ? { model } : {}),

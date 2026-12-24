@@ -8,6 +8,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, type AuthStore } from './auth.ts'
+import { MCP_PATH, type FleetMcp } from './claude/fleet-mcp.ts'
 import {
   EFFORTS,
   TERMINAL_MODES,
@@ -103,6 +104,8 @@ export interface AppConfig {
   fake: boolean
   /** directory with the built SPA (index.html); omitted in dev */
   staticDir?: string
+  /** what Claude Code in a terminal on this host can look up here */
+  fleetMcp?: FleetMcp
   /** username/password sign-in; when set, every /api route but /api/auth/* needs a session cookie */
   auth?: AuthStore
   /** the live fleet (phase 2); /api/fleet exists only when set, otherwise the UI runs the simulator */
@@ -875,6 +878,16 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   else app.get('/api/fleet/health', (c) => c.json({ ok: true, live: [] }))
 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
+
+  const tools = cfg.fleetMcp
+  if (tools) {
+    app.all(MCP_PATH, (c) => {
+      // for programs on this host: not for browsers, and not through the tailnet
+      const outside = ['x-forwarded-for', 'tailscale-user-login', 'origin'].some((h) => c.req.header(h) !== undefined)
+      if (outside || !isLoopback(c) || !LOOPBACK_HOSTNAMES.has(new URL(c.req.url).hostname.toLowerCase())) return c.json({ error: 'Forbidden' }, 403)
+      return tools.handle(c.req.raw)
+    })
+  }
 
   // opencode's org discovery: public on the tailnet (opencode sends no credentials), and holds no secrets
   const gw = cfg.gateway

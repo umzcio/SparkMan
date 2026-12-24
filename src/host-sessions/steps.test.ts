@@ -52,6 +52,7 @@ describe('what steps come to', () => {
     expect(sumUp(stepsOf(call('a', 'Read', { file_path: '/a' }), call('b', 'Grep', { pattern: 'x' }), call('c', 'mcp__github__get_file', {})))).toBe('Read 1 file, searched the files, used 1 other tool')
     expect(sumUp(stepsOf(call('a', 'ToolSearch', {}), call('b', 'mcp__github__get_file', {})))).toBe('Used 2 tools')
     expect(sumUp(stepsOf(call('a', 'mcp__sparkman__sparks', {}), call('b')))).toBe('Ran 1 command, looked in SparkMan')
+    expect(sumUp(stepsOf(call('a', 'mcp__sparkman-fleet__sparks', {}), call('b')))).toBe('Ran 1 command, looked in SparkMan')
     expect(sumUp(stepsOf(think))).toBe('Thought about it')
   })
 
@@ -73,6 +74,8 @@ describe('labelOf', () => {
     expect(label('temperatures')).toBe('Look at the temperatures')
     expect(label('logs', { query: 'level:error' })).toBe('Search the logs for level:error')
     expect(label('logs', { show: 'incidents' })).toBe('Look at the incidents')
+    // in a terminal they have another name
+    expect(labelOf({ name: 'mcp__sparkman-fleet__sparks', input: { spark: 'spark-1' } }).text).toBe('Look at spark-1')
     // another server's tools, and one this page doesn't know yet
     expect(label('restart')).toBe('Restart (sparkman)')
   })

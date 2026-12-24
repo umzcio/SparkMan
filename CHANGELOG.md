@@ -13,6 +13,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: sessions in **terminals** on the host can look things up in SparkMan, too, with the same five tools that only read.
+  `pnpm claude:tools on` sets this up for every Claude login there, `off` undoes it. The tools are answered at `/mcp`, on
+  `127.0.0.1` only and with a key only SparkMan's own user can read.
 - Claude and Codex: **Your last message**. When it is further up than the screen shows, a button at the top of the chat leads
   back to it, to read everything since from there. **Latest** leads to the end again, as before.
 - Claude and Codex: **Prompts**. Texts you write often are a click away at the top of the page, or a key: `⌥P` (`Alt+P`)

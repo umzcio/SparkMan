@@ -27,6 +27,8 @@ export interface StoreOptions {
   executable?: () => string | undefined
   /** Claude: SparkMan's own tools for its sessions */
   tools?: () => OwnTools | null
+  /** Claude: the MCP server that has the same ones for terminals */
+  terminalTools?: string
   now?: () => number
 }
 
@@ -257,7 +259,7 @@ export class SessionStore {
     if (this.opts.factory) session = this.opts.factory(summary, events, hooks, resumable)
     else {
       if (!this.opts.queryFn) throw new Error('SessionStore needs a queryFn or a factory')
-      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, executable: this.opts.executable, tools: this.opts.tools, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
+      session = new ClaudeSession(summary, events, { ...hooks, queryFn: this.opts.queryFn, model: this.opts.model, profiles: this.opts.profiles, executable: this.opts.executable, tools: this.opts.tools, terminalTools: this.opts.terminalTools, allowBypass: this.opts.allowBypass === true, filesDir: this.filesDir(summary.id) }, resumable)
     }
     this.live.set(summary.id, session)
     return session

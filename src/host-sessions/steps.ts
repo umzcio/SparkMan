@@ -45,8 +45,12 @@ export const baseName = (p: string): string => p.replace(/\/+$/, '').replace(/^.
 
 type Kind = 'edit' | 'command' | 'read' | 'find' | 'search' | 'page' | 'agent' | 'message' | 'fleet' | 'other'
 
-/** SparkMan's own tools, as Claude names them. */
+/** SparkMan's own tools, as Claude names them: in a session here, and in a terminal. */
+const OWN = /^mcp__sparkman(?:-fleet)?__/
+export const isOwn = (name: string) => OWN.test(name)
 const own = (tool: string) => `mcp__sparkman__${tool}`
+/** one name for both */
+const plainName = (name: string) => name.replace(OWN, own(''))
 
 const KINDS: Record<string, Kind> = {
   Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', ApplyPatch: 'edit',
@@ -85,7 +89,7 @@ export function sumUp(steps: Step[]): string {
   const tools = steps.filter((s) => s.type === 'tool')
   if (tools.length === 0) return 'Thought about it'
   const parts = (Object.keys(DID) as Kind[]).flatMap((kind) => {
-    const its = tools.filter((t) => (KINDS[t.name] ?? 'other') === kind)
+    const its = tools.filter((t) => (KINDS[plainName(t.name)] ?? 'other') === kind)
     if (its.length === 0) return []
     if (kind === 'other' && its.length === tools.length) return [`used ${count(its.length, 'tool')}`]
     const files = kind === 'edit' || kind === 'read' ? new Set(its.flatMap(filesOf)).size : 0
@@ -153,7 +157,7 @@ function nameSome(files: string[], most = 2): string {
 
 /** What a step does, in a few words. */
 export function labelOf({ name, input }: Pick<ToolItem, 'name' | 'input'>): Label {
-  const plain = PLAIN[name]?.(input)
+  const plain = PLAIN[plainName(name)]?.(input)
   if (plain) return plain
   const file = str(input.file_path) ?? str(input.notebook_path)
   if (file && VERB[name]) return { text: `${VERB[name]} ${baseName(file)}` }

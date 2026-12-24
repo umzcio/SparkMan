@@ -7,7 +7,8 @@ import { isClaudeMode } from '../src/host-sessions/protocol.ts'
 import { createModelFacts } from './claude/models.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { PastSessions } from './claude/past.ts'
-import { FLEET_SERVER, FLEET_TOOLS, fleetServer, fleetView } from './claude/fleet-tools.ts'
+import { FleetMcp } from './claude/fleet-mcp.ts'
+import { FLEET_SERVER, FLEET_TOOLS, TERMINAL_SERVER, fleetServer, fleetView } from './claude/fleet-tools.ts'
 import { checkSandbox, type SandboxState } from './claude/sandbox.ts'
 import { PromptStore } from './host-sessions/prompts.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
@@ -90,7 +91,7 @@ const claudeBin = () => {
 
 // what Claude can look up here: the fleet as SparkMan's pages show it, read-only
 const claudeTools = () => (fleet && env.SPARKMAN_CLAUDE_TOOLS !== '0' ? { server: FLEET_SERVER, make: () => fleetServer(fleetView(fleet)), allowed: FLEET_TOOLS } : null)
-const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, tools: claudeTools, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, tools: claudeTools, terminalTools: TERMINAL_SERVER, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 const stopWatching = keepApart(store, terminals)
 const claudeModels = createModelFacts({ queryFn, profiles: claudeProfiles, cwd: defaultCwd, executable: claudeBin })
 
@@ -153,7 +154,9 @@ const sandboxState = () => {
   return sandbox.state
 }
 
-const app = createApp({ prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+// the same for Claude Code in the terminals of this host, once `pnpm claude:tools on` told it where
+const fleetMcp = fleet && !fake ? new FleetMcp({ dir: dataDir, port, make: () => (claudeTools() ? fleetServer(fleetView(fleet), { terminal: true }) : null) }) : undefined
+const app = createApp({ fleetMcp, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
