@@ -159,6 +159,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
         yield toolUse(`msg_${t}b`, a.toolUseId, 'Agent', { description: a.name, subagent_type: 'general-purpose', prompt: a.prompt })
         yield msg({ type: 'system', subtype: 'task_started', task_id: a.id, tool_use_id: a.toolUseId, description: a.name, subagent_type: 'general-purpose' })
       }
+      yield msg({ type: 'system', subtype: 'task_progress', task_id: images.id, tool_use_id: images.toolUseId, description: 'Running docker images', subagent_type: 'general-purpose', last_tool_name: 'Bash', usage: { total_tokens: 100, tool_uses: 1, duration_ms: 10 } })
       const end = function* (a: typeof logs, status: string, text: string) {
         opts.agents?.subagent(sessionId, cwd, { ...a, text, done: true })
         yield msg({ type: 'system', subtype: 'task_notification', task_id: a.id, tool_use_id: a.toolUseId, status, output_file: '', summary: text })

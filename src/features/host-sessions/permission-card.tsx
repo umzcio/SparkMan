@@ -18,6 +18,13 @@ const LASTS: Record<AlwaysAllow['lasts'], string> = { session: 'until this sessi
 
 /** What "don't ask again" would allow, in words. */
 function Always({ always }: { always: AlwaysAllow }) {
+  if (always.edits && always.directories.length === 0) {
+    return (
+      <p className="mt-1.5 text-xs text-muted-foreground" data-testid="always">
+        Allow all edits: none is asked about again {LASTS[always.lasts]}.
+      </p>
+    )
+  }
   const parts = [
     ...always.rules.map((r) => <code key={`r${r}`} className="rounded bg-surface-2 px-1 font-mono wrap-anywhere">{r}</code>),
     ...(always.edits ? [<span key="edits">all edits</span>] : []),

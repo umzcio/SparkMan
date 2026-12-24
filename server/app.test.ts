@@ -2,8 +2,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionDetail, SessionSummary } from '../src/host-sessions/protocol.ts'
+import { ClaudeSession } from './claude/session.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { SessionStore } from './host-sessions/store.ts'
 import { createApp } from './app.ts'
@@ -114,6 +115,29 @@ describe('routes', () => {
     expect((await app.request(`/api/claude/sessions/${summary.id}/mode`, json({ mode: 'nope' }))).status).toBe(400)
     expect((await app.request(`/api/claude/sessions/${summary.id}/permissions/req_x`, json({ behavior: 'allow' }))).status).toBe(409)
     expect((await app.request('/api/claude/unknown')).status).toBe(404)
+  })
+
+  it('hands over how long an approval counts, and nothing it does not know', async () => {
+    const app = makeApp()
+    const { id } = (await (await app.request('/api/claude/sessions', json({}))).json()) as SessionSummary
+    const decide = vi.spyOn(ClaudeSession.prototype, 'decide').mockReturnValue(true)
+    const told = async (body: object) => {
+      await app.request(`/api/claude/sessions/${id}/permissions/r`, json(body))
+      return decide.mock.lastCall?.[1]
+    }
+    expect(await told({ behavior: 'allow', forSession: true, updatedPermissions: [] })).toEqual({ behavior: 'allow', forSession: true })
+    expect(await told({ behavior: 'allow', always: true })).toEqual({ behavior: 'allow', always: true })
+    expect(await told({ behavior: 'allow', always: 'yes' })).toEqual({ behavior: 'allow' })
+    decide.mockRestore()
+  })
+
+  it('checks the options a session starts with', async () => {
+    const app = makeApp()
+    const start = async (options: object) => (await app.request('/api/claude/sessions', json({ options }))).status
+    expect(await start({ tokenBudget: 200_000, fallbackModel: 'sonnet', sandbox: true })).toBe(201)
+    expect(await start({ tokenBudget: 1000 })).toBe(400)
+    expect(await start({ fallbackModel: '--help' })).toBe(400)
+    expect(await start({ sandbox: 'no' })).toBe(400)
   })
 
   it('sends a message, decides a permission and changes mode', async () => {

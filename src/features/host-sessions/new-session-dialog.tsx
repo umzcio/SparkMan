@@ -53,7 +53,7 @@ export function NewSessionDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* don't hand focus back to the trigger: the chat composer takes it */}
-      <DialogContent onCloseAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto" onCloseAutoFocus={(e) => e.preventDefault()}>
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {

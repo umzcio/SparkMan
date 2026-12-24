@@ -328,6 +328,7 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Codex: **Approve for session** counts for the session. It only approved the one request.
 - Claude and Codex: a chat stays at its latest message when the message box grows or shrinks with what is typed.
 - Claude: reloading the page, or opening a direct link, in a session in a terminal no longer looks for it among SparkMan's
   own sessions first, which failed before the right one opened.
