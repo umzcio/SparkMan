@@ -220,11 +220,20 @@ describe('TranscriptFeed', () => {
 
   it('shows the end of a long conversation, and says that there is more', async () => {
     const filler = `${JSON.stringify({ type: 'progress', data: 'x'.repeat(50_000) })}\n`
-    writeFileSync(file, `${say('first')}${filler.repeat(80)}${Array.from({ length: 70 }, (_, i) => say(`m${i}`)).join('')}`)
+    writeFileSync(file, `${say('first')}${filler.repeat(80)}${JSON.stringify({ type: 'user', uuid: 'u', message: { role: 'user', content: 'Go on.' } })}\n${Array.from({ length: 70 }, (_, i) => say(`m${i}`)).join('')}`)
     const events = await new TranscriptFeed(file).all()
     expect(events[0].event).toMatchObject({ kind: 'notice', source: 'earlier' })
     expect(texts(events)).toHaveLength(70)
     expect(events.every((e, i) => i === 0 || e.seq > events[i - 1].seq)).toBe(true)
+  })
+
+  it('goes back as far as the last message somebody sent, however much Claude did since', async () => {
+    const filler = `${JSON.stringify({ type: 'progress', data: 'x'.repeat(1_000_000) })}\n`
+    const sent = `${JSON.stringify({ type: 'user', uuid: 'u', message: { role: 'user', content: 'Build it.' } })}\n`
+    writeFileSync(file, `${say('before')}${filler.repeat(12)}${sent}${filler.repeat(40)}${Array.from({ length: 70 }, (_, i) => say(`m${i}`)).join('')}`)
+    const events = await new TranscriptFeed(file).all()
+    expect(events.filter((e) => e.event.kind === 'user').map((e) => (e.event as { text: string }).text)).toEqual(['Build it.'])
+    expect(texts(events)).toContain('m69')
   })
 
   it('goes further back when the end holds next to nothing', async () => {

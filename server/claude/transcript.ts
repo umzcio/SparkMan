@@ -336,6 +336,8 @@ export class TranscriptReader {
 
 const FIRST_READ = 3 * 1024 * 1024
 const MOST = 32 * 1024 * 1024
+/** how far back it looks for the last thing the reader wrote themselves: Claude can work for a long time on one message */
+const FARTHEST = 96 * 1024 * 1024
 /** enough to see what is going on, without reading a transcript of hundreds of MB */
 const ENOUGH = 60
 
@@ -488,8 +490,8 @@ export class TranscriptFeed {
   }
 
   private async readEnd(file: FileHandle, size: number): Promise<void> {
-    for (let want = FIRST_READ; ; want *= 3) {
-      const start = Math.max(0, size - Math.min(want, MOST))
+    for (let want = FIRST_READ; ; ) {
+      const start = Math.max(0, size - want)
       let buf = await readRange(file, start, size)
       let from = start
       if (start > 0) {
@@ -501,7 +503,12 @@ export class TranscriptFeed {
       const reader = new TranscriptReader(this.opts)
       const events: EventEnvelope[] = []
       const end = await readLines(reader, buf, from, events)
-      if (start > 0 && want < MOST && events.filter(isMessage).length < ENOUGH) continue
+      const enough = want >= MOST || events.filter(isMessage).length >= ENOUGH
+      const asked = want >= FARTHEST || this.opts.agent || events.some((e) => e.event.kind === 'user')
+      if (start > 0 && !(enough && asked)) {
+        want = Math.min(want * 3, asked ? MOST : FARTHEST)
+        continue
+      }
       if (start > 0) events.unshift({ seq: start, ts: events[0]?.ts ?? 0, event: info('earlier', 'This is the latest part. The conversation goes back further than is shown here.') })
       this.reader = reader
       this.events = events

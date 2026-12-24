@@ -9,8 +9,11 @@ const MORE = 100
 const OPENING = 260
 /** how far above the screen earlier messages are drawn, so that reading back doesn't stop */
 const AHEAD = 1200
+/** what is drawn before the message somebody goes back to, and the room above it on the screen, in px */
+const BEFORE = 5
+const ROOM = 12
 
-const ScrollBox = createContext<{ box: RefObject<HTMLDivElement | null>; atEnd: RefObject<boolean>; hold: () => void } | null>(null)
+const ScrollBox = createContext<{ box: RefObject<HTMLDivElement | null>; atEnd: RefObject<boolean>; hold: () => void; leave: () => void } | null>(null)
 const nothing = () => {}
 
 /** Call it when the reader opens something in the chat: it then grows downward, instead of away from under the pointer. */
@@ -81,7 +84,12 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
     }, OPENING)
   }, [])
 
-  const value = useMemo(() => ({ box, atEnd, hold }), [hold])
+  const leave = useCallback(() => {
+    atEnd.current = false
+    setLeft((was) => was ?? now.current)
+  }, [])
+
+  const value = useMemo(() => ({ box, atEnd, hold, leave }), [hold, leave])
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={box} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain px-4 py-4 [overflow-anchor:none]" data-testid="chat-scroll">
@@ -104,8 +112,12 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
   )
 }
 
-/** Which part of a long chat is drawn: the end, and what comes before it as the reader gets there. */
-export function useWindow(length: number): { from: number; top: RefObject<HTMLDivElement | null> } {
+/**
+ * Which part of a long chat is drawn: the end, and what comes before it as the reader gets there. `mine` is the place of
+ * the last message they sent, -1 without one: `mark` goes in front of it, `above` says that it is further up than the
+ * screen shows, and `toMine` leads there.
+ */
+export function useWindow(length: number, mine = -1): { from: number; top: RefObject<HTMLDivElement | null>; mark: RefObject<HTMLDivElement | null>; above: boolean; toMine: () => void } {
   const scroll = useContext(ScrollBox)
   const top = useRef<HTMLDivElement>(null)
   const [start, setStart] = useState(() => Math.max(0, length - FIRST))
@@ -139,5 +151,28 @@ export function useWindow(length: number): { from: number; top: RefObject<HTMLDi
     if (scroll?.atEnd.current && length - from > FIRST + 2 * MORE) setStart(length - FIRST)
   }, [length, from, scroll])
 
-  return { from, top }
+  const mark = useRef<HTMLDivElement>(null)
+  const drawn = mine >= from
+  const [passed, setPassed] = useState(false)
+  useEffect(() => {
+    const el = scroll?.box.current
+    if (!el || !mark.current || mine < 0 || !drawn) return
+    // everything below the screen counts as in it: only what is above is out
+    const seen = new IntersectionObserver((entries) => setPassed(!entries.at(-1)!.isIntersecting), { root: el, rootMargin: '0px 0px 10000000px 0px' })
+    seen.observe(mark.current)
+    return () => seen.disconnect()
+  }, [mine, drawn, scroll])
+
+  const [jumps, setJumps] = useState(0)
+  useLayoutEffect(() => {
+    const el = scroll?.box.current
+    if (jumps > 0 && el && mark.current) el.scrollTop += mark.current.getBoundingClientRect().top - el.getBoundingClientRect().top - ROOM
+  }, [jumps, scroll])
+  const toMine = () => {
+    scroll?.leave()
+    setStart((now) => Math.max(0, Math.min(now, mine - BEFORE)))
+    setJumps((n) => n + 1)
+  }
+
+  return { from, top, mark, above: mine >= 0 && (!drawn || passed), toMine }
 }

@@ -1,5 +1,5 @@
-import { CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, Pencil, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
-import { memo, useMemo, useState } from 'react'
+import { ArrowUp, CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, Pencil, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
+import { Fragment, memo, useMemo, useState } from 'react'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { toBlocks, type Block } from '@/host-sessions/steps'
@@ -187,7 +187,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
 const NONE: Outgoing[] = []
 
 export function Transcript({
-  view, sending = NONE, since, readOnly = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack,
+  view, sending = NONE, since, readOnly = false, task = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack,
 }: {
   view: SessionView
   /** messages that aren't in the conversation yet */
@@ -196,6 +196,8 @@ export function Transcript({
   since?: number
   /** somebody else's conversation: nothing to answer, rewind or fork */
   readOnly?: boolean
+  /** a subagent's: what it was told isn't a message of the reader's */
+  task?: boolean
   deciding?: boolean
   /** the session's subagents, which the steps that started them lead to */
   agents?: SubagentInfo[]
@@ -211,7 +213,8 @@ export function Transcript({
   const { Mark, name, features } = useProvider()
   const { items, showThinking } = view
   const blocks = useMemo(() => toBlocks(items, { showThinking }), [items, showThinking])
-  const { from, top } = useWindow(blocks.length)
+  const mine = useMemo(() => (task ? -1 : blocks.findLastIndex((b) => b.type !== 'steps' && b.item.type === 'user')), [blocks, task])
+  const { from, top, mark, above, toMine } = useWindow(blocks.length, mine)
   const agentOf = useMemo(() => new Map(agents?.flatMap((a) => (a.toolUseId ? [[a.toolUseId, a.id]] : []))), [agents])
   // what was there when it opened doesn't move in
   const [opened] = useState(items.at(-1)?.key)
@@ -273,8 +276,26 @@ export function Transcript({
 
   return (
     <div className="flex flex-col gap-3" data-testid="transcript">
+      {above && (
+        <div className="sticky top-0 z-10 -mb-3 flex h-0 justify-center">
+          <button
+            type="button"
+            onClick={toMine}
+            className="enter-pop flex h-fit items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs whitespace-nowrap text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent"
+            data-testid="to-mine"
+          >
+            <ArrowUp className="size-3.5" />
+            Your last message
+          </button>
+        </div>
+      )}
       {from > 0 && <div ref={top} className="h-px" data-testid="earlier" />}
-      {blocks.slice(from).map((b, i) => draw(b, from + i === blocks.length - 1))}
+      {blocks.slice(from).map((b, i) => (
+        <Fragment key={b.key}>
+          {from + i === mine && <div ref={mark} className="-mb-3 h-0" />}
+          {draw(b, from + i === blocks.length - 1)}
+        </Fragment>
+      ))}
       {view.state === 'running' && view.queued.map((text, i) => (
         <div key={`${i}-${text}`} className="ml-auto max-w-[80%] rounded-2xl rounded-br-sm border border-dashed px-3.5 py-2 text-sm text-muted-foreground" data-testid="queued-message">
           <span className="mb-0.5 flex items-center gap-1 text-xs">

@@ -13,6 +13,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: **Your last message**. When it is further up than the screen shows, a button at the top of the chat leads
+  back to it, to read everything since from there. **Latest** leads to the end again, as before.
 - Claude and Codex: **Prompts**. Texts you write often are a click away at the top of the page, or a key: `⌥P` (`Alt+P`)
   opens the list, `⌥1` to `⌥9` put one of the first nine into the message box, where the cursor is. Nothing is sent until
   you send it. API: `GET` and `POST /api/prompts`, `PUT` and `DELETE /api/prompts/:id`.
@@ -342,6 +344,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude: a long session in a terminal always shows at least as much as came after your last message. When Claude had worked
+  on it for long, the page could begin after that message, and no scrolling led there.
 - Claude: a session no longer says "Working…" for good after Claude read a second message in the middle of its turn. Such a
   message now stands in the chat as waiting until Claude reads it, not as if it had been read at once.
 - Codex: **Always allow this session** counts for the whole session. It only approved the one request.

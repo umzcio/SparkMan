@@ -255,9 +255,9 @@ test('makes a photo smaller when it is too large to send', async ({ page }) => {
   await expect(page.getByTestId('user-message').getByRole('img')).toBeVisible()
 })
 
-/** A terminal session whose conversation has 200 messages; what comes later is said by `say`. */
-async function longChat(page: Page) {
-  const line = (seq: number, text: string) => ({ seq, ts: 0, event: seq % 2 ? { kind: 'user', text } : { kind: 'assistant_text', messageId: `m${seq}`, text } })
+/** A terminal session whose conversation has 200 messages, every other one or only number `mine` sent by the reader; what comes later is said by `say`. */
+async function longChat(page: Page, mine?: number) {
+  const line = (seq: number, text: string) => ({ seq, ts: 0, event: (mine ? seq === mine : seq % 2) ? { kind: 'user', text } : { kind: 'assistant_text', messageId: `m${seq}`, text } })
   await page.route(/\/transcripts\/[^/]+$/, (r) => r.fulfill({ json: { events: Array.from({ length: 200 }, (_, i) => line(i + 1, `message ${i + 1}`)) } }))
   let next = 201
   await page.addInitScript(() => {
@@ -308,6 +308,37 @@ test('stays where somebody reads back, and follows the chat again from its end',
   }
 })
 
+test('leads back to the last message somebody sent, and to the end again', async ({ page }) => {
+  // further up than what is drawn at first
+  const say = await longChat(page, 40)
+  const mine = page.getByTestId('to-mine')
+  await expect(page.getByText('message 40', { exact: true })).toHaveCount(0)
+  await mine.click()
+  const sent = page.getByText('message 40', { exact: true })
+  await expect(sent).toBeInViewport()
+  const box = page.getByTestId('chat-scroll')
+  const gap = async () => Math.round((await sent.boundingBox())!.y - (await box.boundingBox())!.y)
+  await expect.poll(gap).toBeLessThan(30)
+  expect(await gap()).toBeGreaterThanOrEqual(0)
+  await expect(mine).toHaveCount(0)
+  // what comes meanwhile doesn't move it
+  await say('news')
+  await expect(page.getByTestId('to-latest')).toHaveText('New messages')
+  await expect.poll(gap).toBeLessThan(30)
+  await page.getByTestId('to-latest').click()
+  await expect(page.getByText('news', { exact: true })).toBeInViewport()
+  await expect(mine).toBeVisible()
+  // once more, now that it is drawn; reading on from there brings the button back
+  await mine.click()
+  await expect(sent).toBeInViewport()
+  await box.hover()
+  await page.mouse.wheel(0, 600)
+  await expect(mine).toBeVisible()
+  // the message sent now is the last one
+  await send(page, 'Something new.')
+  await expect(page.getByTestId('user-message').filter({ hasText: 'Something new.' }).or(page.getByTestId('sending-message'))).toBeInViewport()
+})
+
 test('draws the end of a long chat, and the rest while somebody reads back', async ({ page }) => {
   await longChat(page)
   const items = page.getByTestId('transcript').locator('> *')
@@ -318,7 +349,7 @@ test('draws the end of a long chat, and the rest while somebody reads back', asy
     await page.mouse.wheel(0, -1500)
     await expect(page.getByText('message 1', { exact: true })).toBeInViewport({ timeout: 100 })
   }).toPass({ timeout: 15_000 })
-  await expect(items).toHaveCount(201)
+  await expect(page.getByTestId('user-message').or(page.getByTestId('assistant-message'))).toHaveCount(200)
 })
 
 test('shows a message the moment it is sent, and gives it back when it can’t be', async ({ page, consoleErrors }) => {

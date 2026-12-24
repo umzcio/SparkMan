@@ -157,7 +157,7 @@ export function SubagentPanel({
         {load.status === 'ready' && (
           <>
             {load.view.items[0]?.type === 'user' && <p className="mb-1.5 text-right text-xs text-muted-foreground">The task {name} gave it</p>}
-            <Transcript view={{ ...load.view, state: running && !permission ? 'running' : 'idle' }} readOnly fileUrl={fileUrl} />
+            <Transcript view={{ ...load.view, state: running && !permission ? 'running' : 'idle' }} readOnly task fileUrl={fileUrl} />
           </>
         )}
         {permission && (
