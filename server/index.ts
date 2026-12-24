@@ -9,6 +9,7 @@ import { createFakeQuery } from './claude/fake-query.ts'
 import { PastSessions } from './claude/past.ts'
 import { FLEET_SERVER, FLEET_TOOLS, fleetServer, fleetView } from './claude/fleet-tools.ts'
 import { checkSandbox, type SandboxState } from './claude/sandbox.ts'
+import { PromptStore } from './host-sessions/prompts.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
@@ -152,7 +153,7 @@ const sandboxState = () => {
   return sandbox.state
 }
 
-const app = createApp({ past: new PastSessions(claudeProfiles), sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

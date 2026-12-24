@@ -50,6 +50,23 @@ describe('a session in tmux, used from here', () => {
     expect(store.list()).toEqual([])
   })
 
+  it('takes back what waits in the window, and leaves a half-written message there', async () => {
+    const back = () => call<{ text?: string; files?: string[]; error?: string }>(`/terminals/${SUITE}/take-back`, {})
+    expect(await back()).toEqual({ status: 409, body: { error: 'Claude has already read it.' } })
+    await call(`/terminals/${SUITE}/messages`, { text: 'Then <b>write</b> it up.' })
+    await call(`/terminals/${SUITE}/messages`, { text: 'With this.\nAll of it.', files: [{ name: 'notes.txt', data: Buffer.from('notes').toString('base64') }] })
+    const box = terminals.windowOf(SUITE)!
+    box.box = 'half written'
+    expect(await back()).toEqual({ status: 200, body: { text: 'Then <b>write</b> it up.\n\nWith this.\nAll of it.', files: ['notes.txt'] } })
+    expect(box.box).toBe('half written')
+    expect((await said(SUITE)).at(-1)).toEqual({ kind: 'queued', on: false })
+    box.box = ''
+    // the picture is only in the window
+    await call(`/terminals/${SUITE}/messages`, { text: 'Like this.', images: [{ mediaType: 'image/png', data: Buffer.from('png').toString('base64') }] })
+    expect((await back()).body.error).toContain('A picture is part of it')
+    expect((await call(`/terminals/${OUTSIDE}/take-back`, {})).status).toBe(409)
+  })
+
   it('says what can be typed after a slash there, for its login and folder', async () => {
     expect((await call(`/terminals/${DOCS}/commands`)).body).toEqual([expect.objectContaining({ name: 'claude-work:/srv/docs' })])
     // nothing can be typed into this one

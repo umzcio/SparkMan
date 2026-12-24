@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { modelLabel, type CreateSessionBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
+import { sentTexts } from '@/host-sessions/reduce-events'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { StatusLine } from '@/components/status-line'
@@ -17,10 +18,12 @@ import { formatCompact, formatRelative, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ChatScroll } from './chat-scroll'
 import { Composer, type MenuCommand } from './composer'
+import { MessageBoxProvider, useTakeBack } from './message-box'
 import { ModePicker } from './mode-picker'
 import { NewSessionDialog } from './new-session-dialog'
 import { PastList, PastPanel, usePast } from './past-panel'
 import { ProfilePicker, useProfiles } from './profile-picker'
+import { Prompts } from './prompts'
 import { ProviderProvider, useProvider, type AgentProvider } from './providers'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
@@ -190,6 +193,9 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
   const setProfile = useMutation({ mutationFn: (name: string) => api.setProfile(sessionId, name), onSuccess: refreshList, onError })
   const setThinking = useMutation({ mutationFn: (enabled: boolean) => api.setThinking(sessionId, enabled), onError })
   const stop = useMutation({ mutationFn: () => api.interrupt(sessionId), onError })
+  const takeBack = useTakeBack(sessionId, attachments, () => api.takeBack(sessionId))
+  const items = view?.items
+  const earlier = useMemo(() => (items ? sentTexts(items) : []), [items])
   const { mutate: toBackground } = useMutation({ mutationFn: (toolUseId: string) => api.toBackground(sessionId, toolUseId), onError })
   const fork = useMutation({
     mutationFn: (atUuid: string) => api.fork(sessionId, atUuid),
@@ -282,6 +288,8 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
             onFork={fork.mutate}
             onOpenAgent={setAgentId}
             onBackground={features.tasks ? toBackground : undefined}
+            onTakeBack={takeBack.mutate}
+            takingBack={takeBack.isPending}
           />
         </ChatScroll>
         <Composer
@@ -312,6 +320,8 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
               </span>
             </>
           }
+          earlier={earlier}
+          onTakeBack={running && view.queued.length > 0 ? takeBack.mutate : undefined}
           onSend={sendNow}
           onStop={() => stop.mutate()}
         />
@@ -326,7 +336,9 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
 export function SessionPage({ provider, sessionId, onSelect }: { provider: AgentProvider; sessionId: string | null; onSelect: (id: string | null) => void }) {
   return (
     <ProviderProvider value={provider}>
-      <SessionPageBody sessionId={sessionId} onSelect={onSelect} />
+      <MessageBoxProvider>
+        <SessionPageBody sessionId={sessionId} onSelect={onSelect} />
+      </MessageBoxProvider>
     </ProviderProvider>
   )
 }
@@ -405,6 +417,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
         health.data && (
           <>
             {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
+            <Prompts />
             <Button size="sm" onClick={() => setNewOpen(true)} aria-label="New session">
               <Plus />
               <span className={cn(openTitle && 'hidden sm:inline')}>New session</span>

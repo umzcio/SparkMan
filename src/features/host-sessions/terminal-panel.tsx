@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lucide-react'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type SlashCommandInfo, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
-import type { SessionView } from '@/host-sessions/reduce-events'
+import { sentTexts, type SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { CopyButton } from '@/components/copy-button'
 import { EmptyState } from '@/components/query-state'
@@ -15,13 +15,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { ChatScroll } from './chat-scroll'
 import { Composer, SessionBar, type MenuCommand } from './composer'
+import { useTakeBack } from './message-box'
 import { ModePicker } from './mode-picker'
 import { useProvider } from './providers'
 import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
 import { PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalQuestion } from './terminal-question'
 import { Transcript } from './transcript'
-import { useAttachments } from './use-attachments'
+import { useAttachments, type Attachments } from './use-attachments'
 import { useOutbox } from './use-outbox'
 
 const NOBODY: ReadonlyMap<string, unknown> = new Map()
@@ -85,10 +86,11 @@ function useScreen(session: TerminalSession) {
 }
 
 /** Writes to a session in tmux and answers what it asks there: the same Claude serves the window and this page. */
-function TmuxControls({ session, tmux, view, past, onSend }: { session: TerminalSession; tmux: TmuxWindow; view: SessionView | null; past: ReactNode; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
+function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSend }: { session: TerminalSession; tmux: TmuxWindow; view: SessionView | null; past: ReactNode; attachments: Attachments; onTakeBack: () => void; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
   const { api, id } = useProvider()
   const qc = useQueryClient()
-  const attachments = useAttachments()
+  const items = view?.items
+  const earlier = useMemo(() => (items ? sentTexts(items) : []), [items])
   const place = `tmux ${tmux.session}`
   const key = [id, 'terminals', session.id, 'screen']
   const screen = useScreen(session)
@@ -139,6 +141,8 @@ function TmuxControls({ session, tmux, view, past, onSend }: { session: Terminal
           attachments={attachments}
           blocked={wait}
           bar={view && <TerminalBar session={session} view={view} past={past} change={{ not: wait, pick: { now: pick.isPending ? pick.variables : null, on: pick.mutate }, mode: { now: mode.isPending ? mode.variables : null, on: mode.mutate } }} />}
+          earlier={earlier}
+          onTakeBack={working && !wait && view && view.queued.length > 0 ? onTakeBack : undefined}
           onSend={onSend}
           onStop={() => stop.mutate()}
         />
@@ -335,6 +339,8 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
   )
   const { sending, send, sent } = useOutbox(sessionId, view, post)
   const fileUrl = useCallback((name: string) => api.fileUrl(sessionId, name), [api, sessionId])
+  const attachments = useAttachments()
+  const takeBack = useTakeBack(sessionId, attachments, () => api.takeBackInTerminal(sessionId))
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
@@ -349,9 +355,9 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
         <ChatScroll latest={view ? `${view.lastSeq}` : ''} sent={sent}>
           {load.status === 'error' && <EmptyState title="Couldn’t read this conversation" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />}
           {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
-          {load.status === 'ready' && <Transcript key={sessionId} view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} />}
+          {load.status === 'ready' && <Transcript key={sessionId} view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} />}
         </ChatScroll>
-        {session.tmux ? <TmuxControls session={session} tmux={session.tmux} view={view} past={past} onSend={send} /> : <TakeOver session={session} view={view} past={past} subagents={agents.filter((a) => a.state === 'running').length} />}
+        {session.tmux ? <TmuxControls session={session} tmux={session.tmux} view={view} past={past} attachments={attachments} onTakeBack={takeBack.mutate} onSend={send} /> : <TakeOver session={session} view={view} past={past} subagents={agents.filter((a) => a.state === 'running').length} />}
       </div>
     </div>
   )

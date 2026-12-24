@@ -139,6 +139,9 @@ function systemLine(d: Line): AgentEvent[] {
 /** Without the tags Claude Code puts around what was written, such as `<bash-input>`. */
 const bare = (s: string): string => s.replace(/<\/?[a-z][\w-]*(?:\s[^<>]*)?>/g, '\n').trim()
 
+/** As it was written: only without what Claude Code itself puts around it, not without tags that belong to it. */
+const written = (s: string): string => s.replace(/<\/?(?:pasted_content|bash-input)(?:\s[^<>]*)?>\n?/g, '').trim()
+
 /** What somebody wrote while Claude was working; null for what programs and other sessions queue: `<task-notification>` … */
 function queuedText(content: unknown): string | null {
   const raw = typeof content === 'string' ? content.trim() : ''
@@ -170,7 +173,9 @@ export class TranscriptReader {
   /** counts until an answer shows it; `turn`: the one it was picked in, when Claude may have been working */
   private pick: (Pick & { turn?: number; passed?: string }) | null = null
   /** messages Claude hasn't got to */
-  private queued: Array<{ raw: string; text: string }> = []
+  private queued: Array<{ raw: string; text: string; whole: string }> = []
+  /** how often what waited went back into the message box */
+  takenBack = 0
   /** the last thing said in a terminal, not in a session run by a program: when, and which number it has */
   terminal: Said = { ts: 0, seq: 0 }
 
@@ -206,6 +211,7 @@ export class TranscriptReader {
 
   private queue(d: Line): AgentEvent[] {
     if (d.operation === 'popAll') {
+      this.takenBack += 1
       this.queued = []
       return [{ kind: 'queued', on: false }]
     }
@@ -213,8 +219,13 @@ export class TranscriptReader {
     if (text === null) return []
     const raw = bare(d.content as string)
     if (d.operation !== 'enqueue') return this.unqueue((q) => q === raw, 1)
-    this.queued.push({ raw, text })
+    this.queued.push({ raw, text, whole: written(d.content as string) })
     return [{ kind: 'queued', on: true, text }]
+  }
+
+  /** What waits right now, with the files that come with it named in its text. */
+  get waitingTexts(): string[] {
+    return this.queued.map((q) => q.whole)
   }
 
   private unqueue(is: (raw: string) => boolean, most = Infinity): AgentEvent[] {
@@ -398,6 +409,11 @@ export class TranscriptFeed {
   picked(pick: Pick): void {
     this.reader.picked(pick)
     for (const env of this.waiting()) for (const fn of this.listeners) fn(env)
+  }
+
+  /** Messages that wait until Claude gets to them, and how often such messages were taken back, as far as the file has been read. */
+  get queue(): { waiting: string[]; takenBack: number } {
+    return { waiting: this.reader.waitingTexts, takenBack: this.reader.takenBack }
   }
 
   /** The last thing said in a terminal, as far as the file has been read. */

@@ -1,4 +1,4 @@
-import { CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
+import { CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, Pencil, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
@@ -187,7 +187,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
 const NONE: Outgoing[] = []
 
 export function Transcript({
-  view, sending = NONE, since, readOnly = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground,
+  view, sending = NONE, since, readOnly = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack,
 }: {
   view: SessionView
   /** messages that aren't in the conversation yet */
@@ -204,6 +204,9 @@ export function Transcript({
   onOpenAgent?: (id: string) => void
   /** let a tool call go on in the background */
   onBackground?: (toolUseId: string) => void
+  /** the messages that wait go back into the message box */
+  onTakeBack?: () => void
+  takingBack?: boolean
 } & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork'>) {
   const { Mark, name, features } = useProvider()
   const { items, showThinking } = view
@@ -281,6 +284,13 @@ export function Transcript({
           <span className="line-clamp-4 whitespace-pre-wrap">{text}</span>
         </div>
       ))}
+      {view.state === 'running' && view.queued.length > 0 && onTakeBack && (
+        <Button size="sm" variant="ghost" className="enter-fade -mt-2 ml-auto h-7 text-xs text-muted-foreground" onClick={onTakeBack} disabled={takingBack}>
+          <Pencil />
+          {view.queued.length === 1 ? 'Edit' : view.queued.length === 2 ? 'Edit both' : `Edit all ${view.queued.length}`}
+          <kbd className="hidden rounded border px-1 font-mono text-[10px] md:inline pointer-coarse:hidden">↑</kbd>
+        </Button>
+      )}
       {sending.map((o) => (
         <div key={o.id} className="enter-pop ml-auto max-w-[80%] origin-bottom-right rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm whitespace-pre-wrap" data-testid="sending-message">
           {o.attached.map((a) => (

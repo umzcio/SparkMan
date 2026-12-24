@@ -22,6 +22,16 @@ export type AgentQuery = AsyncIterable<SDKMessage> &
     | 'backgroundTasks'
     | 'rewindFiles'
     | 'usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET'
-  >
+  > & {
+    /** Takes a message back that Claude hasn't got to; false when it has. In the SDK, but not in its types. */
+    cancelAsyncMessage?: (uuid: string) => Promise<boolean>
+  }
+
+/** What Claude Code says about each message it was sent. Not in the SDK's types either. */
+export interface MessageState {
+  type: 'command_lifecycle'
+  command_uuid: string
+  state: 'queued' | 'started' | 'completed' | 'cancelled'
+}
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => AgentQuery

@@ -154,8 +154,9 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
     case 'notice':
       return append(v, { type: 'notice', key, level: ev.level, source: ev.source, text: ev.text })
     case 'queued': {
-      if (ev.on) return { ...v, queued: [...v.queued, ev.text ?? ''] }
-      const at = ev.text === undefined ? -1 : v.queued.indexOf(ev.text)
+      const said = ev.text || 'Attached files'
+      if (ev.on) return { ...v, queued: [...v.queued, said] }
+      const at = v.queued.indexOf(said)
       return { ...v, queued: ev.text === undefined ? [] : v.queued.filter((_, i) => i !== at) }
     }
     case 'command_output':
@@ -184,6 +185,10 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
 }
 
 /** A permission card is actionable only while unresolved and who asks is still at work: the session, or its subagent, which can go on in the background. */
+/** What somebody wrote in a conversation, the latest last; the same twice in a row counts once. */
+export const sentTexts = (items: TranscriptItem[]): string[] =>
+  items.flatMap((i) => (i.type === 'user' && i.text ? [i.text] : [])).filter((t, n, all) => t !== all[n - 1])
+
 export const isPendingPermission = (item: TranscriptItem, view: SessionView) =>
   item.type === 'permission' && !item.resolution && (view.state === 'running' || (item.agentId !== undefined && view.tasks.some((t) => t.taskId === item.agentId && t.status === 'running')))
 

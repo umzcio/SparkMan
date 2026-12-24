@@ -291,12 +291,34 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
 
     async function* run(): AsyncGenerator<SDKMessage> {
       yield msg({ type: 'system', subtype: 'init', cwd: options.cwd ?? '/', model, permissionMode: mode, claude_code_version: 'fake', tools: [], mcp_servers: [], slash_commands: COMMANDS.map((c) => c.name), terminal_slash_commands: ['exit'], apiKeySource: 'none', output_style: 'default', skills: ['deploy-check'], plugins: [] })
-      for await (const user of prompt as AsyncIterable<SDKUserMessage>) {
+      const state = (user: SDKUserMessage, to: string) => msg({ type: 'command_lifecycle', command_uuid: user.uuid, state: to })
+      for (;;) {
+        const user = inbox.shift()
+        if (!user) {
+          if (over) return
+          await new Promise<void>((r) => (wake = r))
+          continue
+        }
+        yield state(user, 'started')
         const content = user.message.content
         const text = typeof content === 'string' ? content : content.map((b) => (b.type === 'text' ? b.text : '')).join('')
         yield* turnMessages(text)
+        yield state(user, 'completed')
       }
     }
+
+    // like the real one it takes messages in while it works, and gets to them afterwards
+    const inbox: SDKUserMessage[] = []
+    let over = false
+    let wake = () => {}
+    void (async () => {
+      for await (const user of prompt as AsyncIterable<SDKUserMessage>) {
+        inbox.push(user)
+        wake()
+      }
+      over = true
+      wake()
+    })()
 
     const gen = run()
     const query: AgentQuery = {
@@ -313,6 +335,11 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       },
       interrupt: async () => {
         interrupted = true
+      },
+      cancelAsyncMessage: async (uuid) => {
+        const at = inbox.findIndex((u) => u.uuid === uuid)
+        if (at >= 0) inbox.splice(at, 1)
+        return at >= 0
       },
       close: () => {
         void gen.return(undefined)

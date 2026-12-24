@@ -19,6 +19,8 @@ import {
   type RewindResult,
   type SessionState,
   type SessionSummary,
+  type TakenBack,
+  type UserMessage,
 } from '../../src/host-sessions/protocol.ts'
 import { toAlways, toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
 import { mkdirSync } from 'node:fs'
@@ -27,7 +29,7 @@ import { BusyError, UnsupportedError, type HostSession } from '../host-sessions/
 import { InputQueue } from './input-queue.ts'
 import { normalize, type NormalizeContext } from './normalize.ts'
 import type { ClaudeProfiles } from './profiles.ts'
-import type { AgentQuery, QueryFn } from './types.ts'
+import type { AgentQuery, MessageState, QueryFn } from './types.ts'
 
 /** SparkMan's own tools for Claude. */
 export interface OwnTools {
@@ -88,8 +90,16 @@ export class ClaudeSession implements HostSession {
   private pending = new Map<string, Pending>()
   /** true once an SDK transcript exists for this id (resume instead of starting fresh) */
   private resumable: boolean
-  /** user messages sent whose turn has not produced a result yet (queued messages run back to back) */
-  private outstandingTurns = 0
+  /** messages sent while Claude was at work, which it hasn't got to: it reads them in between, or when it is done */
+  private waiting = new Map<string, UserMessage & { uuid: string }>()
+  /** being taken back right now */
+  private taking = new Set<string>()
+  /** sent to the current process, which hasn't said that it got to them: those, and one that starts a turn */
+  private unread = new Set<string>()
+  /** a turn is under way */
+  private atWork = false
+  /** the current process says what becomes of each message; an older one doesn't, and gets to them one by one */
+  private tells = false
   /** somebody stopped the turn that is at work */
   private stopping = false
   /** SDK cost is cumulative per CLI process; carry earlier processes' spend forward */
@@ -117,6 +127,15 @@ export class ClaudeSession implements HostSession {
     const running = new Map<string, string>()
     for (const { event: e } of events) if (e.kind === 'task') e.status === 'running' ? running.set(e.taskId, e.description) : running.delete(e.taskId)
     for (const [taskId, description] of running) this.emit({ kind: 'task', taskId, status: 'stopped', description, summary: 'Claude Code process ended' })
+    // nor did it get to what waited: that was said, and nobody answered
+    const waited = events.reduce<UserMessage[]>((all, { event: e }) => {
+      if (e.kind !== 'queued') return all
+      if (e.on) return [...all, { ...e.message, text: e.text ?? '' }]
+      const at = all.findIndex((m) => m.text === e.text)
+      return e.text === undefined ? [] : all.filter((_, i) => i !== at)
+    }, [])
+    if (waited.length > 0) this.emit({ kind: 'queued', on: false })
+    for (const m of waited) if (m.uuid) this.emit({ kind: 'user', ...m })
   }
 
   get id(): string {
@@ -153,11 +172,17 @@ export class ClaudeSession implements HostSession {
     const title = trimmed || files[0]?.name
     if (this.summary.title === 'New session' && title) this.summary.title = title.length > 60 ? `${title.slice(0, 57)}…` : title
     const uuid = randomUUID()
-    this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) })
+    const said = { text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) }
+    if (this.summary.state === 'running') {
+      this.waiting.set(uuid, said)
+      const { text: _, ...rest } = said
+      this.emit({ kind: 'queued', on: true, text: trimmed, message: rest })
+    } else this.emit({ kind: 'user', ...said })
     const message = withFiles(trimmed, files)
     this.sentToProcess = true
     this.clearIdleTimer()
-    this.outstandingTurns += 1
+    this.unread.add(uuid)
+    this.atWork = true
     this.setState('running')
     const content = images.length
       ? [
@@ -166,6 +191,41 @@ export class ClaudeSession implements HostSession {
         ]
       : message
     this.queue!.push({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null })
+  }
+
+  /** A message doesn't wait any more: Claude got to it, or never will. */
+  private arrived(uuid: string): void {
+    const said = this.waiting.get(uuid)
+    if (!said) return
+    this.waiting.delete(uuid)
+    this.emit({ kind: 'queued', on: false, text: said.text })
+    this.emit({ kind: 'user', ...said })
+  }
+
+  async takeBack(): Promise<TakenBack> {
+    const back: UserMessage[] = []
+    for (const [uuid, said] of [...this.waiting]) {
+      this.taking.add(uuid)
+      try {
+        if ((await this.query?.cancelAsyncMessage?.(uuid)) !== true || !this.waiting.delete(uuid)) continue
+        this.unread.delete(uuid)
+        this.emit({ kind: 'queued', on: false, text: said.text })
+        back.push(said)
+      } finally {
+        this.taking.delete(uuid)
+      }
+    }
+    if (back.length === 0) throw new BusyError('Claude has already read it.')
+    // it was the next one, and nothing else is left to do
+    if (!this.atWork) this.done()
+    return { text: back.flatMap((m) => m.text || []).join('\n\n'), files: back.flatMap((m) => [...(m.pictures ?? []), ...(m.files ?? []).map((f) => f.name)]) }
+  }
+
+  /** A turn is over: unless something is left to read, Claude is done. */
+  private done(): void {
+    if (this.unread.size > 0) return
+    this.setState('idle')
+    this.scheduleIdleClose()
   }
 
   decide(requestId: string, body: PermissionDecisionBody): boolean {
@@ -433,11 +493,22 @@ export class ClaudeSession implements HostSession {
     this.initInfo = { skills: msg.skills ?? [], terminalCommands: msg.terminal_slash_commands ?? [] }
   }
 
+  /** What became of a message that waited. */
+  private follow({ type, command_uuid: uuid, state }: MessageState): void {
+    if (type !== 'command_lifecycle') return
+    this.tells = true
+    if (state === 'queued' || !this.unread.delete(uuid)) return
+    if (state === 'started') this.atWork = true
+    // one that is taken back is cancelled, too
+    if (state !== 'cancelled' || !this.taking.has(uuid)) this.arrived(uuid)
+  }
+
   private async pump(query: AgentQuery): Promise<void> {
     const ctx: NormalizeContext = { messageId: '', lastAssistantUuid: '' }
     try {
       for await (const msg of query) {
         this.captureInit(msg)
+        this.follow(msg as unknown as MessageState)
         for (const ev of normalize(msg, ctx)) {
           if (ev.kind === 'session') {
             this.summary.model = ev.model
@@ -466,11 +537,16 @@ export class ClaudeSession implements HostSession {
           }
           this.emit(ev)
           if (ev.kind === 'turn_end') {
-            this.outstandingTurns = Math.max(0, this.outstandingTurns - 1)
-            if (this.outstandingTurns === 0) {
-              this.setState('idle')
-              this.scheduleIdleClose()
+            this.atWork = false
+            if (!this.tells) {
+              this.unread = new Set(this.waiting.keys())
+              const [next] = this.unread
+              if (next) {
+                this.arrived(next)
+                this.atWork = true
+              }
             }
+            this.done()
           }
         }
       }
@@ -489,7 +565,9 @@ export class ClaudeSession implements HostSession {
       for (const [taskId, description] of this.runningTasks) this.emit({ kind: 'task', taskId, status: 'stopped', description, summary: 'Claude Code process ended' })
       this.runningTasks.clear()
       this.denyAllPending('Claude Code process ended.')
-      this.outstandingTurns = 0
+      for (const uuid of [...this.waiting.keys()]) this.arrived(uuid)
+      this.unread.clear()
+      this.atWork = this.tells = false
       this.setState('idle')
     }
   }

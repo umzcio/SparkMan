@@ -106,7 +106,7 @@ export class SessionStore {
     const at = events.findIndex((e) => e.event.kind === 'checkpoint' && e.event.assistantUuid === atUuid)
     if (at < 0) throw new ForkError(400, 'Unknown fork point')
     const end = events.findIndex((e, i) => i > at && e.event.kind === 'turn_end')
-    const kept = events.slice(0, end < 0 ? at + 1 : end + 1).filter((e) => e.event.kind !== 'status' && e.event.kind !== 'profile')
+    const kept = events.slice(0, end < 0 ? at + 1 : end + 1).filter((e) => e.event.kind !== 'status' && e.event.kind !== 'profile' && e.event.kind !== 'queued')
     const now = (this.opts.now ?? Date.now)()
     const { tmux: _, inTerminal: __, transcriptSeq: ___, starting: ____, ...from } = parent.summary
     const summary: SessionSummary = {

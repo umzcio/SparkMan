@@ -115,9 +115,38 @@ export interface AlwaysAllow {
 /** The name an MCP server's request for input goes by among the permission requests. */
 export const ELICITATION = 'McpElicitation'
 
+export interface UserMessage {
+  text: string
+  uuid?: string
+  images?: number
+  /** names the pictures were saved under */
+  pictures?: string[]
+  files?: AttachedFile[]
+}
+
+/** Messages that waited and don't any more, to be written anew: what they said, and the names of what came with them. */
+export interface TakenBack {
+  text: string
+  files: string[]
+}
+
+/** A text somebody writes often, a click away from the message box. */
+export interface Prompt {
+  id: string
+  title: string
+  text: string
+}
+
+/** `at`: its place in the list, from 0; the first nine have a key */
+export type PromptBody = Pick<Prompt, 'title' | 'text'> & { at?: number }
+
+export const MAX_PROMPTS = 200
+export const MAX_PROMPT_TITLE = 80
+export const MAX_PROMPT_TEXT = 20_000
+
 export type AgentEvent =
   | { kind: 'session'; cwd: string; model: string; mode: HostMode; version: string }
-  | { kind: 'user'; text: string; uuid?: string; images?: number; /** names the pictures were saved under */ pictures?: string[]; files?: AttachedFile[] }
+  | ({ kind: 'user' } & UserMessage)
   | { kind: 'text_delta'; messageId: string; text: string }
   | { kind: 'assistant_text'; messageId: string; text: string }
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
@@ -132,8 +161,8 @@ export type AgentEvent =
   | { kind: 'tool_progress'; toolUseId: string; elapsedSeconds: number }
   | { kind: 'task'; taskId: string; status: TaskStatus; description: string; summary?: string; subagentType?: string; lastTool?: string; toolUseId?: string }
   | { kind: 'notice'; level: NoticeLevel; source: string; text: string }
-  /** a message that waits until Claude gets to it, in a terminal; `on: false` when it no longer waits, all of them without a text */
-  | { kind: 'queued'; on: boolean; text?: string }
+  /** a message that waits until Claude gets to it; `on: false` when it no longer waits, all of them without a text. `message`: the rest of it, in a session of SparkMan's own */
+  | { kind: 'queued'; on: boolean; text?: string; message?: Omit<UserMessage, 'text'> }
   | { kind: 'command_output'; text: string }
   | { kind: 'suggestion'; text: string }
   | { kind: 'commands_changed' }

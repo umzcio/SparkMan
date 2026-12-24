@@ -207,7 +207,13 @@ export class FakeTerminals extends Terminals {
       busy = false
       status('idle')
     }
+    const queue: string[] = []
     const pane: FakePane = new FakePane({
+      up: () => {
+        if (queue.length === 0) return null
+        write(...queue.map((content) => ({ type: 'queue-operation', operation: 'popAll', content })))
+        return queue.splice(0).join('\n')
+      },
       // Claude Code only writes it down between two turns
       pick: (model, effort, once) => {
         if (busy) return
@@ -230,8 +236,9 @@ export class FakeTerminals extends Terminals {
         }
         const images = text.match(/\[Image #\d+\]/g)?.length ?? 0
         if (busy) {
+          queue.push(text)
           write({ type: 'queue-operation', operation: 'enqueue', content: text }, { type: 'queue-operation', operation: 'enqueue', content: '<cross-session-message from="another">Done here.</cross-session-message>' })
-          later(() => write({ type: 'queue-operation', operation: 'remove', content: text }, { type: 'attachment', uuid: nextUuid(), attachment: { type: 'queued_command', prompt: text, commandMode: 'prompt', origin: { kind: 'human' } } }, words('I’ll do that next.')), 2500)
+          later(() => queue.includes(text) && queue.splice(queue.indexOf(text), 1) && write({ type: 'queue-operation', operation: 'remove', content: text }, { type: 'attachment', uuid: nextUuid(), attachment: { type: 'queued_command', prompt: text, commandMode: 'prompt', origin: { kind: 'human' } } }, words('I’ll do that next.')), 2500)
           return
         }
         busy = true
@@ -268,6 +275,12 @@ export class FakeTerminals extends Terminals {
     pane.models = MODELS
     pane.model = 1
     return pane
+  }
+
+  /** The window a session runs in here, for a look and a key press. */
+  windowOf(id: string): FakePane | undefined {
+    const pane = this.list().find((t) => t.id === id)?.tmux?.pane
+    return pane === undefined ? undefined : this.windows.get(pane)?.claude
   }
 
   private fakeTmux(args: string[], input = ''): string {

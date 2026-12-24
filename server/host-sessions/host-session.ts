@@ -14,6 +14,7 @@ import type {
   PluginInfo,
   RewindResult,
   SessionSummary,
+  TakenBack,
 } from '../../src/host-sessions/protocol.ts'
 
 /** A capability this agent doesn't have (the HTTP layer answers 501). */
@@ -45,6 +46,8 @@ export interface HostSession {
   allEvents(): EventEnvelope[]
   /** `saved`: what came with it and is on this host now */
   send(text: string, images?: ImageAttachment[], saved?: { pictures: string[]; files: SavedFile[] }): void
+  /** the messages that wait until the agent gets to them, so that they can be written anew; left out by an agent that has none */
+  takeBack?(): Promise<TakenBack>
   decide(requestId: string, body: PermissionDecisionBody): boolean
   setMode(mode: HostMode): Promise<void>
   setModel(model: string): Promise<void>

@@ -222,7 +222,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export class Pane {
   private readonly tmux: Tmux
   private readonly pane: string
-  private readonly name: string
+  readonly name: string
   private readonly tickMs: number
   /** somebody scrolled back in it: keys would move around in there */
   private scrolled: boolean
@@ -414,6 +414,33 @@ export class Pane {
     if ((await this.until(gone, 20)).ok) return
     await this.key('Enter')
     if (!(await this.until(gone)).ok) throw new BusyError(`The message is in ${this.name}, but it wasn’t sent. Press Enter there.`)
+  }
+
+  /**
+   * Arrow up in an empty box brings back all messages that wait, and they don't wait any more; `came` says whether
+   * that happened. With none it brings back an earlier one instead. Either way the box is as it was afterwards.
+   */
+  async takeBack(came: () => Promise<boolean>): Promise<boolean> {
+    const before = await this.screen()
+    await this.clearBox()
+    await this.key('Up')
+    let ok = false
+    for (let i = 0; i < 40 && !ok; i++) {
+      ok = await came()
+      if (!ok) await pause(this.tickMs)
+    }
+    for (let i = 0; i < 10; i++) {
+      await this.tmux(['send-keys', '-N', '40', '-t', this.pane, 'C-u'])
+      if ((await this.until((s) => s.ready && !s.draft, 10)).ok) {
+        // the key that set it aside
+        if (before.draft) {
+          await this.key('C-s')
+          await this.until((s) => s.draft !== '', 20)
+        }
+        return ok
+      }
+    }
+    throw new BusyError(ok ? `What waited is in the message box in ${this.name} now. Go on with it there.` : `The message box in ${this.name} couldn’t be cleared. Look there.`)
   }
 
   /** Answers what is on screen, if that is still what `id` was given for. `words`: what to write into the option. */

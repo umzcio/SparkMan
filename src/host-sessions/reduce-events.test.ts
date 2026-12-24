@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent, EventEnvelope, SessionSummary } from './protocol'
-import { initialView, isPendingPermission, latestTodos, reduceEvent, type SessionView } from './reduce-events'
+import { initialView, isPendingPermission, latestTodos, reduceEvent, sentTexts, type SessionView } from './reduce-events'
 
 const summary: SessionSummary = { id: 's', title: 't', cwd: '/srv', model: null, mode: 'default', state: 'idle', createdAt: 0, updatedAt: 0, costUsd: 0, showThinking: true, options: {} }
 let seq = 0
@@ -109,4 +109,12 @@ describe('reduceEvent', () => {
     v = reduceEvent(v, { seq: 2, ts: 0, event: { kind: 'user', text: 'ok' } })
     expect(v.suggestion).toBeNull()
   })
+})
+
+it('knows what was sent, for the arrow keys, and what waits without a word', () => {
+  const v = fold([{ kind: 'user', text: 'one' }, { kind: 'user', text: 'two' }, { kind: 'assistant_text', messageId: 'm', text: 'ok' }, { kind: 'user', text: 'two' }, { kind: 'user', text: '', images: 1 }, { kind: 'user', text: 'one' }])
+  expect(sentTexts(v.items)).toEqual(['one', 'two', 'one'])
+  const waits = fold([{ kind: 'queued', on: true, text: '', message: { uuid: 'u', pictures: ['picture-1.png'] } }], v)
+  expect(waits.queued).toEqual(['Attached files'])
+  expect(fold([{ kind: 'queued', on: false, text: '' }], waits).queued).toEqual([])
 })

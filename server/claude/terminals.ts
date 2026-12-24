@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
-import type { ClaudeMode, Effort, EventEnvelope, SubagentInfo, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
+import type { ClaudeMode, Effort, EventEnvelope, SubagentInfo, TakenBack, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
+import { splitFiles } from '../host-sessions/files.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
 import { NotOfferedError, Pane, type PaneScreen, type Tmux } from './pane.ts'
@@ -465,6 +466,25 @@ export class Terminals {
   /** Types a message into the window of a session in tmux; it stays there, and Claude Code goes on in it. */
   send(id: string, text: string, pictures: string[]): Promise<void> {
     return this.inWindow(id, (pane) => pane.send(text, pictures))
+  }
+
+  /** Takes back what waits in the window until Claude gets to it, so that it can be written anew. */
+  takeBack(id: string): Promise<TakenBack> {
+    return this.inWindow(id, async (pane) => {
+      const feed = this.feed(id)
+      await feed?.all()
+      const { waiting, takenBack } = feed?.queue ?? { waiting: [], takenBack: 0 }
+      if (waiting.length === 0) throw new BusyError('Claude has already read it.')
+      // the picture itself is only in there
+      if (waiting.some((w) => /\[Image #\d+\]/.test(w))) throw new BusyError(`A picture is part of it, which only the window itself can give back: press the up arrow in ${pane.name}.`)
+      const came = async () => {
+        await feed!.all()
+        return feed!.queue.takenBack > takenBack
+      }
+      if (!(await pane.takeBack(came))) throw new BusyError('Claude has already read it.')
+      const back = waiting.map((w) => splitFiles(w))
+      return { text: back.flatMap((m) => m.text || []).join('\n\n'), files: back.flatMap((m) => m.files.map((f) => f.name)) }
+    })
   }
 
   /** Answers what the window shows, if it still shows what `screen` names. */

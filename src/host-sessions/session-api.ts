@@ -24,6 +24,7 @@ import type {
   SessionSummary,
   SlashCommandInfo,
   SubagentInfo,
+  TakenBack,
   TerminalAnswerBody,
   TerminalScreen,
   TerminalSession,
@@ -31,7 +32,7 @@ import type {
   TranscriptDetail,
 } from './protocol'
 
-async function request<T>(base: string, path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(base: string, path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${base}${path}`, {
     ...init,
     headers: init?.body ? { 'content-type': 'application/json', ...init.headers } : init?.headers,
@@ -89,6 +90,9 @@ export function createSessionApi(base: string) {
     setModel: (id: string, model: string) => post<SessionSummary>(`/sessions/${id}/model`, { model }),
     setProfile: (id: string, profile: string) => post<SessionSummary>(`/sessions/${id}/profile`, { profile }),
     setThinking: (id: string, enabled: boolean) => post<SessionSummary>(`/sessions/${id}/thinking`, { enabled }),
+    /** what waits until the agent gets to it, so that it can be written anew */
+    takeBack: (id: string) => post<TakenBack>(`/sessions/${id}/take-back`, {}),
+    takeBackInTerminal: (id: string) => post<TakenBack>(`/terminals/${id}/take-back`, {}),
     interrupt: (id: string) => post<{ ok: true }>(`/sessions/${id}/interrupt`, {}),
     capabilities: (id: string) => call<Capabilities>(`/sessions/${id}/capabilities`),
     context: (id: string) => call<ContextUsage>(`/sessions/${id}/context`),

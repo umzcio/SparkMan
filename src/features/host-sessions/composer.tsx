@@ -1,10 +1,11 @@
 import { ArrowUp, CornerDownRight, FileText, Plus, Square, X } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useMessageBox } from './message-box'
 import { useProvider } from './providers'
 import type { Attachments } from './use-attachments'
 
@@ -45,8 +46,10 @@ export function SessionBar({ children }: { children: ReactNode }) {
   )
 }
 
+const NONE: string[] = []
+
 export function Composer({
-  running, commands, suggestion, attachments, placeholder, blocked, bar, onSend, onStop,
+  running, commands, suggestion, attachments, placeholder, blocked, bar, earlier = NONE, onTakeBack, onSend, onStop,
 }: {
   running: boolean
   commands: MenuCommand[]
@@ -58,6 +61,10 @@ export function Composer({
   blocked?: string
   /** the row below the box: what the session runs as, and with */
   bar?: ReactNode
+  /** what was sent before, the latest last: arrow up in the empty box goes back through it */
+  earlier?: string[]
+  /** there are messages that still wait, and arrow up brings those back first */
+  onTakeBack?: () => void
   /** settles once the host has the message; it comes back into the box when that fails */
   onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
@@ -70,6 +77,66 @@ export function Composer({
   const [menuDismissed, setMenuDismissed] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+
+  /** which of the earlier messages stands in the box, as it was sent */
+  const [recalled, setRecalled] = useState<number | null>(null)
+
+  /** With the cursor behind the first `caret` characters. */
+  const write = (next: string, caret = next.length) => {
+    setText(next)
+    setMenuDismissed(true)
+    setRecalled(null)
+    requestAnimationFrame(() => {
+      const el = box.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(caret, caret)
+      if (caret === next.length) el.scrollTop = el.scrollHeight
+    })
+  }
+  const now = useRef({ text, write })
+  now.current = { text, write }
+  const { register } = useMessageBox()
+  useEffect(() => {
+    register({
+      text: () => now.current.text,
+      insert: (added) => {
+        const { text: all, write: put } = now.current
+        const { selectionStart: from, selectionEnd: to } = box.current ?? { selectionStart: all.length, selectionEnd: all.length }
+        const before = all.slice(0, from)
+        const start = before && !/\s$/.test(before) ? `${before} ${added}` : before + added
+        put(start + all.slice(to), start.length)
+      },
+      putBack: (back) => {
+        if (!box.current) return false
+        const { text: all, write: put } = now.current
+        put([back, all].filter((t) => t.trim()).join('\n'), back.length)
+        return true
+      },
+    })
+    return () => register(null)
+  }, [register])
+
+  /** Arrow up and down in the box, as in a terminal; says whether they were meant for this. */
+  const walk = (key: string, el: HTMLTextAreaElement): boolean => {
+    const recall = (n: number) => {
+      write(earlier[n])
+      setRecalled(n)
+    }
+    // somebody who changed something, or went into the text, moves around in it
+    const at = recalled !== null && text === earlier[recalled] && el.selectionStart === text.length ? recalled : null
+    if (key === 'ArrowUp') {
+      if (!text && onTakeBack) onTakeBack()
+      else if (!text && earlier.length > 0) recall(earlier.length - 1)
+      else if (at !== null) recall(Math.max(0, at - 1))
+      else return false
+      return true
+    }
+    if (at === null) return false
+    if (at + 1 < earlier.length) recall(at + 1)
+    else write('')
+    return true
+  }
 
   const slash = /^\/(\S*)$/.exec(text)
   const matches = slash ? matchCommands(commands, slash[1]) : []
@@ -195,6 +262,7 @@ export function Composer({
             setText(e.target.value)
             setMenuDismissed(false)
             setActive(null)
+            setRecalled(null)
           }}
           onPaste={(e) => {
             // text copied from an office program also comes with a picture of itself
@@ -220,6 +288,10 @@ export function Composer({
                 setMenuDismissed(true)
                 return
               }
+            }
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing && walk(e.key, e.currentTarget)) {
+              e.preventDefault()
+              return
             }
             if (e.key === 'Tab' && !text && suggestion && !running) {
               e.preventDefault()

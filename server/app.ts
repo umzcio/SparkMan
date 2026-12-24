@@ -53,11 +53,14 @@ import {
   type SubagentInfo,
   type TakeOverBody,
   type TerminalAnswerBody,
+  type TakenBack,
   type TerminalScreen,
   type TerminalSession,
   type TranscriptDetail,
   type PastSession,
   type TmuxWindow,
+  type Prompt,
+  type PromptBody,
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
 import type { ModelFacts } from './claude/models.ts'
@@ -67,6 +70,7 @@ import type { Terminals } from './claude/terminals.ts'
 import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
+import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
@@ -87,6 +91,8 @@ export interface AppConfig {
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
   allowBypass?: boolean
+  /** texts to write from, for every agent here */
+  prompts?: PromptStore
   /** sessions that ended, from Claude Code's history */
   past?: PastSessions
   /** whether Claude Code's sandbox works here */
@@ -329,6 +335,28 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       }
     })
 
+  function mountPrompts(prompts: PromptStore): void {
+    const answer = (c: Context<Env>, fn: () => Prompt[] | null) => {
+      try {
+        const all = fn()
+        return all ? c.json<Prompt[]>(all) : c.json({ error: 'That prompt is gone.' }, 404)
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof RangeError ? 409 : 500)
+      }
+    }
+    const save = async (c: Context<Env>, id?: string) => {
+      const body: unknown = await c.req.json().catch(() => null)
+      const wrong = promptError(body)
+      if (wrong) return c.json({ error: wrong }, 400)
+      const { title, text, at } = body as PromptBody
+      return answer(c, () => prompts.save({ title, text, at }, id))
+    }
+    app.get('/api/prompts', (c) => answer(c, () => prompts.list()))
+    app.post('/api/prompts', (c) => save(c))
+    app.put('/api/prompts/:id', (c) => save(c, c.req.param('id')))
+    app.delete('/api/prompts/:id', (c) => answer(c, () => prompts.remove(c.req.param('id'))))
+  }
+
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
     const sandbox = async (): Promise<SandboxState> => (base === '/api/claude' && (await cfg.sandbox?.())) || {}
     app.get(`${base}/health`, async (c) => {
@@ -564,6 +592,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           return c.json({ ok: true }, 202)
         }),
       )
+      app.post(`${base}/terminals/:id/take-back`, (c) => attempt(c, async () => c.json<TakenBack>(await terminals.takeBack(c.req.param('id')))))
       app.get(`${base}/terminals/:id/screen`, (c) => attempt(c, async () => c.json<TerminalScreen>(await terminals.screen(c.req.param('id')))))
       app.post(`${base}/terminals/:id/answer`, (c) =>
         attempt(c, async () => {
@@ -753,6 +782,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     )
 
     app.post(
+      `${base}/sessions/:id/take-back`,
+      withSession(async (c, session) => {
+        if (!session.takeBack) throw new UnsupportedError('Taking a message back')
+        return c.json<TakenBack>(await session.takeBack())
+      }, true),
+    )
+
+    app.post(
       `${base}/sessions/:id/interrupt`,
       withSession(async (c, session) => {
         await session.interrupt()
@@ -832,6 +869,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
+  if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator
   else app.get('/api/fleet/health', (c) => c.json({ ok: true, live: [] }))

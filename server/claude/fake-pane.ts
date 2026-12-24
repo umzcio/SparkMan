@@ -40,7 +40,7 @@ export class FakePane {
   private images = 0
   /** lines that fit */
   height = 40
-  private readonly on: { send: (text: string) => void; stop: () => void; pick?: (model: FakeModel, effort: string, once: boolean) => void }
+  private readonly on: { send: (text: string) => void; stop: () => void; /** arrow up: what waited, if anything does */ up?: () => string | null; pick?: (model: FakeModel, effort: string, once: boolean) => void }
 
   constructor(on: FakePane['on']) {
     this.on = on
@@ -149,6 +149,8 @@ export class FakePane {
         this.on.send(text)
       } else if (key === 'BTab') this.mode = this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]
       else if (key === 'C-s') [this.box, this.stash] = this.box ? ['', this.box] : [this.stash ?? '', null]
+      else if (key === 'Up' && !this.box) this.box = this.on.up?.() ?? 'Something said before'
+      else if (key === 'C-u') this.box = ''
       else if (key === 'Escape') this.on.stop()
       return
     }

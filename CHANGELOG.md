@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: **Prompts**. Texts you write often are a click away at the top of the page, or a key: `⌥P` (`Alt+P`)
+  opens the list, `⌥1` to `⌥9` put one of the first nine into the message box, where the cursor is. Nothing is sent until
+  you send it. API: `GET` and `POST /api/prompts`, `PUT` and `DELETE /api/prompts/:id`.
+- Claude and Codex: **arrow up** in the empty message box brings back what you sent before. With Claude, messages it hasn't
+  read yet come back first, with their files, so they can be changed; **Edit** below them does the same. This also works for
+  sessions in tmux. API: `POST /api/claude/sessions/:id/take-back` and `/terminals/:id/take-back`.
 - Claude: sessions started in SparkMan can **look things up in SparkMan**: the Sparks, the models being served, launchers and
   the models library, jobs, temperatures and fans, logs and incidents. Five tools that only read, so they run without asking,
   also in the sandbox. They leave out keys, launcher scripts and command lines, and mask keys and passwords in logs and job
@@ -336,6 +342,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude: a session no longer says "Working…" for good after Claude read a second message in the middle of its turn. Such a
+  message now stands in the chat as waiting until Claude reads it, not as if it had been read at once.
 - Codex: **Always allow this session** counts for the whole session. It only approved the one request.
 - Claude and Codex: a chat stays at its latest message when the message box grows or shrinks with what is typed.
 - Claude: reloading the page, or opening a direct link, in a session in a terminal no longer looks for it among SparkMan's
