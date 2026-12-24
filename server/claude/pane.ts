@@ -132,6 +132,28 @@ export function readModelMenu(lines: string[]): ModelMenu | null {
   return { rows, effort: lines.flatMap((l) => MODEL_EFFORT.exec(l)?.[1].toLowerCase() ?? [])[0] ?? null, once: lines.some((l) => /\bs to use this session only\b/.test(l)) }
 }
 
+/** `/btw` answers in a column beside the chat, or in a box below it, with a message box of its own: that one gets the keys. */
+const SIDE = /│\s+esc to go back ·/
+
+/** What stands in there, down to its message box; null when there is none. `top`: where the main message box starts. */
+function sideOf(lines: string[], top: number): string[] | null {
+  const foot = lines.findLastIndex((l, i) => i < top && i >= top - 4 && SIDE.test(l))
+  if (foot < 0) return null
+  const edge = lines[foot].search(SIDE)
+  const its: string[] = []
+  for (let i = foot - 1; i >= 0; i--) {
+    // wide characters before it make a line shorter
+    const at = lines[i].lastIndexOf('│', edge)
+    if (at < 0 || edge - at > 12) break
+    its.unshift(lines[i].slice(at + 1).replace(/\s*[│✕]?\s*$/, ''))
+  }
+  const across = (l: string) => /^\s*─{10,}/.test(l)
+  // the column has a line below its message box, too
+  while (its.length > 0 && (across(its.at(-1)!) || !its.at(-1))) its.pop()
+  const box = its.findLastIndex(across)
+  return box < 0 ? its : its.slice(0, box)
+}
+
 /** What a Claude Code window shows: its message box, or something that has to be answered or closed first. */
 export function readScreen(ansi: string): PaneScreen {
   const lines = parseLines(ansi)
@@ -140,13 +162,14 @@ export function readScreen(ansi: string): PaneScreen {
   const top = rules.at(-2)
   const boxed = last !== undefined && top !== undefined && lines[top + 1].text.startsWith('❯')
   const above = last === undefined ? '' : lines.slice(0, last).map((l) => l.written).join('\n')
+  const side = boxed ? sideOf(lines.slice(0, top).map((l) => l.text), top) : null
   // the session's agents are listed below; a hollow mark means that one of them is on screen, and would get the message
-  if (boxed && !lines.slice(last + 1).some((l) => /^\s*◯ main\b/.test(l.text))) {
+  if (boxed && !side && !lines.slice(last + 1).some((l) => /^\s*◯ main\b/.test(l.text))) {
     const box = lines.slice(top + 1, last).map((l) => l.written.slice(2))
     const mode = modeOf(lines.slice(last + 1))
     return { ready: true, id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
   }
-  const shown = lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
+  const shown = side ?? lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
   while (shown.length > 0 && !shown[0]) shown.shift()
   while (shown.length > 0 && !shown[shown.length - 1]) shown.pop()
   // the empty part of a window below a long plan isn't worth a screenful here

@@ -29,6 +29,9 @@ match, and the commit is tagged `v<version>`.
 - Claude: **change the permission mode of a session in tmux** from the row below the message box, also while Claude works:
   Manual, Accept edits, Plan or Auto, whichever its window offers. Bypass can only be set in the terminal, and nothing is
   changed while Claude waits for an answer. API: `POST /api/claude/terminals/:id/mode`.
+- Claude: the **commands and skills of a session in tmux** show up after a `/` in the message box, as Claude Code lists them
+  for its login and folder, plus those only a terminal has, such as `/plan` and `/rewind`. What `/btw` answers beside the
+  chat is shown on the page, too. API: `GET /api/claude/terminals/:id/commands`.
 - Claude and Codex: a **new message box**, one rounded field with the attach button, Stop and Send inside. Login,
   permission mode, finished subagents, model, effort and context are in a row below it instead of a bar above the chat,
   and **Show thinking** is in the model menu. Where a session in a terminal runs, and the command that attaches to its
@@ -215,6 +218,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Claude and Codex: what the agent did between two things it said is **one gray line** now, such as “Edited 2 files, ran 4
+  commands · 1m 14s”, instead of a box per command. A click shows the steps with their times, another one the full command
+  and its output. What runs right now stays visible, and commands without a description are named by the programs they run
+  and the files they are about.
+- Claude and Codex: the list after a `/` has all commands instead of the first eight, and Enter sends a command the list
+  doesn’t know as it was typed.
 - Claude and Codex: **the chat is faster**. A message shows the moment it is sent, and comes back into the box when it
   can't be delivered. A session in a terminal is followed five times a second instead of once, and when Claude starts to
   work, asks something or gets done, the host says so at once. Long chats open several times faster, because only their end

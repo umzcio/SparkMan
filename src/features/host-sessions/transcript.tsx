@@ -1,7 +1,8 @@
-import { Brain, ChevronRight, CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
-import { memo, useEffect, useState } from 'react'
+import { CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
+import { memo, useMemo, useState } from 'react'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
-import { isPendingPermission, type SessionView, type TranscriptItem } from '@/host-sessions/reduce-events'
+import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
+import { toBlocks, type Block } from '@/host-sessions/steps'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatBytes, formatCompact, formatDuration, formatUsd } from '@/lib/format'
@@ -10,28 +11,9 @@ import { useWindow } from './chat-scroll'
 import { Markdown } from './markdown'
 import { PermissionCard } from './permission-card'
 import { useProvider } from './providers'
-import { ToolCard } from './tool-card'
+import { Elapsed, Steps } from './steps'
+import { TodoList } from './tool-info'
 import type { Outgoing } from './use-outbox'
-
-function Thinking({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="ml-7 text-sm" data-testid="thinking">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-        <ChevronRight className={cn('size-3.5 transition-transform duration-200 ease-(--ease-out-strong)', open && 'rotate-90')} />
-        <Brain className="size-3.5" />
-        Thinking
-      </button>
-      <div className="collapsible" data-open={open} inert={!open}>
-        <div>
-          <div className="mt-1 border-l-2 border-claude/30 pl-3 text-muted-foreground italic">
-            <Markdown text={text} />
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 const NOTICE_ICON = { info: Info, warning: TriangleAlert, error: CircleAlert }
 const NOTICE_CLS = { info: 'text-muted-foreground', warning: 'text-level-warn', error: 'text-level-error' }
@@ -58,19 +40,16 @@ interface ItemProps {
   /** waits for an answer */
   pending: boolean
   busy: boolean
-  /** the subagent a tool call started */
-  agentId?: string
   /** the subagent that asks for permission */
   asker?: string
   fileUrl?: (name: string) => string
   onDecide?: (requestId: string, body: PermissionDecisionBody) => void
   onRewind?: (userUuid: string) => void
   onFork?: (assistantUuid: string) => void
-  onOpenAgent?: (id: string) => void
 }
 
 /** One thing in the chat. A long chat has hundreds, and only the ones that change are drawn again. */
-const Item = memo(function Item({ item, fresh, idle, pending, busy, agentId, asker, fileUrl, onDecide, onRewind, onFork, onOpenAgent }: ItemProps) {
+const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileUrl, onDecide, onRewind, onFork }: ItemProps) {
   const { Mark, features } = useProvider()
   switch (item.type) {
     case 'user':
@@ -125,16 +104,13 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, agentId, ask
           </div>
         </div>
       )
+    // all other steps are drawn together, by Steps
     case 'thinking':
-      return (
-        <div className={cn(fresh && 'enter-fade')}>
-          <Thinking text={item.text} />
-        </div>
-      )
+      return null
     case 'tool':
       return (
-        <div className={cn('ml-7', fresh && 'enter-fade-up')}>
-          <ToolCard onOpen={agentId !== undefined && onOpenAgent ? () => onOpenAgent(agentId) : undefined} name={item.name} input={item.input} result={item.result} elapsedSeconds={item.elapsedSeconds} />
+        <div className={cn('ml-7 rounded-lg border bg-card px-3 py-2', fresh && 'enter-fade-up')}>
+          <TodoList todos={item.input.todos as TodoItem[]} />
         </div>
       )
     case 'permission':
@@ -200,17 +176,6 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, agentId, ask
   }
 })
 
-/** "2m 13s", counting. */
-function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const s = Math.max(0, Math.floor((now - since) / 1000))
-  return <span className="font-mono text-xs tabular-nums text-muted-foreground">{s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`}</span>
-}
-
 const NONE: Outgoing[] = []
 
 export function Transcript({
@@ -224,14 +189,17 @@ export function Transcript({
   /** somebody else's conversation: nothing to answer, rewind or fork */
   readOnly?: boolean
   deciding?: boolean
-  /** the session's subagents, which the tool cards that started them lead to */
+  /** the session's subagents, which the steps that started them lead to */
   agents?: SubagentInfo[]
   /** where the pictures and files of a message are */
   fileUrl?: (name: string) => string
-} & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork' | 'onOpenAgent'>) {
+  onOpenAgent?: (id: string) => void
+} & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork'>) {
   const { Mark, name, features } = useProvider()
-  const { items } = view
-  const { from, top } = useWindow(items.length)
+  const { items, showThinking } = view
+  const blocks = useMemo(() => toBlocks(items, { showThinking }), [items, showThinking])
+  const { from, top } = useWindow(blocks.length)
+  const agentOf = useMemo(() => new Map(agents?.flatMap((a) => (a.toolUseId ? [[a.toolUseId, a.id]] : []))), [agents])
   // what was there when it opened doesn't move in
   const [opened] = useState(items.at(-1)?.key)
   const old = opened === undefined ? -1 : items.findIndex((i) => i.key === opened)
@@ -262,26 +230,30 @@ export function Transcript({
     )
   }
 
-  const draw = (item: TranscriptItem, at: number) => {
-    if (item.type === 'thinking' && !view.showThinking) return null
-    // AskUserQuestion / ExitPlanMode are shown by their permission card
-    if (item.type === 'tool' && (item.name === 'AskUserQuestion' || item.name === 'ExitPlanMode') && items.some((i) => i.type === 'permission' && i.toolUseId === item.toolUseId)) return null
+  const draw = (block: Block, last: boolean) => {
+    const fresh = block.at > old
+    if (block.type === 'steps') {
+      return (
+        <div key={block.key} className={cn(fresh && 'enter-fade')}>
+          <Steps steps={block.steps} open={block.open} working={view.state === 'running'} last={last} agents={agentOf} onOpenAgent={onOpenAgent} />
+        </div>
+      )
+    }
+    const { item } = block
     const asks = item.type === 'permission' ? item.agentId : undefined
     return (
       <Item
-        key={item.key}
+        key={block.key}
         item={item}
-        fresh={at > old}
+        fresh={fresh}
         idle={idle && (item.type === 'user' || item.type === 'turn')}
         pending={isPendingPermission(item, view)}
         busy={item.type === 'permission' && deciding}
-        agentId={item.type === 'tool' ? agents?.find((a) => a.toolUseId === item.toolUseId)?.id : undefined}
         asker={asks && (agents?.find((a) => a.id === asks)?.name ?? view.tasks.find((t) => t.taskId === asks)?.description ?? 'subagent')}
         fileUrl={fileUrl}
         onDecide={onDecide}
         onRewind={onRewind}
         onFork={onFork}
-        onOpenAgent={onOpenAgent}
       />
     )
   }
@@ -289,7 +261,7 @@ export function Transcript({
   return (
     <div className="flex flex-col gap-3" data-testid="transcript">
       {from > 0 && <div ref={top} className="h-px" data-testid="earlier" />}
-      {items.slice(from).map((item, i) => draw(item, from + i))}
+      {blocks.slice(from).map((b, i) => draw(b, from + i === blocks.length - 1))}
       {view.state === 'running' && view.queued.map((text, i) => (
         <div key={`${i}-${text}`} className="ml-auto max-w-[80%] rounded-2xl rounded-br-sm border border-dashed px-3.5 py-2 text-sm text-muted-foreground" data-testid="queued-message">
           <span className="mb-0.5 flex items-center gap-1 text-xs">

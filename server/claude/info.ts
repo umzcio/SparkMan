@@ -11,6 +11,35 @@ export const toCommand = (c: SlashCommand): SlashCommandInfo => ({
   ...(c.builtin !== undefined ? { builtin: c.builtin } : {}),
 })
 
+/** Commands Claude Code only has in a terminal, as far as what they open there can be used from the page. */
+const TERMINAL_ONLY: SlashCommandInfo[] = [
+  { name: 'plan', argumentHint: '[what to plan]', description: 'Plan first, before anything is changed' },
+  { name: 'btw', argumentHint: '<question>', description: 'Ask something on the side, without interrupting Claude' },
+  { name: 'rewind', argumentHint: '', description: 'Go back to an earlier message: the files, the conversation or both', aliases: ['checkpoint'] },
+  { name: 'resume', argumentHint: '', description: 'Open an earlier session in this window', aliases: ['continue'] },
+  { name: 'branch', argumentHint: '[name]', description: 'Go on in a copy of this conversation; the original stays as it is' },
+  { name: 'permissions', argumentHint: '', description: 'Which tools may run without asking', aliases: ['allowed-tools'] },
+  { name: 'memory', argumentHint: '', description: 'CLAUDE.md files and what Claude remembers' },
+  { name: 'tasks', argumentHint: '', description: 'What runs in the background in this session' },
+  { name: 'skills', argumentHint: '', description: 'The skills this session has' },
+  { name: 'hooks', argumentHint: '', description: 'The hooks that are set up' },
+  { name: 'plugin', argumentHint: '', description: 'Manage Claude Code plugins' },
+  { name: 'add-dir', argumentHint: '[path]', description: 'Let Claude work in another folder, too' },
+  { name: 'status', argumentHint: '', description: 'Version, account, model and connections' },
+  { name: 'export', argumentHint: '', description: 'Write the conversation into a file' },
+  { name: 'restart', argumentHint: '', description: 'Restart Claude Code and keep the session, for a new version' },
+].map((c) => ({ ...c, builtin: true }))
+
+/** Not worth offering: Claude Code's own plumbing, what would end the session, and what is in the menu below the message box (typed, `/model` changes the default for new sessions, too). */
+const NOT_OFFERED = /^(?:__.*|workflow-launch-exec|heapdump|exit|design-consent|design-revoke|model|effort)$/
+
+/** What can be typed after a `/` in a terminal: the person's own skills and commands first, as Claude Code lists them. */
+export function toTerminalCommands(commands: SlashCommand[]): SlashCommandInfo[] {
+  const own = commands.map(toCommand).filter((c) => !NOT_OFFERED.test(c.name) && !/^\(removed\)|^Renamed to /.test(c.description))
+  const names = new Set(own.map((c) => c.name))
+  return [...own, ...TERMINAL_ONLY.filter((c) => !names.has(c.name))]
+}
+
 export const toModels = (models: SDKControlInitializeResponse['models']): ModelOption[] =>
   models.map((m) => ({
     value: m.value,

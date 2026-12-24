@@ -18,7 +18,8 @@ const block = (content: Entry, stop_reason: string | null, model = 'claude-opus-
 const answer = (text: string, model?: string) => block({ type: 'text', text }, 'end_turn', model)
 const words = (text: string, model?: string) => block({ type: 'text', text }, 'tool_use', model)
 const call = (id: string, name: string, input: Entry, model?: string) => block({ type: 'tool_use', id, name, input }, 'tool_use', model)
-const back = (id: string, content: string): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })
+const thought = (thinking: string) => block({ type: 'thinking', thinking, signature: 'x' }, null)
+const back = (id: string, content: string, failed = false): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }] } })
 const turn = (durationMs: number): Entry => ({ type: 'system', subtype: 'turn_duration', uuid: nextUuid(), durationMs })
 
 interface Agent {
@@ -180,7 +181,7 @@ export class FakeTerminals extends Terminals {
     if (w && !w.claude) w.claude = this.claude(t, pane, pid, status)
   }
 
-  /** Claude in a window: answers, asks when somebody writes "ask" or "run", and lets a message wait while it is at work. */
+  /** Claude in a window: answers, asks when somebody writes "ask" or "run", works through some "steps", and lets a message wait while it is at work. */
   private claude(t: Omit<Terminal, 'lines' | 'agents'>, where: string, pid: number, status: (now: Terminal['status'] | 'waiting') => void): FakePane {
     let busy = t.status === 'busy'
     const write = (...lines: Entry[]) => this.write(t.id, t.cwd, lines)
@@ -233,6 +234,14 @@ export class FakeTerminals extends Terminals {
             write(call(id, 'Bash', { command: 'make docs', description: 'Build the docs' }))
             pane.ask({ lines: ['Bash command', '', 'make docs', 'Build the docs', '', 'Do you want to proceed?'], options: ['Yes', 'Yes, and don’t ask again for make commands in /srv/docs', 'No'], done: (a) => (status('busy'), write(back(id, a && a[0] !== 'No' ? 'docs built in 4 s' : 'Not allowed')), later(() => finish(a && a[0] !== 'No' ? 'The docs are built.' : 'Then I won’t build them.'))) })
           })
+        } else if (/\bsteps\b/i.test(text)) {
+          const n = count
+          const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => `toolu_${n}${x}`)
+          later(() => write(words('I’ll look for dead links first.'), thought('The links are in the guide and in the index.'), call(a, 'Bash', { command: 'linkcheck docs/', description: 'Check every link' })))
+          later(() => write(back(a, '2 of 41 links are dead'), call(b, 'Bash', { command: 'cd /srv/docs && for f in guide.md index.md; do\n  grep -n "old-host" $f | head -3\ndone' })), 1700)
+          later(() => write(back(b, 'grep: index.md: No such file', true), call(c, 'Edit', { file_path: '/srv/docs/guide.md', old_string: 'http://old-host/start', new_string: 'https://docs.example.org/start' })), 2400)
+          later(() => write(back(c, 'The file has been updated.'), call(d, 'Bash', { command: 'linkcheck docs/', description: 'Check every link again' })), 3100)
+          later(() => (write(back(d, 'all 41 links work')), finish('Both links work again.')), 5200)
         } else later(() => finish('Done, in this terminal.'), 1400)
       },
     })

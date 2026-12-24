@@ -40,6 +40,7 @@ import {
   type SendMessageBody,
   type SessionDetail,
   type SessionSummary,
+  type SlashCommandInfo,
   type SetModeBody,
   type ClaudeMode,
   type SetEffortBody,
@@ -602,6 +603,11 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       app.get(`${base}/terminals/:id/models`, async (c) => {
         const profile = terminals.list().find((t) => t.id === c.req.param('id'))?.profile
         return c.json<ModelOption[]>(profile && cfg.claudeModels ? await cfg.claudeModels.list(profile) : [])
+      })
+      // what its window offers after a `/`
+      app.get(`${base}/terminals/:id/commands`, async (c) => {
+        const session = terminals.list().find((t) => t.id === c.req.param('id'))
+        return c.json<SlashCommandInfo[]>(session?.tmux && cfg.claudeModels ? await cfg.claudeModels.commands(session.profile, session.cwd) : [])
       })
       app.post(`${base}/terminals/:id/model`, (c) =>
         attempt(c, async () => {

@@ -32,6 +32,15 @@ describe('readScreen', () => {
     expect(readScreen(`1. Read it\n2. Fix it\n${box('❯ ')}\n  ◯ main`).options).toEqual([])
   })
 
+  it('shows what /btw answers beside the chat, or in a box below it, and sends nothing in there', () => {
+    const wide = ['● Said before                    │                                    ✕', '  ✉ 新しい手紙                     │ ❯ what is 2+2', '                                 │', '                                 │ ● 4', '                                 │───────────────────────────', '                                 │ ❯ Ask a side question ⏎', '                                 │───────────────────────────', '                                 │   esc to go back · ctrl+x c/f/s to copy/fork/send', RULE, '❯ ', RULE, '  ⏸ manual mode on'].join('\n')
+    const narrow = ['● Said before', `╭${'─'.repeat(60)}✕─╮`, `│ ❯ what is 2+2${' '.repeat(48)}│`, `│${' '.repeat(62)}│`, `│ ● 4${' '.repeat(58)}│`, `│ ${'─'.repeat(60)} │`, `│ ❯ Ask a side question ⏎${' '.repeat(38)}│`, '│   esc to go back · ctrl+x c/f/s to copy/fork/send · ctrl+x x to close │', `╰${'─'.repeat(62)}╯`, RULE, '❯ ', RULE, '  ⏸ manual mode on'].join('\n')
+    for (const s of [wide, narrow]) expect(readScreen(s)).toMatchObject({ ready: false, options: [], lines: ['❯ what is 2+2', '', '● 4'] })
+    // somebody who only writes about it
+    expect(readScreen(box('❯ ')).ready).toBe(true)
+    expect(readScreen(['● It says │  esc to go back · there', '', '', '', '', RULE, '❯ ', RULE].join('\n')).ready).toBe(true)
+  })
+
   it('reads a permission request, with an option that is broken over two lines', () => {
     const s = readScreen(dialog(' Bash command', '', ' touch a.txt', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and always allow access to /srv/a/rather/long/folder/name/work from', '      this project', '   3. No', '', ' esc to cancel'))
     expect(s).toMatchObject({ ready: false, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always allow access to /srv/a/rather/long/folder/name/work from this project' }, { key: '3', label: 'No' }] })

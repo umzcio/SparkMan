@@ -3,7 +3,7 @@ import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lu
 import { useCallback, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
+import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type SlashCommandInfo, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import type { SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { CopyButton } from '@/components/copy-button'
@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { ChatScroll } from './chat-scroll'
-import { Composer, SessionBar } from './composer'
+import { Composer, SessionBar, type MenuCommand } from './composer'
 import { ModePicker } from './mode-picker'
 import { useProvider } from './providers'
 import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
@@ -25,6 +25,8 @@ import { useAttachments } from './use-attachments'
 import { useOutbox } from './use-outbox'
 
 const NOBODY: ReadonlyMap<string, unknown> = new Map()
+const NO_COMMANDS: MenuCommand[] = []
+const toMenu = (all: SlashCommandInfo[]): MenuCommand[] => all.map((c) => ({ ...c, skill: c.builtin !== true }))
 const onError = (e: Error) => toast.error(e.message)
 
 /** The sessions in terminals on the host; none for Codex, and on a server that can't look. */
@@ -84,7 +86,7 @@ function useScreen(session: TerminalSession) {
 
 /** Writes to a session in tmux and answers what it asks there: the same Claude serves the window and this page. */
 function TmuxControls({ session, tmux, view, past, onSend }: { session: TerminalSession; tmux: TmuxWindow; view: SessionView | null; past: ReactNode; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
-  const { api, id, name } = useProvider()
+  const { api, id } = useProvider()
   const qc = useQueryClient()
   const attachments = useAttachments()
   const place = `tmux ${tmux.session}`
@@ -102,6 +104,7 @@ function TmuxControls({ session, tmux, view, past, onSend }: { session: Terminal
       void refresh()
     },
   })
+  const commands = useQuery({ queryKey: [id, 'terminal-commands', session.id], queryFn: () => api.terminalCommands(session.id), select: toMenu, retry: false, staleTime: 60_000 })
   const stop = useMutation({ mutationFn: () => api.stopTerminal(session.id), onSuccess: refresh, onError })
   const blocked = screen.data?.blocked ?? (screen.isError ? screen.error.message : undefined)
   const pick = useMutation({ mutationFn: (body: PickModelBody) => api.pickModel(session.id, body), onSettled: refresh, onError })
@@ -131,10 +134,9 @@ function TmuxControls({ session, tmux, view, past, onSend }: { session: Terminal
       <div className="shrink-0">
         <Composer
           running={working}
-          commands={[]}
+          commands={commands.data ?? NO_COMMANDS}
           suggestion={null}
           attachments={attachments}
-          placeholder={working ? `${name} is working. Messages wait.` : `Message ${name}`}
           blocked={wait}
           bar={view && <TerminalBar session={session} view={view} past={past} change={{ not: wait, pick: { now: pick.isPending ? pick.variables : null, on: pick.mutate }, mode: { now: mode.isPending ? mode.variables : null, on: mode.mutate } }} />}
           onSend={onSend}

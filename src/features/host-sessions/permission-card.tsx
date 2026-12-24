@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { DiffView, fileEdits } from './diff-view'
 import { Markdown } from './markdown'
 import { useProvider } from './providers'
-import { toolSummary } from './tool-card'
+import { toolSummary } from './tool-info'
 
 export type Decide = (body: PermissionDecisionBody) => void
 

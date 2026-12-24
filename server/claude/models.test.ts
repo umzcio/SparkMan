@@ -23,7 +23,7 @@ const answering = (answer: () => Promise<{ maxTokens: number }>, models: () => P
     return { getContextUsage: answer, initializationResult: models, close: () => void closed++ } as unknown as AgentQuery
   }) as QueryFn
   const facts = createModelFacts({ queryFn, profiles, cwd: '/', executable: () => '/bin/claude' })
-  return { windows: facts.window, list: facts.list, closed: () => closed }
+  return { windows: facts.window, list: facts.list, commands: facts.commands, closed: () => closed }
 }
 
 it('asks Claude Code once per model and login, and starts nothing that stays', async () => {
@@ -66,4 +66,22 @@ it('lists the models of a login, and asks again when there was no answer', async
   expect(asked).toHaveLength(2)
   expect(asked[1]).not.toHaveProperty('model')
   expect(closed()).toBe(2)
+})
+
+it('lists what can be typed after a slash in a folder, without running or connecting anything of it', async () => {
+  const command = (name: string, more: object = {}) => ({ name, description: `About ${name}`, argumentHint: '', ...more })
+  const { commands } = answering(
+    async () => ({ maxTokens: 0 }),
+    async () => ({ models: [], commands: [command('house-style'), command('compact', { builtin: true }), command('model', { builtin: true }), command('__internal', { builtin: true }), command('agents', { builtin: true, description: '(removed) Ask Claude instead' }), command('status', { builtin: true })] }),
+  )
+  const names = (await commands('claude', '/srv/docs')).map((c) => c.name)
+  expect(names.slice(0, 3)).toEqual(['house-style', 'compact', 'status'])
+  // what only a terminal has comes last, and nothing twice
+  expect(names).toContain('plan')
+  expect(names.filter((n) => n === 'status')).toHaveLength(1)
+  expect(asked[0]).toMatchObject({ cwd: '/srv/docs', settingSources: ['user', 'project', 'local'], settings: { disableAllHooks: true }, strictMcpConfig: true, persistSession: false })
+  await commands('claude', '/srv/docs')
+  expect(asked).toHaveLength(1)
+  await commands('claude', '/srv/evals')
+  expect(asked).toHaveLength(2)
 })

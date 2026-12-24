@@ -21,6 +21,7 @@ import type {
   RewindResult,
   SessionDetail,
   SessionSummary,
+  SlashCommandInfo,
   SubagentInfo,
   TerminalAnswerBody,
   TerminalScreen,
@@ -64,6 +65,8 @@ export function createSessionApi(base: string) {
     contextWindow: (id: string) => call<ContextWindow>(`/terminals/${id}/context-window`),
     /** the models its login can pick */
     terminalModels: (id: string) => call<ModelOption[]>(`/terminals/${id}/models`),
+    /** what can be typed after a `/` in its window */
+    terminalCommands: (id: string) => call<SlashCommandInfo[]>(`/terminals/${id}/commands`),
     pickModel: (id: string, body: PickModelBody) => post<{ ok: true }>(`/terminals/${id}/model`, body),
     answerTerminal: (id: string, body: TerminalAnswerBody) => post<TerminalScreen>(`/terminals/${id}/answer`, body),
     setTerminalMode: (id: string, mode: HostMode) => post<TerminalScreen>(`/terminals/${id}/mode`, { mode } satisfies SetModeBody),

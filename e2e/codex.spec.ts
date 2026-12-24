@@ -28,8 +28,9 @@ test('Codex runs a turn in Auto without asking and reports tokens, not dollars',
   await expect(page.getByTestId('permission-card')).toHaveCount(0)
   await expect(page.getByTestId('turn-end')).toContainText('2.4K tokens')
   await expect(page.getByTestId('session-spend')).toHaveText('2.4K tok')
-  await page.getByTestId('tool-card').filter({ hasText: 'Shell' }).getByRole('button').click()
-  await expect(page.getByTestId('tool-card').filter({ hasText: 'Shell' })).toContainText('/dev/nvme0n1p2')
+  const step = page.getByTestId('step').filter({ hasText: 'df -h /' })
+  await step.getByRole('button').click()
+  await expect(step).toContainText('/dev/nvme0n1p2')
 })
 
 test('Codex asks in "Ask every time", answers questions, and shows patches', async ({ page }) => {

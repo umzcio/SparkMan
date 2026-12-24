@@ -12,14 +12,29 @@ export interface MenuCommand extends SlashCommandInfo {
   skill: boolean
 }
 
-/** Filter commands for the text typed after "/" (prefix matches first). */
+const names = (c: MenuCommand) => [c.name, ...(c.aliases ?? [])].map((n) => n.toLowerCase())
+
+/** Filter commands for the text typed after "/": names that begin with it, then aliases that do, then what is about it. */
 export function matchCommands(commands: MenuCommand[], query: string): MenuCommand[] {
   const q = query.toLowerCase()
-  const names = (c: MenuCommand) => [c.name, ...(c.aliases ?? [])].map((n) => n.toLowerCase())
-  const prefix = commands.filter((c) => names(c).some((n) => n.startsWith(q)))
-  const rest = commands.filter((c) => !prefix.includes(c) && (names(c).some((n) => n.includes(q)) || c.description.toLowerCase().includes(q)))
-  return [...prefix, ...rest].slice(0, 8)
+  const rank = (c: MenuCommand) => {
+    const [name, ...aliases] = names(c)
+    if (name.startsWith(q)) return 0
+    if (aliases.some((n) => n.startsWith(q))) return 1
+    return names(c).some((n) => n.includes(q)) || c.description.toLowerCase().includes(q) ? 2 : 3
+  }
+  const ranked = commands.map((c) => [rank(c), c] as const)
+  return [0, 1, 2].flatMap((r) => ranked.flatMap(([its, c]) => (its === r ? [c] : [])))
 }
+
+/** Enter sends what was typed when that is a command, or when no name begins with it: a list that only knows something similar doesn't change it. */
+export function sendsAsTyped(matches: MenuCommand[], query: string): boolean {
+  const q = query.toLowerCase()
+  return matches.some((c) => names(c).includes(q)) || !matches.some((c) => names(c).some((n) => n.startsWith(q)))
+}
+
+/** With the arrow keys the marked one can be out of sight. */
+const showActive = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' })
 
 /** The row below the message box: what the session runs as, and with. */
 export function SessionBar({ children }: { children: ReactNode }) {
@@ -50,7 +65,8 @@ export function Composer({
   const { name, accent } = useProvider()
   const [text, setText] = useState('')
   const { items } = attachments
-  const [active, setActive] = useState(0)
+  /** the one somebody went to in the list; until then it is the first */
+  const [active, setActive] = useState<number | null>(null)
   const [menuDismissed, setMenuDismissed] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -58,7 +74,7 @@ export function Composer({
   const slash = /^\/(\S*)$/.exec(text)
   const matches = slash ? matchCommands(commands, slash[1]) : []
   const menuOpen = !!slash && !menuDismissed && matches.length > 0
-  const activeIdx = Math.min(active, Math.max(0, matches.length - 1))
+  const activeIdx = Math.min(active ?? 0, Math.max(0, matches.length - 1))
 
   const submit = () => {
     const t = text.trim()
@@ -99,13 +115,14 @@ export function Composer({
                 e.preventDefault()
                 pick(c)
               }}
-              onMouseEnter={() => setActive(i)}
+              ref={i === activeIdx ? showActive : undefined}
+              onMouseMove={() => i !== activeIdx && setActive(i)}
               className={cn('flex cursor-default items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', i === activeIdx && 'bg-accent text-accent-foreground')}
             >
-              <span className="font-mono">/{c.name}</span>
-              {c.argumentHint && <span className="font-mono text-xs text-muted-foreground">{c.argumentHint}</span>}
+              <span className="max-w-[80%] shrink-0 truncate font-mono">/{c.name}</span>
+              {c.argumentHint && <span className="hidden max-w-64 truncate font-mono text-xs text-muted-foreground sm:inline">{c.argumentHint}</span>}
               {c.skill && <span className="rounded bg-claude/15 px-1 text-[10px] uppercase tracking-wide text-claude">skill</span>}
-              <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">{c.description}</span>
+              <span className="ml-auto min-w-0 truncate pl-4 text-xs text-muted-foreground">{c.description}</span>
             </li>
           ))}
         </ul>
@@ -177,7 +194,7 @@ export function Composer({
           onChange={(e) => {
             setText(e.target.value)
             setMenuDismissed(false)
-            setActive(0)
+            setActive(null)
           }}
           onPaste={(e) => {
             // text copied from an office program also comes with a picture of itself
@@ -193,7 +210,7 @@ export function Composer({
                 setActive((activeIdx + d + matches.length) % matches.length)
                 return
               }
-              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && (active !== null || !sendsAsTyped(matches, slash[1])))) {
                 e.preventDefault()
                 pick(matches[activeIdx])
                 return

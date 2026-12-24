@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useProvider } from './providers'
-import { TodoList } from './tool-card'
+import { TodoList } from './tool-info'
 
 const onError = (e: Error) => toast.error(e.message)
 

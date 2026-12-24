@@ -1,0 +1,191 @@
+import { Brain, ChevronRight, CircleDashed, Loader } from 'lucide-react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
+import { labelOf, shortTime, sumUp, timeOf, type Step, type ToolItem } from '@/host-sessions/steps'
+import { cn } from '@/lib/utils'
+import { useHold } from './chat-scroll'
+import { DiffView, fileEdits } from './diff-view'
+import { Markdown } from './markdown'
+import { toolIcon } from './tool-info'
+
+/** "2m 13s", counting. */
+export function Elapsed({ since, className }: { since: number; className?: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const s = Math.max(0, Math.floor((now - since) / 1000))
+  return <span className={cn('font-mono text-xs tabular-nums text-muted-foreground', className)}>{s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`}</span>
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
+const box = 'overflow-auto rounded-md bg-surface-2 p-2.5 font-mono text-xs'
+
+/** The whole of a step: what was asked for, and what came back. */
+function Detail({ step }: { step: ToolItem }) {
+  const { name, input, result } = step
+  const edits = fileEdits(name, input)
+  const command = str(input.command)
+  return (
+    <div className="space-y-2 pt-1 pb-2" data-testid="step-detail">
+      {edits ? <DiffView path={edits.path} lines={edits.lines} /> : <pre className={cn(box, 'max-h-80 whitespace-pre-wrap wrap-anywhere')}>{command ?? JSON.stringify(input, null, 2)}</pre>}
+      {result && <pre className={cn(box, 'max-h-80', result.isError && 'text-level-error')}>{result.content || '(no output)'}</pre>}
+    </div>
+  )
+}
+
+/** Drawn once somebody opens it, and kept from then on, so that it can close again as it opened. */
+function Unfold({ open, children }: { open: boolean; children: () => ReactNode }) {
+  const [drawn, setDrawn] = useState(open)
+  const [shown, setShown] = useState(open)
+  if (open && !drawn) setDrawn(true)
+  // one frame closed first: without it there is nothing to open from
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(open))
+    return () => cancelAnimationFrame(frame)
+  }, [open])
+  if (!drawn) return null
+  return (
+    <div className="collapsible" data-open={open && shown} inert={!open}>
+      <div>{children()}</div>
+    </div>
+  )
+}
+
+function Words({ step }: { step: Step }) {
+  if (step.type === 'thinking') return <>Thought about it</>
+  const { code, text } = labelOf(step)
+  return (
+    <>
+      {code && <code className="font-mono text-[0.8em]">{code}</code>}
+      {code && text && ' '}
+      {text}
+    </>
+  )
+}
+
+/** One step: its name, how long it took, and everything about it one click away. */
+function StepRow({ step, running = false, bare = false, onOpen, onToggle }: { step: Step; running?: boolean; /** stands for a whole group: drawn like its line */ bare?: boolean; /** a subagent's step leads to what it says */ onOpen?: () => void; onToggle?: (open: boolean) => void }) {
+  const [open, setOpen] = useState(false)
+  const hold = useHold()
+  const toggle = () => {
+    hold()
+    setOpen(!open)
+    onToggle?.(!open)
+  }
+  const tool = step.type === 'tool' ? step : null
+  const failed = tool?.result?.isError === true
+  const time = shortTime(timeOf([step]))
+  const Icon = tool ? toolIcon(tool.name) : Brain
+  return (
+    <div data-testid={tool ? 'step' : 'thinking'}>
+      <button
+        type="button"
+        onClick={onOpen ?? toggle}
+        aria-expanded={onOpen ? undefined : open}
+        className={cn('flex w-full max-w-2xl items-center py-1 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground', bare ? 'gap-1.5' : 'gap-2', open && 'text-foreground')}
+      >
+        {running ? (
+          <Loader className="size-3.5 shrink-0 text-level-info motion-safe:animate-spin" aria-label="running" />
+        ) : bare ? null : tool && !tool.result ? (
+          <CircleDashed className="size-3.5 shrink-0" aria-label="not finished" />
+        ) : (
+          <Icon className="size-3.5 shrink-0 opacity-70" />
+        )}
+        <span className={cn('min-w-0 truncate', running && 'text-foreground/90')}>
+          <Words step={step} />
+        </span>
+        {bare && time && <span className="shrink-0">· {time}</span>}
+        {failed && <span className="shrink-0 text-xs text-level-error">failed</span>}
+        {bare && <Chevron open={open} />}
+        {onOpen && <span className="shrink-0 text-xs opacity-80">{tool?.result ? 'Open' : 'Read along'}</span>}
+        {!bare && <span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums opacity-80">{running && tool?.at ? <Elapsed since={tool.at} className="text-inherit" /> : time}</span>}
+      </button>
+      {!onOpen && (
+        <Unfold open={open}>
+          {() =>
+            step.type === 'thinking' ? (
+              <div className="mb-2 border-l-2 border-claude/30 pl-3 text-muted-foreground italic">
+                <Markdown text={step.text} />
+              </div>
+            ) : (
+              <Detail step={step} />
+            )
+          }
+        </Unfold>
+      )}
+    </div>
+  )
+}
+
+const Chevron = ({ open }: { open: boolean }) => <ChevronRight className={cn('size-3.5 shrink-0 transition-transform duration-200 ease-(--ease-out-strong)', open && 'rotate-90')} />
+
+interface StepsProps {
+  steps: Step[]
+  /** those without a result that can still get one */
+  open: ReadonlySet<string>
+  /** the agent is at work */
+  working: boolean
+  /** nothing has been said after them yet */
+  last: boolean
+  /** by tool call: the subagent it started */
+  agents?: ReadonlyMap<string, string>
+  onOpenAgent?: (id: string) => void
+}
+
+const same = <T,>(a: Iterable<T>, b: Iterable<T>) => {
+  const [x, y] = [[...a], [...b]]
+  return x.length === y.length && x.every((v, i) => v === y[i])
+}
+
+/**
+ * What an agent did between two things it said: one line for all of it, and the steps behind that. What runs right now
+ * stays in sight; between two steps that is the one that ended last, so the chat doesn't jump with every short one.
+ */
+export const Steps = memo(
+  function Steps({ steps, open, working, last, agents, onOpenAgent }: StepsProps) {
+    const [unfolded, setUnfolded] = useState(false)
+    /** opened while they were in sight: they don't go away under the reader's eyes */
+    const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
+    const hold = useHold()
+    const latest = working && last && open.size === 0 ? steps.findLast((s) => s.type === 'tool') : undefined
+    const shown = steps.filter((s) => open.has(s.key) || kept.has(s.key) || s === latest)
+    const rest = steps.filter((s) => !shown.includes(s))
+    const keep = (key: string) => (on: boolean) => setKept((was) => new Set(on ? [...was, key] : [...was].filter((k) => k !== key)))
+    const row = (s: Step, how: { running?: boolean; bare?: boolean; onToggle?: (open: boolean) => void } = {}) => {
+      const agent = s.type === 'tool' ? agents?.get(s.toolUseId) : undefined
+      return <StepRow key={s.key} step={s} {...how} onOpen={agent !== undefined && onOpenAgent ? () => onOpenAgent(agent) : undefined} />
+    }
+    const failed = rest.filter((s) => s.type === 'tool' && s.result?.isError).length
+    const time = shortTime(timeOf(rest))
+    return (
+      <div className="ml-7 text-sm" data-testid="steps">
+        {rest.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                hold()
+                setUnfolded(!unfolded)
+              }}
+              aria-expanded={unfolded}
+              className={cn('flex max-w-full items-center gap-1.5 py-1 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground', unfolded && 'text-foreground')}
+              data-testid="steps-line"
+            >
+              <span className="min-w-0">
+                {sumUp(rest)}
+                {failed > 0 && <span className="text-level-error"> · {failed} failed</span>}
+                {time && ` · ${time}`}
+              </span>
+              <Chevron open={unfolded} />
+            </button>
+            <Unfold open={unfolded}>{() => <div className="mb-1 ml-1.5 border-l pl-3">{rest.map((s) => row(s))}</div>}</Unfold>
+          </>
+        )}
+        {/* in one list, so that a step that ends stays the same row */}
+        {steps.map((s) => (shown.includes(s) ? row(s, { running: working && open.has(s.key), bare: steps.length === 1 && !working, onToggle: keep(s.key) }) : rest.length === 1 ? row(s, { bare: true, onToggle: keep(s.key) }) : null))}
+      </div>
+    )
+  },
+  (a, b) => a.working === b.working && a.last === b.last && a.agents === b.agents && a.onOpenAgent === b.onOpenAgent && same(a.steps, b.steps) && same(a.open, b.open),
+)

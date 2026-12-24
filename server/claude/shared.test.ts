@@ -26,7 +26,7 @@ describe('a session in tmux, used from here', () => {
     const profiles = createFakeProfiles(path.join(home, 'home'))
     terminals = new FakeTerminals(path.join(home, 'home'), { profiles, onTaking: () => undefined, onTaken: () => undefined, onStarted: () => undefined })
     store = new SessionStore({ dir: path.join(home, 'data'), queryFn: createFakeQuery(), defaultCwd: '/', profiles })
-    app = createApp({ store, claudeProfiles: profiles, terminals, claudeModels: { window: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), list: async (profile) => (profile === 'claude-work' ? [{ value: 'opus', displayName: 'Opus 5.5', description: '' }] : []) }, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
+    app = createApp({ store, claudeProfiles: profiles, terminals, claudeModels: { window: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), list: async (profile) => (profile === 'claude-work' ? [{ value: 'opus', displayName: 'Opus 5.5', description: '' }] : []), commands: async (profile, cwd) => [{ name: `${profile}:${cwd}`, description: '', argumentHint: '' }] }, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
   })
   afterEach(() => {
     terminals.close()
@@ -48,6 +48,12 @@ describe('a session in tmux, used from here', () => {
     await expect.poll(() => state(DOCS), { timeout: 4000 }).toBe('idle')
     expect(await said(DOCS)).toContainEqual(expect.objectContaining({ kind: 'assistant_text', text: 'Done, in this terminal.' }))
     expect(store.list()).toEqual([])
+  })
+
+  it('says what can be typed after a slash there, for its login and folder', async () => {
+    expect((await call(`/terminals/${DOCS}/commands`)).body).toEqual([expect.objectContaining({ name: 'claude-work:/srv/docs' })])
+    // nothing can be typed into this one
+    expect((await call(`/terminals/${OUTSIDE}/commands`)).body).toEqual([])
   })
 
   it('takes files and pictures along', async () => {

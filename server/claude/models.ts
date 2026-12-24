@@ -1,5 +1,6 @@
-import type { ModelOption } from '../../src/host-sessions/protocol.ts'
-import { toModels } from './info.ts'
+import type { Options } from '@anthropic-ai/claude-agent-sdk'
+import type { ModelOption, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
+import { toModels, toTerminalCommands } from './info.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
@@ -8,17 +9,21 @@ export interface ModelFacts {
   window(model: string, profile: string): Promise<number | null>
   /** The models a login can pick; none when Claude Code can't say. */
   list(profile: string): Promise<ModelOption[]>
+  /** What can be typed after a `/` in a terminal, in a folder: that can have skills and commands of its own. */
+  commands(profile: string, cwd: string): Promise<SlashCommandInfo[]>
 }
 
 const TIMEOUT_MS = 20_000
 /** a login gets new models now and then */
 const LIST_MS = 60 * 60_000
+/** a skill somebody just wrote should show up soon */
+const COMMANDS_MS = 60_000
 
 /** Asks Claude Code itself, once per login: a transcript doesn't say, and a list here would be out of date with the next model. */
 export function createModelFacts(opts: { queryFn: QueryFn; profiles: ClaudeProfiles; cwd: string; executable?: () => string | undefined }): ModelFacts {
   const known = new Map<string, { at: number; answer: Promise<unknown> }>()
 
-  const ask = async <T>(profile: string, model: string | undefined, question: (q: AgentQuery) => Promise<T>): Promise<T | null> => {
+  const ask = async <T>(profile: string, own: Options, question: (q: AgentQuery) => Promise<T>): Promise<T | null> => {
     const env = opts.profiles.env(profile)
     if (!env) return null
     const executable = opts.executable?.()
@@ -30,7 +35,7 @@ export function createModelFacts(opts: { queryFn: QueryFn; profiles: ClaudeProfi
       prompt: (async function* () {
         await open
       })(),
-      options: { cwd: opts.cwd, ...(model ? { model } : {}), env, settingSources: [], persistSession: false, ...(executable ? { pathToClaudeCodeExecutable: executable } : {}) },
+      options: { cwd: opts.cwd, env, settingSources: [], persistSession: false, ...own, ...(executable ? { pathToClaudeCodeExecutable: executable } : {}) },
     })
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -57,13 +62,20 @@ export function createModelFacts(opts: { queryFn: QueryFn; profiles: ClaudeProfi
   return {
     window: (model, profile) =>
       once(`window ${profile} ${model}`, Infinity, async () => {
-        const usage = await ask(profile, model, (q) => q.getContextUsage({ detail: 'summary' }))
+        const usage = await ask(profile, { model }, (q) => q.getContextUsage({ detail: 'summary' }))
         return usage && usage.maxTokens > 0 ? usage.maxTokens : null
       }),
     list: async (profile) =>
       (await once(`list ${profile}`, LIST_MS, async () => {
-        const init = await ask(profile, undefined, (q) => q.initializationResult())
+        const init = await ask(profile, {}, (q) => q.initializationResult())
         return init && init.models.length > 0 ? toModels(init.models) : null
+      })) ?? [],
+    commands: async (profile, cwd) =>
+      (await once(`commands ${profile} ${cwd}`, COMMANDS_MS, async () => {
+        // only to see what is there: nothing of it is run or connected
+        const own: Options = { cwd, settingSources: ['user', 'project', 'local'], settings: { disableAllHooks: true }, strictMcpConfig: true, mcpServers: {} }
+        const init = await ask(profile, own, (q) => q.initializationResult())
+        return init && init.commands.length > 0 ? toTerminalCommands(init.commands) : null
       })) ?? [],
   }
 }

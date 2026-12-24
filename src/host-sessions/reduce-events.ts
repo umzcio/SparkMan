@@ -4,7 +4,7 @@ export type TranscriptItem =
   | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean }
   | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean }
   | { type: 'thinking'; key: string; text: string }
-  | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean }; elapsedSeconds?: number }
+  | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
   | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; resolution?: 'allow' | 'deny' }
   | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number }
   | { type: 'error'; key: string; message: string }
@@ -109,13 +109,13 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       if (v.items.some((i) => i.type === 'tool' && i.toolUseId === ev.toolUseId)) {
         return { ...v, items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, input: ev.input } : i)) }
       }
-      return append(v, { type: 'tool', key, toolUseId: ev.toolUseId, name: ev.name, input: ev.input })
+      return append(v, { type: 'tool', key, toolUseId: ev.toolUseId, name: ev.name, input: ev.input, ...(env.ts > 0 ? { at: env.ts } : {}) })
     case 'tool_progress':
       return { ...v, items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, elapsedSeconds: ev.elapsedSeconds } : i)) }
     case 'tool_result':
       return {
         ...v,
-        items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError } } : i)),
+        items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError }, ...(env.ts > 0 ? { endedAt: env.ts } : {}) } : i)),
       }
     case 'permission_request':
       return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId })

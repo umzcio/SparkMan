@@ -5,10 +5,16 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 const NEAR = 48
 const FIRST = 60
 const MORE = 100
+/** things in the chat open and close this fast, in ms */
+const OPENING = 260
 /** how far above the screen earlier messages are drawn, so that reading back doesn't stop */
 const AHEAD = 1200
 
-const ScrollBox = createContext<{ box: RefObject<HTMLDivElement | null>; atEnd: RefObject<boolean> } | null>(null)
+const ScrollBox = createContext<{ box: RefObject<HTMLDivElement | null>; atEnd: RefObject<boolean>; hold: () => void } | null>(null)
+const nothing = () => {}
+
+/** Call it when the reader opens something in the chat: it then grows downward, instead of away from under the pointer. */
+export const useHold = (): (() => void) => useContext(ScrollBox)?.hold ?? nothing
 
 /** The part of a chat that scrolls: it stays at the end for as long as the reader does, and otherwise stays where they are. */
 export function ChatScroll({ latest, sent = 0, children }: { /** changes with everything new at the end */ latest: string; /** changes when the reader sends something: that brings them back to the end */ sent?: number; children: ReactNode }) {
@@ -64,7 +70,18 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
     last.current = el.scrollTop
   }
 
-  const value = useMemo(() => ({ box, atEnd }), [])
+  const hold = useCallback(() => {
+    if (!atEnd.current) return
+    atEnd.current = false
+    setTimeout(() => {
+      const el = box.current
+      if (!el || atEnd.current) return
+      atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR
+      if (!atEnd.current) setLeft((was) => was ?? now.current)
+    }, OPENING)
+  }, [])
+
+  const value = useMemo(() => ({ box, atEnd, hold }), [hold])
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={box} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain px-4 py-4 [overflow-anchor:none]" data-testid="chat-scroll">
