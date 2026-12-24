@@ -15,8 +15,6 @@ export interface NormalizeContext {
 
 /** What the SDK sends along with tasks, and its types don't have yet. */
 interface TaskExtras {
-  /** a subagent runs it, which is a task itself */
-  owned_by_subagent?: boolean
   is_backgrounded?: boolean
   task_type?: string
 }
@@ -40,7 +38,6 @@ type Sys = Extract<SDKMessage, { type: 'system' }>
 type SysOf<S extends string> = Extract<Sys, { subtype: S }>
 
 function normalizeSystem(msg: Sys, ctx: NormalizeContext): AgentEvent[] {
-  if ((msg as TaskExtras).owned_by_subagent) return []
   switch (msg.subtype) {
     case 'init': {
       const init = msg as SysOf<'init'>
@@ -87,6 +84,7 @@ function normalizeSystem(msg: Sys, ctx: NormalizeContext): AgentEvent[] {
     }
     case 'task_progress': {
       const m = msg as SysOf<'task_progress'>
+      if (ctx.waitedFor?.has(m.task_id)) return []
       return [{ kind: 'task', taskId: m.task_id, status: 'running', description: m.description, subagentType: m.subagent_type, lastTool: m.last_tool_name, summary: m.summary ?? (m.last_tool_name ? m.description : undefined), toolUseId: m.tool_use_id }]
     }
     case 'task_notification': {
