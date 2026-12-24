@@ -55,8 +55,8 @@ export function createSessionApi(base: string) {
     getSession: (id: string) => call<SessionDetail>(`/sessions/${id}`),
     sendMessage: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
       post<{ ok: true }>(`/sessions/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
-    /** a picture or file that came with a message */
-    fileUrl: (id: string, name: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_'))}`,
+    /** a picture or file that came with a message, or a picture the agent (or its subagent `agent`) looked at */
+    fileUrl: (id: string, name: string, agent?: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_'))}${agent === undefined ? '' : `?agent=${encodeURIComponent(agent)}`}`,
     // Claude only: sessions in terminals on the host; those in tmux can be written to and answered where they are
     terminals: () => call<TerminalSession[]>('/terminals'),
     sendToTerminal: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>

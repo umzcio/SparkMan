@@ -1,5 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { isClaudeMode, type AgentEvent, type NoticeLevel } from '../../src/host-sessions/protocol.ts'
+import { pictureName, picturesIn } from './pictures.ts'
 
 const MAX_RESULT_CHARS = 20_000
 
@@ -10,11 +11,12 @@ export interface NormalizeContext {
   lastAssistantUuid: string
 }
 
+/** What a tool gave back, as text; its pictures are named beside it. */
 export function resultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
     return content
-      .map((b: { type?: string; text?: string }) => (b.type === 'text' && typeof b.text === 'string' ? b.text : b.type ? `[${b.type}]` : ''))
+      .map((b: { type?: string; text?: string }) => (b.type === 'text' && typeof b.text === 'string' ? b.text : b.type && b.type !== 'image' ? `[${b.type}]` : ''))
       .filter(Boolean)
       .join('\n')
   }
@@ -110,7 +112,10 @@ export function normalize(msg: SDKMessage, ctx: NormalizeContext): AgentEvent[] 
       // a completed tool result belongs to the turn: forking before it would drop it
       if (msg.uuid && msg.message.content.some((b) => b.type === 'tool_result')) ctx.lastAssistantUuid = msg.uuid
       for (const block of msg.message.content) {
-        if (block.type === 'tool_result') out.push({ kind: 'tool_result', toolUseId: block.tool_use_id, content: clip(resultText(block.content)), isError: block.is_error === true })
+        if (block.type !== 'tool_result') continue
+        // Claude Code writes them into its transcript: they are read from there when somebody looks
+        const pictures = picturesIn(block.content).map((p, n) => pictureName(block.tool_use_id, n, p.type))
+        out.push({ kind: 'tool_result', toolUseId: block.tool_use_id, content: clip(resultText(block.content)), isError: block.is_error === true, ...(pictures.length ? { pictures } : {}) })
       }
       return out
     }

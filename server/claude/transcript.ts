@@ -2,6 +2,7 @@ import { open, stat, type FileHandle } from 'node:fs/promises'
 import { isClaudeMode, modelLabel, type AgentEvent, type EventEnvelope } from '../../src/host-sessions/protocol.ts'
 import { splitFiles } from '../host-sessions/files.ts'
 import { clip, resultText } from './normalize.ts'
+import { pictureName, picturesIn } from './pictures.ts'
 
 /** One line of a Claude Code transcript (`~/.claude/projects/<folder>/<session>.jsonl`), as far as it is read here. */
 interface Line {
@@ -66,7 +67,7 @@ function pickIn(d: Line): Pick | null {
 }
 
 /** What a user line says: the person's own words, a command and its output, or a note from Claude Code itself. */
-function userText(raw: string, uuid: string | undefined, images = 0): AgentEvent[] {
+function userText(raw: string, uuid: string | undefined, images = 0, pictures: string[] = []): AgentEvent[] {
   const s = raw.replace(ANSI, '').trim()
   const command = tag(s, 'command-name')
   // opened from the page, too: what came of it follows
@@ -81,10 +82,11 @@ function userText(raw: string, uuid: string | undefined, images = 0): AgentEvent
   // a terminal names the pictures in the text, which come with it
   const { text, files } = splitFiles((images ? plain.replace(/\[Image #\d+\] ?/g, '') : plain).trim())
   if (!text && !images && files.length === 0) return []
-  return [{ kind: 'user', text, ...(uuid ? { uuid } : {}), ...(images ? { images } : {}), ...(files.length ? { files } : {}) }]
+  return [{ kind: 'user', text, ...(uuid ? { uuid } : {}), ...(images ? { images } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}) }]
 }
 
-function userLine(d: Line): AgentEvent[] {
+/** `at`: where the line starts, which the pictures in it are named by. */
+function userLine(d: Line, at: number): AgentEvent[] {
   if (d.isCompactSummary) return []
   const content = d.message?.content
   if (typeof content === 'string') {
@@ -93,9 +95,14 @@ function userLine(d: Line): AgentEvent[] {
   }
   if (!Array.isArray(content)) return []
   const blocks = content as Block[]
-  const results = blocks.flatMap((b): AgentEvent[] => (b.type === 'tool_result' && b.tool_use_id ? [{ kind: 'tool_result', toolUseId: b.tool_use_id, content: clip(resultText(b.content)), isError: b.is_error === true }] : []))
+  const pictures = picturesIn(content).map((p, n) => ({ tool: p.tool, name: pictureName(at, n, p.type) }))
+  const results = blocks.flatMap((b): AgentEvent[] => {
+    if (b.type !== 'tool_result' || !b.tool_use_id) return []
+    const its = pictures.filter((p) => p.tool === b.tool_use_id).map((p) => p.name)
+    return [{ kind: 'tool_result', toolUseId: b.tool_use_id, content: clip(resultText(b.content)), isError: b.is_error === true, ...(its.length ? { pictures: its } : {}) }]
+  })
   if (results.length > 0 || d.isMeta) return results
-  return userText(blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).filter(Boolean).join('\n'), d.uuid, blocks.filter((b) => b.type === 'image').length)
+  return userText(blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).filter(Boolean).join('\n'), d.uuid, blocks.filter((b) => b.type === 'image').length, pictures.map((p) => p.name))
 }
 
 function assistantLine(d: Line): AgentEvent[] {
@@ -239,7 +246,7 @@ export class TranscriptReader {
       return []
     }
     if (!this.agent && d.isSidechain) return []
-    const events = [...this.changedMode(d), ...this.arrived(d, this.events(d))]
+    const events = [...this.changedMode(d), ...this.arrived(d, this.events(d, at))]
     if (d.uuid) this.turnOf.set(d.uuid, this.turn)
     const ts = Date.parse(d.timestamp ?? '') || 0
     if (d.entrypoint === 'cli' && (d.type === 'user' || d.type === 'assistant') && events.some((e) => e.kind !== 'context' && e.kind !== 'mode' && e.kind !== 'picked')) this.terminal = { ts, seq: at + events.length }
@@ -264,7 +271,7 @@ export class TranscriptReader {
     return this.waiting ? [this.waiting] : []
   }
 
-  private events(d: Line): AgentEvent[] {
+  private events(d: Line, at: number): AgentEvent[] {
     switch (d.type) {
       case 'attachment': {
         const a = d.attachment
@@ -275,7 +282,7 @@ export class TranscriptReader {
       case 'queue-operation':
         return this.queue(d)
       case 'user': {
-        const out = [...userLine(d), ...this.saidPicked(d)]
+        const out = [...userLine(d, at), ...this.saidPicked(d)]
         if (!out.some((e) => e.kind === 'user')) {
           // a finished tool call belongs to the turn: a fork before it would lose it
           if (d.uuid && out.some((e) => e.kind === 'tool_result')) this.lastAssistant = d.uuid

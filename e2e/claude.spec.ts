@@ -468,6 +468,23 @@ test.describe('sessions in terminals', () => {
     await expect(line).toHaveAttribute('aria-expanded', 'false')
   })
 
+  test('shows the pictures Claude looked at, small, below what it did', async ({ page }) => {
+    await page.goto('/claude')
+    await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
+    await send(page, 'Look at the chart.')
+    await expect(page.getByTestId('assistant-message').last()).toContainText('The last bar is the highest.')
+    const steps = page.getByTestId('steps').last()
+    await expect(steps.getByTestId('steps-line')).toHaveText(/^Read 8 files/)
+    const pictures = steps.getByTestId('pictures').getByRole('img')
+    await expect(pictures).toHaveCount(6)
+    await expect.poll(() => pictures.first().evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(96)
+    await steps.getByRole('button', { name: 'Show 2 more pictures' }).click()
+    await expect(pictures).toHaveCount(8)
+    const whole = page.waitForEvent('popup')
+    await pictures.nth(7).click()
+    await expect((await whole).getByRole('img')).toBeVisible()
+  })
+
   test('offers the commands of a session in tmux after a slash', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()

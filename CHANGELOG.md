@@ -29,6 +29,8 @@ match, and the commit is tagged `v<version>`.
 - Claude: **change the permission mode of a session in tmux** from the row below the message box, also while Claude works:
   Manual, Accept edits, Plan or Auto, whichever its window offers. Bypass can only be set in the terminal, and nothing is
   changed while Claude waits for an answer. API: `POST /api/claude/terminals/:id/mode`.
+- Claude: the **pictures Claude looked at** are in the chat, small, below what it did; a click opens the whole picture. The
+  pictures of messages in a terminal are shown, too, instead of just how many there were.
 - Claude: the **commands and skills of a session in tmux** show up after a `/` in the message box, as Claude Code lists them
   for its login and folder, plus those only a terminal has, such as `/plan` and `/rewind`. What `/btw` answers beside the
   chat is shown on the page, too. API: `GET /api/claude/terminals/:id/commands`.

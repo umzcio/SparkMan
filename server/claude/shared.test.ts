@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -63,6 +63,22 @@ describe('a session in tmux, used from here', () => {
     expect((await said(DOCS)).filter((e) => e.kind === 'user').at(-1)).toMatchObject({ text: 'Look at these.', images: 1, files: [{ name: 'my notes.txt', size: 5 }] })
     const file = await app.request(`/api/claude/sessions/${DOCS}/files/my%20notes.txt`)
     expect(await file.text()).toBe('notes')
+  })
+
+  it('hands out the pictures Claude looked at, also one that is only just being written down', async () => {
+    const picture = (name: string) => app.request(`/api/claude/sessions/${DOCS}/files/${name}`)
+    await call(`/terminals/${DOCS}/messages`, { text: 'Look at the chart.' })
+    await expect.poll(async () => (await said(DOCS)).some((e) => e.kind === 'tool_result'), { timeout: 4000 }).toBe(true)
+    const [name] = (await said(DOCS)).flatMap((e) => (e.kind === 'tool_result' ? (e.pictures ?? []) : []))
+    const there = await picture(name)
+    expect(there.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await there.arrayBuffer()).subarray(1, 4).toString()).toBe('PNG')
+
+    const file = readdirSync(home, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith(`${DOCS}.jsonl`))!
+    const soon = picture('seen-toolu_late-0.png')
+    setTimeout(() => appendFileSync(path.join(home, file), `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_late', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'bGF0ZQ==' } }] }] } })}\n`), 200)
+    expect(await (await soon).text()).toBe('late')
+    expect((await picture('seen-1-0.png')).status).toBe(404)
   })
 
   it('answers a question, but only the one that is there', async () => {

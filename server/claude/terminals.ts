@@ -5,6 +5,7 @@ import type { ClaudeMode, Effort, EventEnvelope, SubagentInfo, TerminalScreen, T
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
 import { NotOfferedError, Pane, type PaneScreen, type Tmux } from './pane.ts'
+import { byCall, readPicture } from './pictures.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import { TranscriptFeed } from './transcript.ts'
 
@@ -355,6 +356,19 @@ export class Terminals {
     }
     const file = agent === undefined ? `${base}.jsonl` : path.join(base, 'subagents', `agent-${agent}.jsonl`)
     return this.feeds.has(file) || existsSync(file) ? this.feedOf(file, file, agent !== undefined) : null
+  }
+
+  /** A picture in a session's transcript, or in that of one of its subagents; null when there is none by that name. The chat can know of one a moment before Claude Code has written it down. */
+  async picture(id: string, name: string, agent?: string): Promise<{ type: string; data: Buffer } | null> {
+    const base = this.transcript(id)
+    if (!base || (agent !== undefined && !AGENT_ID.test(agent))) return null
+    const file = agent === undefined ? `${base}.jsonl` : path.join(base, 'subagents', `agent-${agent}.jsonl`)
+    for (const wait of [150, 300, 600, 1200, 0]) {
+      const picture = await readPicture(file, name).catch(() => null)
+      if (picture || !wait || !byCall(name)) return picture
+      await new Promise((r) => setTimeout(r, wait))
+    }
+    return null
   }
 
   private feedOf(key: string, file: string | (() => string | null), agent = false): TranscriptFeed {

@@ -57,6 +57,7 @@ import {
 } from '../src/host-sessions/protocol.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
 import type { ModelFacts } from './claude/models.ts'
+import { isPictureName } from './claude/pictures.ts'
 import type { Terminals } from './claude/terminals.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
@@ -445,16 +446,17 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       }),
     )
 
-    // the pictures and files that came with messages; only pictures are ever shown, the rest is handed over as a download
-    app.get(`${base}/sessions/:id/files/:name`, (c) => {
+    // the pictures and files that came with messages, and the pictures Claude looked at; only pictures are ever shown, the rest is handed over as a download
+    app.get(`${base}/sessions/:id/files/:name`, async (c) => {
       const { id, name } = c.req.param()
       if (!(store.has(id) || (terminals && terminals.startedAt(id) !== null)) || name !== path.basename(name) || name.startsWith('.')) return c.json({ error: 'File not found' }, 404)
-      let data: Buffer
+      let data: Buffer | undefined
       try {
         data = readFileSync(path.join(store.filesDir(id), name))
       } catch {
-        return c.json({ error: 'File not found' }, 404)
+        if (isPictureName(name)) data = (await terminals?.picture(id, name, c.req.query('agent')))?.data
       }
+      if (!data) return c.json({ error: 'File not found' }, 404)
       const type = pictureType(name)
       return c.body(new Uint8Array(data), 200, {
         'content-type': type ?? 'application/octet-stream',

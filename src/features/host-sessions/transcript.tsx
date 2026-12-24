@@ -191,7 +191,7 @@ export function Transcript({
   deciding?: boolean
   /** the session's subagents, which the steps that started them lead to */
   agents?: SubagentInfo[]
-  /** where the pictures and files of a message are */
+  /** where the pictures and files of a message are, and those the agent looked at */
   fileUrl?: (name: string) => string
   onOpenAgent?: (id: string) => void
 } & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork'>) {
@@ -235,7 +235,7 @@ export function Transcript({
     if (block.type === 'steps') {
       return (
         <div key={block.key} className={cn(fresh && 'enter-fade')}>
-          <Steps steps={block.steps} open={block.open} working={view.state === 'running'} last={last} agents={agentOf} onOpenAgent={onOpenAgent} />
+          <Steps steps={block.steps} open={block.open} working={view.state === 'running'} last={last} agents={agentOf} fileUrl={fileUrl} onOpenAgent={onOpenAgent} />
         </div>
       )
     }

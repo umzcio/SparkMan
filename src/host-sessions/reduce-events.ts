@@ -4,7 +4,7 @@ export type TranscriptItem =
   | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean }
   | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean }
   | { type: 'thinking'; key: string; text: string }
-  | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
+  | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean; pictures?: string[] }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
   | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; resolution?: 'allow' | 'deny' }
   | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number }
   | { type: 'error'; key: string; message: string }
@@ -115,7 +115,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
     case 'tool_result':
       return {
         ...v,
-        items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError }, ...(env.ts > 0 ? { endedAt: env.ts } : {}) } : i)),
+        items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError, ...(ev.pictures ? { pictures: ev.pictures } : {}) }, ...(env.ts > 0 ? { endedAt: env.ts } : {}) } : i)),
       }
     case 'permission_request':
       return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId })

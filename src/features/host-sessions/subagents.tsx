@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Bot, Check, ChevronLeft, Square } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { modelLabel, type PermissionDecisionBody, type SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TranscriptItem } from '@/host-sessions/reduce-events'
@@ -132,6 +132,7 @@ export function SubagentPanel({
   const { load } = useTranscript(api, sessionId, cwd, agent.id)
   const stop = useMutation({ mutationFn: () => api.stopTask(sessionId, agent.id), onError: (e) => toast.error(e.message) })
   const running = agent.state === 'running'
+  const fileUrl = useCallback((file: string) => api.fileUrl(sessionId, file, agent.id), [api, sessionId, agent.id])
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="subagent-panel">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-xs text-muted-foreground">
@@ -155,7 +156,7 @@ export function SubagentPanel({
         {load.status === 'ready' && (
           <>
             {load.view.items[0]?.type === 'user' && <p className="mb-1.5 text-right text-xs text-muted-foreground">The task {name} gave it</p>}
-            <Transcript view={{ ...load.view, state: running && !permission ? 'running' : 'idle' }} readOnly />
+            <Transcript view={{ ...load.view, state: running && !permission ? 'running' : 'idle' }} readOnly fileUrl={fileUrl} />
           </>
         )}
         {permission && (

@@ -20,6 +20,9 @@ const words = (text: string, model?: string) => block({ type: 'text', text }, 't
 const call = (id: string, name: string, input: Entry, model?: string) => block({ type: 'tool_use', id, name, input }, 'tool_use', model)
 const thought = (thinking: string) => block({ type: 'thinking', thinking, signature: 'x' }, null)
 const back = (id: string, content: string, failed = false): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }] } })
+/** a small bar chart */
+const CHART = 'iVBORw0KGgoAAAANSUhEUgAAAGAAAAA8AQMAAACjGi33AAAABlBMVEUYHBl2uQCnmFq8AAAAJElEQVR42mNgGKyA/z/tOSAGNTkgSA0OxFjqcWCQcg6COfw4AG9tzJ3VWDHgAAAAAElFTkSuQmCC'
+const seen = (id: string): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: CHART } }] }] } })
 const turn = (durationMs: number): Entry => ({ type: 'system', subtype: 'turn_duration', uuid: nextUuid(), durationMs })
 
 interface Agent {
@@ -181,7 +184,7 @@ export class FakeTerminals extends Terminals {
     if (w && !w.claude) w.claude = this.claude(t, pane, pid, status)
   }
 
-  /** Claude in a window: answers, asks when somebody writes "ask" or "run", works through some "steps", and lets a message wait while it is at work. */
+  /** Claude in a window: answers, asks when somebody writes "ask" or "run", works through some "steps", looks at a "chart", and lets a message wait while it is at work. */
   private claude(t: Omit<Terminal, 'lines' | 'agents'>, where: string, pid: number, status: (now: Terminal['status'] | 'waiting') => void): FakePane {
     let busy = t.status === 'busy'
     const write = (...lines: Entry[]) => this.write(t.id, t.cwd, lines)
@@ -234,6 +237,10 @@ export class FakeTerminals extends Terminals {
             write(call(id, 'Bash', { command: 'make docs', description: 'Build the docs' }))
             pane.ask({ lines: ['Bash command', '', 'make docs', 'Build the docs', '', 'Do you want to proceed?'], options: ['Yes', 'Yes, and don’t ask again for make commands in /srv/docs', 'No'], done: (a) => (status('busy'), write(back(id, a && a[0] !== 'No' ? 'docs built in 4 s' : 'Not allowed')), later(() => finish(a && a[0] !== 'No' ? 'The docs are built.' : 'Then I won’t build them.'))) })
           })
+        } else if (/\bchart\b/i.test(text)) {
+          const ids = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `toolu_${count}c${n}`)
+          later(() => write(...ids.map((id, i) => call(id, 'Read', { file_path: `/srv/docs/chart-${i + 1}.png` })), ...ids.map(seen)))
+          later(() => finish('The last bar is the highest.'), 1500)
         } else if (/\bsteps\b/i.test(text)) {
           const n = count
           const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => `toolu_${n}${x}`)

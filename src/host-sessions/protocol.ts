@@ -93,7 +93,7 @@ export type AgentEvent =
   | { kind: 'text_delta'; messageId: string; text: string }
   | { kind: 'assistant_text'; messageId: string; text: string }
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
-  | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean }
+  | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean; /** names of the pictures in it, which are asked for like those of a message */ pictures?: string[] }
   | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string }
   | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny' }
   | { kind: 'mode'; mode: HostMode }

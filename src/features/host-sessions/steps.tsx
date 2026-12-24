@@ -21,6 +21,32 @@ export function Elapsed({ since, className }: { since: number; className?: strin
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 const box = 'overflow-auto rounded-md bg-surface-2 p-2.5 font-mono text-xs'
 
+/** so many are shown at once */
+const MOST_PICTURES = 6
+
+/** What the agent looked at, small; a click opens the whole picture. */
+function Pictures({ names, fileUrl }: { names: string[]; fileUrl: (name: string) => string }) {
+  const [all, setAll] = useState(false)
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
+  const there = names.filter((n) => !gone.has(n))
+  const shown = all ? there : there.slice(0, MOST_PICTURES)
+  if (shown.length === 0) return null
+  return (
+    <div className="no-scrollbar flex gap-2 overflow-x-auto py-1.5 sm:flex-wrap" data-testid="pictures">
+      {shown.map((n) => (
+        <a key={n} href={fileUrl(n)} target="_blank" rel="noreferrer" className="shrink-0 overflow-hidden rounded-md border transition-colors duration-150 hover:border-foreground/40">
+          <img src={fileUrl(n)} alt="Picture the agent looked at" loading="lazy" onError={() => setGone((was) => new Set([...was, n]))} className="h-24 max-w-52 min-w-12 sm:h-28 sm:max-w-60 bg-surface-2 object-cover object-top" />
+        </a>
+      ))}
+      {there.length > shown.length && (
+        <button type="button" onClick={() => setAll(true)} className="min-w-14 shrink-0 rounded-md border border-dashed px-3 text-muted-foreground transition-colors duration-150 hover:text-foreground" aria-label={`Show ${there.length - shown.length} more pictures`}>
+          +{there.length - shown.length}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** The whole of a step: what was asked for, and what came back. */
 function Detail({ step }: { step: ToolItem }) {
   const { name, input, result } = step
@@ -29,7 +55,7 @@ function Detail({ step }: { step: ToolItem }) {
   return (
     <div className="space-y-2 pt-1 pb-2" data-testid="step-detail">
       {edits ? <DiffView path={edits.path} lines={edits.lines} /> : <pre className={cn(box, 'max-h-80 whitespace-pre-wrap wrap-anywhere')}>{command ?? JSON.stringify(input, null, 2)}</pre>}
-      {result && <pre className={cn(box, 'max-h-80', result.isError && 'text-level-error')}>{result.content || '(no output)'}</pre>}
+      {result && (result.content || !result.pictures) && <pre className={cn(box, 'max-h-80', result.isError && 'text-level-error')}>{result.content || '(no output)'}</pre>}
     </div>
   )
 }
@@ -130,6 +156,8 @@ interface StepsProps {
   last: boolean
   /** by tool call: the subagent it started */
   agents?: ReadonlyMap<string, string>
+  /** where the pictures it looked at are */
+  fileUrl?: (name: string) => string
   onOpenAgent?: (id: string) => void
 }
 
@@ -143,7 +171,7 @@ const same = <T,>(a: Iterable<T>, b: Iterable<T>) => {
  * stays in sight; between two steps that is the one that ended last, so the chat doesn't jump with every short one.
  */
 export const Steps = memo(
-  function Steps({ steps, open, working, last, agents, onOpenAgent }: StepsProps) {
+  function Steps({ steps, open, working, last, agents, fileUrl, onOpenAgent }: StepsProps) {
     const [unfolded, setUnfolded] = useState(false)
     /** opened while they were in sight: they don't go away under the reader's eyes */
     const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
@@ -156,6 +184,7 @@ export const Steps = memo(
       const agent = s.type === 'tool' ? agents?.get(s.toolUseId) : undefined
       return <StepRow key={s.key} step={s} {...how} onOpen={agent !== undefined && onOpenAgent ? () => onOpenAgent(agent) : undefined} />
     }
+    const pictures = steps.flatMap((s) => (s.type === 'tool' ? (s.result?.pictures ?? []) : []))
     const failed = rest.filter((s) => s.type === 'tool' && s.result?.isError).length
     const time = shortTime(timeOf(rest))
     return (
@@ -184,8 +213,9 @@ export const Steps = memo(
         )}
         {/* in one list, so that a step that ends stays the same row */}
         {steps.map((s) => (shown.includes(s) ? row(s, { running: working && open.has(s.key), bare: steps.length === 1 && !working, onToggle: keep(s.key) }) : rest.length === 1 ? row(s, { bare: true, onToggle: keep(s.key) }) : null))}
+        {fileUrl && pictures.length > 0 && <Pictures names={pictures} fileUrl={fileUrl} />}
       </div>
     )
   },
-  (a, b) => a.working === b.working && a.last === b.last && a.agents === b.agents && a.onOpenAgent === b.onOpenAgent && same(a.steps, b.steps) && same(a.open, b.open),
+  (a, b) => a.working === b.working && a.last === b.last && a.agents === b.agents && a.fileUrl === b.fileUrl && a.onOpenAgent === b.onOpenAgent && same(a.steps, b.steps) && same(a.open, b.open),
 )
