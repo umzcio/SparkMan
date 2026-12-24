@@ -7,6 +7,7 @@ import { isClaudeMode } from '../src/host-sessions/protocol.ts'
 import { createModelFacts } from './claude/models.ts'
 import { createFakeQuery } from './claude/fake-query.ts'
 import { PastSessions } from './claude/past.ts'
+import { sandboxProblem } from './claude/sandbox.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
@@ -141,10 +142,14 @@ if (auth && !auth.hasUsers()) console.warn(`  ${usersFile} has no users: add one
 
 // in dev the UI comes from Vite; only serve the build in production or fake (e2e) mode
 const serveBuild = env.NODE_ENV === 'production' || fake
-/** Claude Code runs a sandbox with these on Linux; a Mac brings its own. */
-const sandboxNeeds = () => (fake || process.platform !== 'linux' ? [] : ['bwrap', 'socat'].filter((p) => !findBinary(p)))
+/** Looked at again after a while: somebody may have changed it. */
+let sandbox: { at: number; problem: Promise<string | null> } | null = null
+const canSandbox = () => {
+  if (!sandbox || Date.now() - sandbox.at > 60_000) sandbox = { at: Date.now(), problem: fake ? Promise.resolve(null) : sandboxProblem((p) => findBinary(p) !== null) }
+  return sandbox.problem
+}
 
-const app = createApp({ past: new PastSessions(claudeProfiles), sandboxNeeds, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ past: new PastSessions(claudeProfiles), sandboxProblem: canSandbox, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

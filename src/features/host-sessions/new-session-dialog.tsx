@@ -11,13 +11,13 @@ import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
 export function NewSessionDialog({
-  open, onOpenChange, defaultCwd, sandboxNeeds, creating, onCreate,
+  open, onOpenChange, defaultCwd, sandboxOff, creating, onCreate,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   defaultCwd: string
-  /** programs a sandbox needs that the host doesn't have */
-  sandboxNeeds?: string[]
+  /** why commands can't run in a sandbox on the host */
+  sandboxOff?: string
   creating: boolean
   onCreate: (body: CreateSessionBody) => void
 }) {
@@ -155,10 +155,10 @@ export function NewSessionDialog({
                   <Label htmlFor="session-sandbox" className="flex flex-col items-start gap-0.5">
                     Run commands in a sandbox
                     <span className="text-xs font-normal text-muted-foreground">
-                      {sandboxNeeds?.length ? `Not available: ${sandboxNeeds.join(' and ')} ${sandboxNeeds.length > 1 ? 'aren’t' : 'isn’t'} installed on this host.` : 'They only change files in the working directory, and ask before they go to a new website. SSH and Docker mostly won’t work.'}
+                      {sandboxOff ? `Not available: ${sandboxOff}` : 'They only change files in the working directory, and ask before they go to a new website. SSH and Docker mostly won’t work.'}
                     </span>
                   </Label>
-                  <Switch id="session-sandbox" checked={sandbox} onCheckedChange={setSandbox} disabled={!!sandboxNeeds?.length} />
+                  <Switch id="session-sandbox" checked={sandbox} onCheckedChange={setSandbox} disabled={!!sandboxOff} />
                 </div>
               )}
               {provider.features.additionalDirectories && (

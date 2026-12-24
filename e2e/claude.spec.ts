@@ -480,9 +480,26 @@ test.describe('sessions in terminals', () => {
     await expect.poll(() => pictures.first().evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(96)
     await steps.getByRole('button', { name: 'Show 2 more pictures' }).click()
     await expect(pictures).toHaveCount(8)
-    const whole = page.waitForEvent('popup')
-    await pictures.nth(7).click()
-    await expect((await whole).getByRole('img')).toBeVisible()
+    // the whole one opens on top of the page
+    await pictures.nth(6).click()
+    const popup = page.getByRole('dialog', { name: 'Picture the agent looked at' })
+    await expect(popup.getByRole('img')).toBeVisible()
+    await expect(popup).toContainText('7 of 8')
+    await page.keyboard.press('ArrowRight')
+    await expect(popup).toContainText('8 of 8')
+    await expect(popup.getByRole('button', { name: 'Next picture' })).toBeDisabled()
+    await popup.getByRole('button', { name: 'Previous picture' }).click()
+    await expect(popup).toContainText('7 of 8')
+    await page.keyboard.press('Escape')
+    await expect(popup).toHaveCount(0)
+    await pictures.first().click()
+    await page.mouse.click(5, 5)
+    await expect(popup).toHaveCount(0)
+    // a new tab for who wants one
+    const tab = page.context().waitForEvent('page', { timeout: 10_000 })
+    await pictures.first().click({ modifiers: ['ControlOrMeta'] })
+    await expect((await tab).getByRole('img')).toBeVisible()
+    await expect(popup).toHaveCount(0)
   })
 
   test('offers the commands of a session in tmux after a slash', async ({ page }) => {
@@ -776,4 +793,22 @@ test('all edits can be allowed for the session, and a new session’s options fi
   await perm.getByRole('button', { name: 'Allow all edits' }).click()
   await expect(perm).toContainText('Approved, won’t ask again')
   await expect(page.getByRole('combobox', { name: 'Permission mode' })).toHaveText('Accept edits')
+})
+
+test('a picture that came with a message opens as large as the window allows', async ({ page }) => {
+  await newSession(page)
+  await page.locator('input[type=file]').first().setInputFiles('docs/screenshots/claude-dark.png')
+  await send(page, 'Do you see this?')
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size)
+    await page.getByTestId('user-message').getByRole('img').click()
+    const picture = page.getByRole('dialog', { name: 'Attached picture' }).getByRole('img')
+    await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(size.width * 0.9)
+    const box = (await page.getByRole('dialog').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width)
+    expect(box.y + box.height).toBeLessThanOrEqual(size.height)
+    await page.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
 })

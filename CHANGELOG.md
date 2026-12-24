@@ -13,6 +13,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: a click on a **picture in the chat** shows it in full on top of the page, with the others next to it an
+  arrow key away. Before, it opened in a new tab; that still works with Ctrl or Cmd.
 - Claude: **earlier sessions**. Below the sessions that are open, the page lists the ones that ended, from Claude Code's
   own history on the host, whichever login they ran as. They can be read, and go on here or in a new tmux window. API:
   `GET /api/claude/past`, `POST /api/claude/past/:id/resume` and `/terminal`.
@@ -26,7 +28,8 @@ match, and the commit is tagged `v<version>`.
 - Claude: when an **MCP server asks for something** in the middle of its work, a form or a page to sign in on, it shows up
   in the chat. Before, SparkMan declined it without a word.
 - Claude: new sessions can have a **fallback model** for when their own is overloaded, a **token budget** Claude tries to
-  get by with, and a **sandbox** for the commands it runs (off by default; needs `bwrap` and `socat` on Linux).
+  get by with, and a **sandbox** for the commands it runs (off by default; needs `bwrap` and `socat` on Linux). Where the
+  host can't run it, the page says why.
 - Claude: the chat says when the conversation is being summarized to make room, and a turn somebody stopped no longer ends
   with an error message.
 - Claude: **sessions in terminals**. The page finds the Claude Code sessions people run in terminals on the host and shows

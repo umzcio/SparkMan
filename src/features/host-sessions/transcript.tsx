@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useWindow } from './chat-scroll'
 import { Markdown } from './markdown'
 import { PermissionCard } from './permission-card'
+import { usePicturePopup } from './picture-popup'
 import { useProvider } from './providers'
 import { Elapsed, Steps } from './steps'
 import { TodoList } from './tool-info'
@@ -48,6 +49,17 @@ interface ItemProps {
   onFork?: (assistantUuid: string) => void
 }
 
+/** The pictures that came with a message. */
+function SentPictures({ names, fileUrl }: { names: string[]; fileUrl: (name: string) => string }) {
+  const { link, popup } = usePicturePopup(names, fileUrl, 'Attached picture')
+  return (
+    <span className="mb-1.5 flex flex-wrap gap-1.5">
+      {names.map((n) => link(n, <img src={fileUrl(n)} alt="Attached picture" loading="lazy" className="h-40 max-w-full rounded-lg object-scale-down" />))}
+      {popup}
+    </span>
+  )
+}
+
 /** One thing in the chat. A long chat has hundreds, and only the ones that change are drawn again. */
 const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileUrl, onDecide, onRewind, onFork }: ItemProps) {
   const { Mark, features } = useProvider()
@@ -64,13 +76,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
           )}
           <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-testid="user-message">
             {item.pictures && fileUrl ? (
-              <span className="mb-1.5 flex flex-wrap gap-1.5">
-                {item.pictures.map((p) => (
-                  <a key={p} href={fileUrl(p)} target="_blank" rel="noreferrer">
-                    <img src={fileUrl(p)} alt="Attached picture" loading="lazy" className="h-40 max-w-full rounded-lg object-scale-down" />
-                  </a>
-                ))}
-              </span>
+              <SentPictures names={item.pictures} fileUrl={fileUrl} />
             ) : item.images ? (
               <span className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                 <ImageIcon className="size-3" />

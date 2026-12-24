@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { useHold } from './chat-scroll'
 import { DiffView, fileEdits } from './diff-view'
 import { Markdown } from './markdown'
+import { usePicturePopup } from './picture-popup'
 import { toolIcon } from './tool-info'
 
 /** so long something runs before there is a point in not waiting for it */
@@ -61,14 +62,18 @@ function Pictures({ names, fileUrl }: { names: string[]; fileUrl: (name: string)
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
   const there = names.filter((n) => !gone.has(n))
   const shown = all ? there : there.slice(0, MOST_PICTURES)
+  const { link, popup } = usePicturePopup(there, fileUrl, 'Picture the agent looked at')
   if (shown.length === 0) return null
   return (
     <div className="no-scrollbar flex gap-2 overflow-x-auto py-1.5 sm:flex-wrap" data-testid="pictures">
-      {shown.map((n) => (
-        <a key={n} href={fileUrl(n)} target="_blank" rel="noreferrer" className="shrink-0 overflow-hidden rounded-md border transition-colors duration-150 hover:border-foreground/40">
-          <img src={fileUrl(n)} alt="Picture the agent looked at" loading="lazy" onError={() => setGone((was) => new Set([...was, n]))} className="h-24 max-w-52 min-w-12 sm:h-28 sm:max-w-60 bg-surface-2 object-cover object-top" />
-        </a>
-      ))}
+      {shown.map((n) =>
+        link(
+          n,
+          <img src={fileUrl(n)} alt="Picture the agent looked at" loading="lazy" onError={() => setGone((was) => new Set([...was, n]))} className="h-24 max-w-52 min-w-12 sm:h-28 sm:max-w-60 bg-surface-2 object-cover object-top" />,
+          'shrink-0 overflow-hidden rounded-md border transition-colors duration-150 hover:border-foreground/40',
+        ),
+      )}
+      {popup}
       {there.length > shown.length && (
         <button type="button" onClick={() => setAll(true)} className="min-w-14 shrink-0 rounded-md border border-dashed px-3 text-muted-foreground transition-colors duration-150 hover:text-foreground" aria-label={`Show ${there.length - shown.length} more pictures`}>
           +{there.length - shown.length}

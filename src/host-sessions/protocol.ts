@@ -476,8 +476,8 @@ export interface HealthResponse {
   fake: boolean
   defaultCwd: string
   allowBypass: boolean
-  /** Claude: programs a sandbox needs that this host doesn't have */
-  sandboxNeeds?: string[]
+  /** Claude: why commands can't run in a sandbox on this host */
+  sandboxOff?: string
 }
 
 export const isClaudeMode = (v: unknown): v is ClaudeMode => CLAUDE_MODES.some((m) => m.value === v)
