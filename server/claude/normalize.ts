@@ -87,7 +87,7 @@ function normalizeSystem(msg: Sys, ctx: NormalizeContext): AgentEvent[] {
     }
     case 'task_progress': {
       const m = msg as SysOf<'task_progress'>
-      return [{ kind: 'task', taskId: m.task_id, status: 'running', description: m.description, subagentType: m.subagent_type, lastTool: m.last_tool_name, summary: m.summary, toolUseId: m.tool_use_id }]
+      return [{ kind: 'task', taskId: m.task_id, status: 'running', description: m.description, subagentType: m.subagent_type, lastTool: m.last_tool_name, summary: m.summary ?? (m.last_tool_name ? m.description : undefined), toolUseId: m.tool_use_id }]
     }
     case 'task_notification': {
       const m = msg as SysOf<'task_notification'>

@@ -126,6 +126,18 @@ describe('ClaudeSession + SessionStore', () => {
     expect(calls).toEqual([{ resume: undefined, sessionId: s.id }, { resume: s.id, sessionId: undefined }])
   })
 
+  it('a turn somebody stopped ends without an error', async () => {
+    const s = makeStore().create()
+    const asked = collect(s, (e) => e.kind === 'permission_request')
+    s.send('check disk')
+    await asked
+    const ended = collect(s, (e) => e.kind === 'status' && e.state === 'idle')
+    await s.interrupt()
+    const seen = await ended
+    expect(seen).toContainEqual(expect.objectContaining({ kind: 'turn_end', isError: true }))
+    expect(seen.filter((e) => e.kind === 'error')).toEqual([])
+  })
+
   it('interrupt denies a pending permission request', async () => {
     const s = makeStore().create()
     const toPermission = collect(s, (e) => e.kind === 'permission_request')

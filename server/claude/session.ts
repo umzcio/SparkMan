@@ -78,6 +78,8 @@ export class ClaudeSession implements HostSession {
   private resumable: boolean
   /** user messages sent whose turn has not produced a result yet (queued messages run back to back) */
   private outstandingTurns = 0
+  /** somebody stopped the turn that is at work */
+  private stopping = false
   /** SDK cost is cumulative per CLI process; carry earlier processes' spend forward */
   private costBaseline = 0
   private closing = false
@@ -241,7 +243,9 @@ export class ClaudeSession implements HostSession {
   /** Stops the turn. Subagents in the background go on, and what they ask stays; each has its own way to stop it. */
   async interrupt(): Promise<void> {
     this.denyAllPending('Interrupted by the operator.', (p) => p.agentId === undefined || !this.runningTasks.has(p.agentId))
-    if (this.query) await this.query.interrupt()
+    if (!this.query) return
+    this.stopping = this.summary.state === 'running'
+    await this.query.interrupt()
   }
 
   // ---- control-API pass-throughs (these start the Claude Code process if it is not running) ----
@@ -419,6 +423,9 @@ export class ClaudeSession implements HostSession {
             delete this.summary.forkAt
             this.changed()
           }
+          // Claude Code reports a turn that was stopped as one that failed
+          if (ev.kind === 'error' && this.stopping && msg.type === 'result') continue
+          if (ev.kind === 'turn_end') this.stopping = false
           if (ev.kind === 'task') {
             if (ev.status === 'running') this.runningTasks.set(ev.taskId, ev.description || this.runningTasks.get(ev.taskId) || '')
             else this.runningTasks.delete(ev.taskId)

@@ -27,7 +27,8 @@ match, and the commit is tagged `v<version>`.
   in the chat. Before, SparkMan declined it without a word.
 - Claude: new sessions can have a **fallback model** for when their own is overloaded, a **token budget** Claude tries to
   get by with, and a **sandbox** for the commands it runs (off by default; needs `bwrap` and `socat` on Linux).
-- Claude: the chat says when the conversation is being summarized to make room.
+- Claude: the chat says when the conversation is being summarized to make room, and a turn somebody stopped no longer ends
+  with an error message.
 - Claude: **sessions in terminals**. The page finds the Claude Code sessions people run in terminals on the host and shows
   what is said in them as it happens. One in **tmux** can be used from both sides: messages, files, answers to its
   questions and **Stop** go into its tmux window, so the same Claude serves the terminal and the page, and nothing ends or
