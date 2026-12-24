@@ -38,9 +38,13 @@ test('saved prompts go into the message box with a click or a key', async ({ pag
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
   await box.fill('First:')
+  // typed on at once, on a computer that draws slowly: the cursor doesn't jump back
+  await page.evaluate(() => {
+    const draw = window.requestAnimationFrame.bind(window)
+    window.requestAnimationFrame = (then) => window.setTimeout(() => draw(then), 60)
+  })
   await page.keyboard.press('Alt+Digit1')
-  await expect(box).toHaveValue('First: Check the logs of')
-  await box.pressSequentially(' spark-1')
+  await page.keyboard.type(' spark-1', { delay: 25 })
   await expect(box).toHaveValue('First: Check the logs of spark-1')
 
   // the keyboard is enough: open, find, Enter

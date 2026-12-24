@@ -23,6 +23,9 @@ const PLAIN = '\u001b[0m'
 /** A Claude Code window that only exists here: draws what the real one draws, and takes keys and pasted text like it. */
 export class FakePane {
   box = ''
+  /** how far somebody went back through earlier messages, and what they had begun before */
+  private past = 0
+  private begun = ''
   stash: string | null = null
   question: FakeQuestion | null = null
   /** what `/model` lists; without any there is no such list */
@@ -109,12 +112,22 @@ export class FakePane {
       // as the real one: what the command takes stands behind it, in gray
       const hint = this.box === '/model ' ? `\u001b[38;5;248m[model]${PLAIN}` : ''
       const box = this.box ? [`❯ ${first}${hint}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
-      return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
+      return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${this.past > 0 ? `─── History ${4 - this.past}/3 ${RULE}` : RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
     }
     const last = q.options.length - 1
     const options = q.options.flatMap((o, i) => [` ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
     if (q.multi) options.push(`  ${this.at === q.options.length ? '❯' : ' '}    Submit`)
     return ['● Something said before', '', RULE, ...q.lines.map((l) => `  ${l}`), '', ...options, '', '  enter to select · esc to cancel', ''].join('\n')
+  }
+
+  /** what waits comes back; without that, one of three earlier messages */
+  private up(): void {
+    const waited = this.box ? null : (this.on.up?.() ?? null)
+    if (waited !== null) this.box = waited
+    else if (this.past < 3) {
+      if (this.past++ === 0) this.begun = this.box
+      this.box = `Something said before, ${this.past}`
+    }
   }
 
   paste(text: string): void {
@@ -149,8 +162,10 @@ export class FakePane {
         this.on.send(text)
       } else if (key === 'BTab') this.mode = this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]
       else if (key === 'C-s') [this.box, this.stash] = this.box ? ['', this.box] : [this.stash ?? '', null]
-      else if (key === 'Up' && !this.box) this.box = this.on.up?.() ?? 'Something said before'
+      else if (key === 'Up') this.up()
+      else if (key === 'Down' && this.past > 0) this.box = --this.past > 0 ? `Something said before, ${this.past}` : this.begun
       else if (key === 'C-u') this.box = ''
+      if (key === 'Enter' || key === 'C-s' || key === 'C-u') this.past = 0
       else if (key === 'Escape') this.on.stop()
       return
     }

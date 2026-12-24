@@ -347,6 +347,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude: a session in tmux where somebody goes back through earlier messages with the arrow keys can be written to from
+  the page. It was shown as if something was open in the window that had to be closed first.
+- Claude, Codex: what is typed right after a saved prompt or an earlier message came into the box stays in order. On a
+  busy computer the cursor could jump back in the middle of a word.
 - Claude: a long session in a terminal always shows at least as much as came after your last message. When Claude had worked
   on it for long, the page could begin after that message, and no scrolling led there.
 - Claude: a session no longer says "Working…" for good after Claude read a second message in the middle of its turn. Such a

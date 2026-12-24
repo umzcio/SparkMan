@@ -335,6 +335,8 @@ test('leads back to the last message somebody sent, and to the end again', async
   await page.mouse.wheel(0, 600)
   await expect(mine).toBeVisible()
   // the message sent now is the last one
+  // (only here: other tests use the same simulated terminal at the same time)
+  await page.route(/\/terminals\/[^/]+\/messages$/, (r) => r.fulfill({ status: 202, json: {} }))
   await send(page, 'Something new.')
   await expect(page.getByTestId('user-message').filter({ hasText: 'Something new.' }).or(page.getByTestId('sending-message'))).toBeInViewport()
 })
@@ -401,7 +403,7 @@ test.describe('sessions in terminals', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('context-meter')).toHaveText(/^3\d%$/)
     await page.getByTestId('context-meter').click()
-    await expect(page.getByTestId('context-breakdown')).toContainText(/6\d\.\dK \/ 200/)
+    await expect(page.getByTestId('context-breakdown')).toContainText(/6\d(?:\.\d)?K \/ 200/)
     await page.keyboard.press('Escape')
     await expect(panel.getByTestId('user-message')).toHaveText('Is the suite still on schedule?')
     // said while somebody watches

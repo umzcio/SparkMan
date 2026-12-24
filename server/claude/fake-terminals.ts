@@ -291,7 +291,7 @@ export class FakeTerminals extends Terminals {
     if (args[0] === 'capture-pane') return claude?.screen() ?? '$ '
     if (args[0] === 'if-shell') claude?.unless(args)
     if (args[0] === 'send-keys' && claude) {
-      claude.key(args.at(-1) ?? '')
+      for (let n = args[1] === '-N' || args[3] === '-N' ? Number(args[args.indexOf('-N') + 1]) : 1; n > 0; n--) claude.key(args.at(-1) ?? '')
       return ''
     }
     if (args[0] === 'list-sessions') return [...new Set([...this.windows.values()].map((w) => w.session))].join('\n')

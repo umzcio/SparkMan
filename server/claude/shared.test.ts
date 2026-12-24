@@ -50,6 +50,16 @@ describe('a session in tmux, used from here', () => {
     expect(store.list()).toEqual([])
   })
 
+  it('writes to a window where somebody looks at an earlier message, and keeps what they had begun', async () => {
+    const box = terminals.windowOf(DOCS)!
+    box.box = 'half written'
+    for (const key of ['Up', 'Up']) box.key(key)
+    expect(await screen(DOCS)).toMatchObject({ ready: true })
+    expect((await call(`/terminals/${DOCS}/messages`, { text: 'Fix the links, too.' })).status).toBe(202)
+    expect((await said(DOCS)).filter((e) => e.kind === 'user').at(-1)).toMatchObject({ text: 'Fix the links, too.' })
+    expect(box.box).toBe('half written')
+  })
+
   it('takes back what waits in the window, and leaves a half-written message there', async () => {
     const back = () => call<{ text?: string; files?: string[]; error?: string }>(`/terminals/${SUITE}/take-back`, {})
     expect(await back()).toEqual({ status: 409, body: { error: 'Claude has already read it.' } })

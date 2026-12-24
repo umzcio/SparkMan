@@ -1,5 +1,5 @@
 import { ArrowUp, CornerDownRight, FileText, Plus, Square, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
@@ -81,18 +81,26 @@ export function Composer({
   /** which of the earlier messages stands in the box, as it was sent */
   const [recalled, setRecalled] = useState<number | null>(null)
 
+  /** where the cursor goes along with a text that wasn't typed */
+  const [placed, setPlaced] = useState<{ caret: number } | null>(null)
+  // together with the text: a frame later, it would jump back in what somebody typed meanwhile
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !placed) return
+    el.focus()
+    el.setSelectionRange(placed.caret, placed.caret)
+    if (placed.caret === el.value.length) el.scrollTop = el.scrollHeight
+    // a menu that closes can take the focus along
+    const frame = requestAnimationFrame(() => el.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [placed])
+
   /** With the cursor behind the first `caret` characters. */
   const write = (next: string, caret = next.length) => {
     setText(next)
     setMenuDismissed(true)
     setRecalled(null)
-    requestAnimationFrame(() => {
-      const el = box.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(caret, caret)
-      if (caret === next.length) el.scrollTop = el.scrollHeight
-    })
+    setPlaced({ caret })
   }
   const now = useRef({ text, write })
   now.current = { text, write }

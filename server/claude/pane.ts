@@ -43,8 +43,11 @@ function parseLines(ansi: string): Line[] {
   })
 }
 
-/** Lines from the left edge: Claude Code draws them around its message box, and above what it asks. */
-const RULE = /^[─▔]{10,}/
+/**
+ * Lines from the left edge: Claude Code draws them around its message box, and above what it asks. While somebody goes back
+ * through earlier messages with the arrow keys, the one above the box says how far: `─── History 15/27 ───`.
+ */
+const RULE = /^(?:[─▔]{10,}|─+ History (\d+)\/(\d+) ─)/
 const OPTION = /^\s*(?:❯\s*)?(\d)\.\s+(?:\[([^\]])\]\s*)?(\S.*?)\s*$/
 /** options that want some words of one's own */
 const WORDS = /^(?:Type something|Tell Claude what)/i
@@ -60,6 +63,8 @@ export interface PaneScreen extends TerminalScreen {
   stashed: boolean
   /** what stands above the last line across: the end of a message that is taller than the window */
   above: string
+  /** how many times arrow down leads from the earlier message that stands in the box back to what was being written */
+  back?: number
 }
 
 /** goes on from a list where several can be picked */
@@ -167,7 +172,8 @@ export function readScreen(ansi: string): PaneScreen {
   if (boxed && !side && !lines.slice(last + 1).some((l) => /^\s*◯ main\b/.test(l.text))) {
     const box = lines.slice(top + 1, last).map((l) => l.written.slice(2))
     const mode = modeOf(lines.slice(last + 1))
-    return { ready: true, id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
+    const [, at, of] = RULE.exec(lines[top].text) ?? []
+    return { ready: true, ...(at ? { back: Number(of) - Number(at) + 1 } : {}), id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
   }
   const shown = side ?? lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
   while (shown.length > 0 && !shown[0]) shown.shift()
@@ -269,14 +275,23 @@ export class Pane {
   }
 
   /** An empty message box: what somebody left there half-written is set aside, and comes back after the next message. */
-  private async clearBox(): Promise<void> {
-    const before = await this.screen()
+  private async clearBox(): Promise<boolean> {
+    let before = await this.screen()
     if (!before.ready) throw this.notReady()
-    if (!before.draft) return
+    // an earlier message somebody looked at isn't half-written: below the latest one is what they had begun
+    for (let i = 0; i < 40 && before.back; i++) {
+      // never more than it takes: one press further leads out of the box. A message of several lines takes more
+      await this.key('-N', String(before.back), 'Down')
+      before = (await this.until((s) => !s.back, 8)).screen
+      if (!before.ready) throw this.notReady()
+    }
+    if (before.back) throw new BusyError(`An earlier message is in the message box of ${this.name}. Clear it there first.`)
+    if (!before.draft) return false
     if (before.stashed) throw new BusyError(`Two half-written messages are in ${this.name}. Send or clear one there first.`)
     // Claude Code's own way to do that
     await this.key('C-s')
     if (!(await this.until((s) => s.ready && !s.draft)).ok) throw new BusyError(`There is a half-written message in ${this.name}. Send or clear it there first.`)
+    return true
   }
 
   /** Picks another model or effort in the list `/model` opens, for this session only; says what it runs with then. */
@@ -421,8 +436,7 @@ export class Pane {
    * that happened. With none it brings back an earlier one instead. Either way the box is as it was afterwards.
    */
   async takeBack(came: () => Promise<boolean>): Promise<boolean> {
-    const before = await this.screen()
-    await this.clearBox()
+    const aside = await this.clearBox()
     await this.key('Up')
     let ok = false
     for (let i = 0; i < 40 && !ok; i++) {
@@ -433,7 +447,7 @@ export class Pane {
       await this.tmux(['send-keys', '-N', '40', '-t', this.pane, 'C-u'])
       if ((await this.until((s) => s.ready && !s.draft, 10)).ok) {
         // the key that set it aside
-        if (before.draft) {
+        if (aside) {
           await this.key('C-s')
           await this.until((s) => s.draft !== '', 20)
         }
