@@ -11,13 +11,15 @@ import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
 export function NewSessionDialog({
-  open, onOpenChange, defaultCwd, sandboxOff, creating, onCreate,
+  open, onOpenChange, defaultCwd, sandboxOff, sandboxNote, creating, onCreate,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   defaultCwd: string
   /** why commands can't run in a sandbox on the host */
   sandboxOff?: string
+  /** they can, but somebody should look at this */
+  sandboxNote?: string
   creating: boolean
   onCreate: (body: CreateSessionBody) => void
 }) {
@@ -157,6 +159,7 @@ export function NewSessionDialog({
                     <span className="text-xs font-normal text-muted-foreground">
                       {sandboxOff ? `Not available: ${sandboxOff}` : 'They only change files in the working directory, and ask before they go to a new website. SSH and Docker mostly won’t work.'}
                     </span>
+                    {!sandboxOff && sandboxNote && <span className="text-xs font-normal text-level-warn wrap-anywhere">{sandboxNote}</span>}
                   </Label>
                   <Switch id="session-sandbox" checked={sandbox} onCheckedChange={setSandbox} disabled={!!sandboxOff} />
                 </div>

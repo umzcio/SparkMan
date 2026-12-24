@@ -812,3 +812,34 @@ test('a picture that came with a message opens as large as the window allows', a
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
 })
+
+test('a command in the sandbox that wants a website says which one', async ({ page }) => {
+  await newSession(page)
+  await send(page, 'Is the website up?')
+  const card = page.getByTestId('permission-card')
+  await expect(card).toContainText('Claude wants to reach a website from the sandbox')
+  await expect(card.locator('code').first()).toHaveText('example.com')
+  await card.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByTestId('assistant-message').last()).toContainText('The site answers.')
+})
+
+test('the sandbox switch says what is in the way, or what to look at', async ({ page }) => {
+  let state: Record<string, string> = { sandboxOff: 'socat isn’t installed on this host.' }
+  await page.route('**/api/claude/health', async (route) => {
+    const r = await route.fetch()
+    await route.fulfill({ response: r, json: { ...(await r.json()), ...state } })
+  })
+  const open = async () => {
+    await page.goto('/claude')
+    await page.getByRole('button', { name: 'New session' }).first().click()
+    await page.getByText(/^Advanced/).click()
+    return page.getByRole('switch', { name: /Run commands in a sandbox/ })
+  }
+  let toggle = await open()
+  await expect(toggle).toBeDisabled()
+  await expect(page.getByRole('dialog')).toContainText('Not available: socat isn’t installed on this host.')
+  state = { sandboxNote: '/opt/bwrap isn’t the same as the bwrap installed on this host.' }
+  toggle = await open()
+  await expect(toggle).toBeEnabled()
+  await expect(page.getByRole('dialog')).toContainText('/opt/bwrap isn’t the same')
+})

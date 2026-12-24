@@ -29,7 +29,8 @@ match, and the commit is tagged `v<version>`.
   in the chat. Before, SparkMan declined it without a word.
 - Claude: new sessions can have a **fallback model** for when their own is overloaded, a **token budget** Claude tries to
   get by with, and a **sandbox** for the commands it runs (off by default; needs `bwrap` and `socat` on Linux). Where the
-  host can't run it, the page says why.
+  host can't run it, the page says why; [how to set it up on Ubuntu](docs/claude-sandbox.md). It also says so when a copy of
+  `bwrap` made for it is no longer the installed one. A command that wants a website asks with the site's name.
 - Claude: the chat says when the conversation is being summarized to make room, and a turn somebody stopped no longer ends
   with an error message.
 - Claude: **sessions in terminals**. The page finds the Claude Code sessions people run in terminals on the host and shows

@@ -19,10 +19,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function makeApp(opts: { loopback?: boolean; allowedUsers?: string[]; allowBypass?: boolean; allowedHosts?: string[]; sandboxProblem?: () => Promise<string | null> } = {}) {
+function makeApp(opts: { loopback?: boolean; allowedUsers?: string[]; allowBypass?: boolean; allowedHosts?: string[]; sandbox?: () => Promise<{ off?: string; note?: string }> } = {}) {
   const store = new SessionStore({ dir, queryFn: createFakeQuery(), defaultCwd: '/srv' })
   stores.push(store)
-  return createApp({ store, allowedUsers: opts.allowedUsers ?? ['admin@example.com'], allowedHosts: opts.allowedHosts, allowBypass: opts.allowBypass, sandboxProblem: opts.sandboxProblem, defaultCwd: '/srv', fake: true, isLoopback: () => opts.loopback ?? true })
+  return createApp({ store, allowedUsers: opts.allowedUsers ?? ['admin@example.com'], allowedHosts: opts.allowedHosts, allowBypass: opts.allowBypass, sandbox: opts.sandbox, defaultCwd: '/srv', fake: true, isLoopback: () => opts.loopback ?? true })
 }
 
 const json = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -141,12 +141,16 @@ describe('routes', () => {
   })
 
   it('says why the sandbox is off, and starts nothing that needs it', async () => {
-    const app = makeApp({ sandboxProblem: async () => 'socat isn’t installed on this host.' })
+    const app = makeApp({ sandbox: async () => ({ off: 'socat isn’t installed on this host.' }) })
     expect(await (await app.request('/api/claude/health')).json()).toMatchObject({ sandboxOff: 'socat isn’t installed on this host.' })
     const no = await app.request('/api/claude/sessions', json({ options: { sandbox: true } }))
     expect(no.status).toBe(400)
     expect(await no.json()).toEqual({ error: 'The sandbox isn’t available: socat isn’t installed on this host.' })
     expect((await app.request('/api/claude/sessions', json({}))).status).toBe(201)
+    // something to look at doesn't keep it from starting
+    const noted = makeApp({ sandbox: async () => ({ note: 'copy it again' }) })
+    expect(await (await noted.request('/api/claude/health')).json()).toMatchObject({ sandboxNote: 'copy it again' })
+    expect((await noted.request('/api/claude/sessions', json({ options: { sandbox: true } }))).status).toBe(201)
   })
 
   it('sends a message, decides a permission and changes mode', async () => {

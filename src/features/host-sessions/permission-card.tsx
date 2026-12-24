@@ -12,7 +12,7 @@ import { ElicitationCard } from './elicitation-card'
 import { Markdown } from './markdown'
 import { iconCls, Shell, type CardProps } from './permission-shell'
 import { useProvider } from './providers'
-import { toolSummary } from './tool-info'
+import { SANDBOX_NETWORK, toolSummary } from './tool-info'
 
 const LASTS: Record<AlwaysAllow['lasts'], string> = { session: 'until this session ends', folder: 'in this folder from now on', host: 'everywhere on this host from now on' }
 
@@ -47,7 +47,7 @@ function ToolPermission({ toolName, input, reason, always, remembered, subagent,
   return (
     <Shell
       icon={<ShieldAlert className={iconCls(pending)} />}
-      title={`${subagent ? `Subagent “${subagent}”` : name} wants to use ${toolName}`}
+      title={`${subagent ? `Subagent “${subagent}”` : name} wants to ${toolName === SANDBOX_NETWORK ? 'reach a website from the sandbox' : `use ${toolName}`}`}
       pending={pending}
       resolution={resolution}
       labels={remembered ? ['Approved, won’t ask again', 'Denied'] : undefined}

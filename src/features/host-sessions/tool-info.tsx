@@ -2,6 +2,9 @@ import { Bot, CheckCircle2, Circle, CircleDot, FilePen, FileText, Globe, ListTod
 import type { TodoItem } from '@/host-sessions/reduce-events'
 import { cn } from '@/lib/utils'
 
+/** What Claude Code asks with when a command in the sandbox wants a website it hasn't been allowed. */
+export const SANDBOX_NETWORK = 'SandboxNetworkAccess'
+
 const ICONS: Record<string, LucideIcon> = {
   Bash: Terminal,
   Shell: Terminal,
@@ -15,6 +18,7 @@ const ICONS: Record<string, LucideIcon> = {
   Glob: Search,
   WebFetch: Globe,
   WebSearch: Globe,
+  [SANDBOX_NETWORK]: Globe,
   TodoWrite: ListTodo,
   Agent: Bot,
   Task: Bot,
@@ -30,6 +34,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 export function toolSummary(name: string, input: Record<string, unknown>): string {
   if (name === 'TodoWrite' && Array.isArray(input.todos)) return `${input.todos.length} todos`
   if (name === 'AskUserQuestion' && Array.isArray(input.questions)) return str((input.questions[0] as { question?: unknown })?.question) ?? 'question'
+  if (name === SANDBOX_NETWORK) return str(input.host) ?? 'a website'
   if (name === 'ExitPlanMode') return 'plan ready for review'
   if (name === 'ApplyPatch' && Array.isArray(input.changes)) {
     const paths = (input.changes as { path?: unknown }[]).map((c) => str(c.path) ?? '?')

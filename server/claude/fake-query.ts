@@ -134,6 +134,15 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       yield* say(`msg_${t}b`, d.behavior === 'allow' ? 'Replicas are now 3.' : "Okay — I won't edit it.")
     }
 
+    /** a command in the sandbox that wants a website */
+    async function* websiteTurn(t: number): AsyncGenerator<SDKMessage> {
+      const toolUseId = `toolu_site_${t}`
+      yield toolUse(`msg_${t}a`, toolUseId, 'Bash', { command: 'curl -sI https://example.com | head -1' })
+      const d = await ask('SandboxNetworkAccess', { host: 'example.com' }, `net_${t}`, undefined, [{ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: [{ toolName: 'WebFetch', ruleContent: 'domain:example.com' }] }])
+      yield toolResult(toolUseId, d.behavior === 'allow' ? 'HTTP/2 200' : 'curl: (7) CONNECT tunnel failed, response 403')
+      yield* say(`msg_${t}b`, d.behavior === 'allow' ? 'The site answers.' : 'The sandbox kept the command from that site.')
+    }
+
     async function* taskTurn(t: number): AsyncGenerator<SDKMessage> {
       const toolUseId = `toolu_task_${t}`
       const taskId = `task_${t}`
@@ -249,6 +258,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       }
       if (lower.includes('ask me')) yield* askQuestion(t)
       else if (lower.includes('sign in')) yield* formTurn(t)
+      else if (lower.includes('website')) yield* websiteTurn(t)
       else if (lower.includes('build')) {
         yield* buildTurn(t)
         if (backgrounded.has(`toolu_build_${t}`)) return

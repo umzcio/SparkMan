@@ -64,6 +64,7 @@ import type { ModelFacts } from './claude/models.ts'
 import type { PastSessions } from './claude/past.ts'
 import { isPictureName } from './claude/pictures.ts'
 import type { Terminals } from './claude/terminals.ts'
+import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
@@ -88,8 +89,8 @@ export interface AppConfig {
   allowBypass?: boolean
   /** sessions that ended, from Claude Code's history */
   past?: PastSessions
-  /** why Claude Code's sandbox can't work here; null when it can */
-  sandboxProblem?: () => Promise<string | null>
+  /** whether Claude Code's sandbox works here */
+  sandbox?: () => Promise<SandboxState>
   /** Tailscale logins allowed to use the agent (lower-case). Empty = no tailnet access. */
   allowedUsers: string[]
   defaultCwd: string
@@ -328,8 +329,11 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     })
 
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
-    const sandboxOff = async () => (base === '/api/claude' && (await cfg.sandboxProblem?.())) || undefined
-    app.get(`${base}/health`, async (c) => c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, sandboxOff: await sandboxOff() }))
+    const sandbox = async (): Promise<SandboxState> => (base === '/api/claude' && (await cfg.sandbox?.())) || {}
+    app.get(`${base}/health`, async (c) => {
+      const { off, note } = await sandbox()
+      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, sandboxOff: off, sandboxNote: note })
+    })
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
     const BYPASS_OFF = `${agent.optInLabel} is disabled on this host (set SPARKMAN_ALLOW_BYPASS=1 to enable it).`
@@ -360,7 +364,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       if (body.profile !== undefined && !profiles?.list().some((p) => p.name === body.profile)) return c.json({ error: 'No such profile on this host' }, 400)
       const optionsError = validateOptions(body.options)
       if (optionsError) return c.json({ error: optionsError }, 400)
-      const noSandbox = body.options?.sandbox ? await sandboxOff() : undefined
+      const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
       if (noSandbox) return c.json({ error: `The sandbox isn’t available: ${noSandbox}` }, 400)
       const session = store.create(body)
       return c.json(session.summary, 201)

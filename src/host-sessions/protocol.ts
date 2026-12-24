@@ -478,6 +478,8 @@ export interface HealthResponse {
   allowBypass: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string
+  /** Claude: they can, but the administrator should look at this */
+  sandboxNote?: string
 }
 
 export const isClaudeMode = (v: unknown): v is ClaudeMode => CLAUDE_MODES.some((m) => m.value === v)

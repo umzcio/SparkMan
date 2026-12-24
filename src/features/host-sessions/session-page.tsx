@@ -500,7 +500,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
           </Card>
         </div>
       </PageBody>
-      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} creating={create.isPending} onCreate={(b) => create.mutate(b)} />
+      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending} onCreate={(b) => create.mutate(b)} />
     </>
   )
 }
