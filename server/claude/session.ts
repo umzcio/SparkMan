@@ -535,7 +535,10 @@ export class ClaudeSession implements HostSession {
           }
           // Claude Code reports a turn that was stopped as one that failed
           if (ev.kind === 'error' && this.stopping && msg.type === 'result') continue
-          if (ev.kind === 'turn_end') this.stopping = false
+          if (ev.kind === 'turn_end') {
+            if (this.stopping) ev.stopped = true
+            this.stopping = false
+          }
           if (ev.kind === 'task') {
             if (ev.status === 'running') this.runningTasks.set(ev.taskId, ev.description || this.runningTasks.get(ev.taskId) || '')
             else this.runningTasks.delete(ev.taskId)

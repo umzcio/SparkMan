@@ -90,6 +90,13 @@ interface Running extends SessionFile {
 /** in a terminal, with somebody at it */
 const isPersons = (s: SessionFile): boolean => (s.kind ?? 'interactive') === 'interactive'
 
+const titleOf = (s: SessionFile): string => s.name?.trim() || path.basename(s.cwd) || s.cwd
+
+const stateOf = (s: SessionFile): Pick<TerminalSession, 'state' | 'since'> => ({
+  state: s.status === 'busy' ? 'working' : s.status === 'shell' ? 'background' : s.status === 'waiting' ? 'waiting' : 'idle',
+  since: s.statusUpdatedAt ?? s.updatedAt ?? s.startedAt ?? 0,
+})
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const AGENT_ID = /^[\w-]{1,80}$/
 
@@ -247,23 +254,22 @@ export class Terminals {
     const tmux = tmuxOf(s.tmux)
     return {
       id: s.sessionId,
-      title: s.name?.trim() || path.basename(s.cwd) || s.cwd,
+      title: titleOf(s),
       profile: s.profile,
       cwd: s.cwd,
       ...(tmux ? { tmux } : {}),
-      state: s.status === 'busy' ? 'working' : s.status === 'shell' ? 'background' : s.status === 'waiting' ? 'waiting' : 'idle',
-      since: s.statusUpdatedAt ?? s.updatedAt ?? s.startedAt ?? 0,
+      ...stateOf(s),
       subagents: this.subagents(s.sessionId, s.startedAt ?? 0).filter((a) => a.state === 'running').length,
       taking: this.waiting.has(s.sessionId) || this.moving.has(s.sessionId),
     }
   }
 
-  /** Every session a process on this host has open, also those that aren't in a terminal. */
   /** Is there a conversation by this name in a history on this host? */
   knows(id: string): boolean {
     return this.transcript(id) !== null
   }
 
+  /** Every session a process on this host has open, also those that aren't in a terminal. */
   open(): Set<string> {
     return new Set(this.running().map((s) => s.sessionId))
   }
@@ -273,6 +279,19 @@ export class Terminals {
       .filter(isPersons)
       .map((s) => this.toSession(s))
       .sort((a, b) => a.title.localeCompare(b.title))
+  }
+
+  /** What the sessions in `list()` are doing, without a look at their subagents: cheap enough to ask all the time. */
+  states(): Array<Pick<TerminalSession, 'id' | 'title' | 'state' | 'since'> & { startedAt: number }> {
+    return this.running()
+      .filter(isPersons)
+      .map((s) => ({ id: s.sessionId, title: titleOf(s), ...stateOf(s), startedAt: s.startedAt ?? 0 }))
+  }
+
+  /** Where a conversation is written down; null when nothing has been said in it. */
+  transcriptFile(id: string): string | null {
+    const base = this.transcript(id)
+    return base && `${base}.jsonl`
   }
 
   /** Tells about every change in `list()`, soon after it happens; returns how to stop that. */

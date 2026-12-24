@@ -11,6 +11,10 @@ import { FleetMcp } from './claude/fleet-mcp.ts'
 import { FLEET_SERVER, FLEET_TOOLS, TERMINAL_SERVER, fleetServer, fleetView } from './claude/fleet-tools.ts'
 import { checkSandbox, type SandboxState } from './claude/sandbox.ts'
 import { PromptStore } from './host-sessions/prompts.ts'
+import { IncidentNotices } from './notices/incidents.ts'
+import { Notices } from './notices/notices.ts'
+import { ownSessions, watchTerminals } from './notices/sessions.ts'
+import { NoticeStore } from './notices/store.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
@@ -91,8 +95,10 @@ const claudeBin = () => {
 
 // what Claude can look up here: the fleet as SparkMan's pages show it, read-only
 const claudeTools = () => (fleet && env.SPARKMAN_CLAUDE_TOOLS !== '0' ? { server: FLEET_SERVER, make: () => fleetServer(fleetView(fleet)), allowed: FLEET_TOOLS } : null)
-const store = new SessionStore({ dir: dataDir, queryFn, executable: claudeBin, tools: claudeTools, terminalTools: TERMINAL_SERVER, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+const notices = new Notices(new NoticeStore(path.join(dataDir, 'notices.json')))
+const store: SessionStore = new SessionStore({ dir: dataDir, onEvent: ownSessions('/claude', notices, (id) => store.activity(id).tasks), queryFn, executable: claudeBin, tools: claudeTools, terminalTools: TERMINAL_SERVER, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 const stopWatching = keepApart(store, terminals)
+const terminalNotices = watchTerminals(terminals, notices)
 const claudeModels = createModelFacts({ queryFn, profiles: claudeProfiles, cwd: defaultCwd, executable: claudeBin })
 
 // Codex on the host: one shared `codex app-server`, sessions stored next to Claude's
@@ -101,6 +107,7 @@ const codexHost = codexBin ? new CodexHost(fake ? createFakeAppServer({ delayMs:
 const codexStore = codexHost
   ? new SessionStore({
       dir: path.join(dataDir, 'codex'),
+      onEvent: ownSessions('/codex', notices, () => 0),
       defaultCwd,
       defaultMode: 'auto',
       allowBypass,
@@ -136,6 +143,8 @@ const fleet = fleetCfg
         : {}),
     })
   : null
+const incidentNotices = new IncidentNotices(notices)
+if (fleet) fleet.alerts.opened = (incident) => incidentNotices.opened(incident)
 fleet?.start()
 
 // Username/password sign-in: on whenever the users file exists (pnpm user:set creates it); off in fake/e2e runs.
@@ -156,7 +165,7 @@ const sandboxState = () => {
 
 // the same for Claude Code in the terminals of this host, once `pnpm claude:tools on` told it where
 const fleetMcp = fleet && !fake ? new FleetMcp({ dir: dataDir, port, make: () => (claudeTools() ? fleetServer(fleetView(fleet), { terminal: true }) : null) }) : undefined
-const app = createApp({ fleetMcp, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -176,6 +185,8 @@ function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
   stopWatching()
+  terminalNotices.stop()
+  incidentNotices.stop()
   terminals.close()
   store.closeAll()
   fleet?.stop()

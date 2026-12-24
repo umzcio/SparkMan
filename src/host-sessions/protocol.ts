@@ -157,7 +157,7 @@ export type AgentEvent =
   | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny'; /** it won't be asked again */ always?: boolean }
   | { kind: 'mode'; mode: HostMode }
   | { kind: 'status'; state: SessionState }
-  | { kind: 'turn_end'; costUsd: number; durationMs: number; isError: boolean; numTurns: number; /** Codex: tokens used by the thread so far (no dollar cost on a ChatGPT plan) */ tokens?: number }
+  | { kind: 'turn_end'; costUsd: number; durationMs: number; isError: boolean; numTurns: number; /** somebody stopped it */ stopped?: boolean; /** Codex: tokens used by the thread so far (no dollar cost on a ChatGPT plan) */ tokens?: number }
   | { kind: 'error'; message: string }
   | { kind: 'thinking'; messageId: string; text: string }
   | { kind: 'tool_progress'; toolUseId: string; elapsedSeconds: number }

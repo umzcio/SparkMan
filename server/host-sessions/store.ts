@@ -29,6 +29,8 @@ export interface StoreOptions {
   tools?: () => OwnTools | null
   /** Claude: the MCP server that has the same ones for terminals */
   terminalTools?: string
+  /** hears everything that is kept of a conversation, as it is said */
+  onEvent?: (session: SessionSummary, env: EventEnvelope) => void
   now?: () => number
 }
 
@@ -252,7 +254,11 @@ export class SessionStore {
   private makeSession(summary: SessionSummary, events: EventEnvelope[], resumable: boolean): HostSession {
     const hooks: SessionHooks = {
       now: this.opts.now,
-      persist: (id, env) => appendFileSync(this.logPath(id), `${JSON.stringify(env)}\n`),
+      persist: (id, env) => {
+        appendFileSync(this.logPath(id), `${JSON.stringify(env)}\n`)
+        const its = this.index.get(id)
+        if (its) this.opts.onEvent?.(its, env)
+      },
       onChange: () => this.saveIndex(),
     }
     let session: HostSession

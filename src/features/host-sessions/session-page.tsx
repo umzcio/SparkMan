@@ -20,6 +20,7 @@ import { ChatScroll } from './chat-scroll'
 import { Composer, type MenuCommand } from './composer'
 import { MessageBoxProvider, useTakeBack } from './message-box'
 import { ModePicker } from './mode-picker'
+import { MuteButton } from './mute-button'
 import { NewSessionDialog } from './new-session-dialog'
 import { PastList, PastPanel, usePast } from './past-panel'
 import { ProfilePicker, useProfiles } from './profile-picker'
@@ -425,6 +426,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
         health.data && (
           <>
             {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
+            {sessionId && <MuteButton sessionId={sessionId} className="hidden sm:inline-flex" />}
             <Prompts />
             <Button size="sm" onClick={() => setNewOpen(true)} aria-label="New session">
               <Plus />

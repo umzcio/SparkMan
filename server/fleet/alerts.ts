@@ -198,6 +198,8 @@ export class AlertEngine {
   private onChange: () => void
   /** nodes in maintenance: no new incidents, open ones close */
   muted: (nodeId: string) => boolean = () => false
+  /** hears about every incident that opens */
+  opened: (incident: Incident) => void = () => undefined
 
   constructor(db: FleetDb, onChange: () => void, now: () => number = Date.now) {
     this.db = db
@@ -304,9 +306,11 @@ export class AlertEngine {
   private openIncident(ruleId: string, severity: IncidentSeverity, nodeId: string | null, title: string, detail: string, key?: string): void {
     const now = this.now()
     const id = `inc-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-    this.save({ id, ...(key !== undefined && { key }), title, severity, status: 'ongoing', nodeId, ruleId, startedAt: now, resolvedAt: null, timeline: [{ ts: now, text: detail }] })
+    const incident: Incident = { id, ...(key !== undefined && { key }), title, severity, status: 'ongoing', nodeId, ruleId, startedAt: now, resolvedAt: null, timeline: [{ ts: now, text: detail }] }
+    this.save(incident)
     this.db.addActivity('alert', `${title}: ${detail}`, nodeId)
     this.onChange()
+    this.opened(incident)
   }
 
   private resolve(inc: Incident, why: string): void {

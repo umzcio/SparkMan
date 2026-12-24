@@ -18,12 +18,11 @@ import { stagger } from '@/lib/motion'
 import { StatusLine } from '@/components/status-line'
 import { useAlertsStatus } from '@/features/status/page-status'
 
-export function AlertsPage() {
+export function AlertsPage({ openId, onOpen }: { openId: string | null; onOpen: (id: string | null) => void }) {
   const status = useAlertsStatus()
   const incidents = useIncidents()
   const rules = useAlertRules()
   const setRule = useSetRuleEnabled()
-  const [openId, setOpenId] = useState<string | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
   const [all, setAll] = useState(false)
   const now = Date.now()
@@ -66,11 +65,11 @@ export function AlertsPage() {
                         tabIndex={0}
                         role="button"
                         aria-label={`Open incident: ${i.title}`}
-                        onClick={() => setOpenId(i.id)}
+                        onClick={() => onOpen(i.id)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault()
-                            setOpenId(i.id)
+                            onOpen(i.id)
                           }
                         }}
                       >
@@ -146,7 +145,7 @@ export function AlertsPage() {
           </QueryState>
         </Card>
       </PageBody>
-      <IncidentSheet incident={open} onClose={() => setOpenId(null)} />
+      <IncidentSheet incident={open} onClose={() => onOpen(null)} />
       {editing && <LimitsDialog key={editing.id} rule={editing} onClose={() => setEditId(null)} />}
     </>
   )

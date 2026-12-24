@@ -5,9 +5,11 @@ import { PageBody, PageHeader } from '@/components/page-header'
 import { BrandFigure } from '@/components/brand-mark'
 import { EmptyState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
+import { useNotices } from '@/notices/use-notices'
 
 function RootLayout() {
   useClientEvents()
+  useNotices()
   return <AppShell />
 }
 

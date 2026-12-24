@@ -1,0 +1,94 @@
+import { useMutation, useQueries } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { claudeApi, codexApi } from '@/host-sessions/session-api'
+import { noticesApi } from '@/notices/api'
+import { setNoticesHere, useNoticesHere, type Here } from '@/notices/here'
+import type { NOTICE_SWITCHES } from '@/notices/protocol'
+import { useNoticeSettings } from '@/notices/use-notice-settings'
+import { QueryState } from '@/components/query-state'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
+import { Group, Row } from './row'
+
+const onError = (e: Error) => toast.error(e.message)
+
+const HERE: Record<Here, string> = {
+  app: 'They arrive as long as the app is running, also with its window closed. How they look and sound is up to macOS: System Settings > Notifications > SparkMan.',
+  on: 'They arrive while SparkMan is open in a tab, also in the background.',
+  off: 'They arrive while SparkMan is open in a tab, also in the background.',
+  blocked: 'This browser was told not to show any from SparkMan. Allow them in its settings for this site first.',
+  unsupported: 'Not on this device: phones and tablets stop a page as soon as it’s in the background, and some browsers have none.',
+}
+
+const SWITCHES: Array<{ key: (typeof NOTICE_SWITCHES)[number]; label: string; hint: string }> = [
+  { key: 'answer', label: 'An answer to you', hint: 'Claude or Codex answered your message, and once more when everything it started for that is done. What it does by itself stays silent.' },
+  { key: 'asks', label: 'It needs you', hint: 'A question, or something that waits for your OK.' },
+  { key: 'failed', label: 'It stopped with an error', hint: 'A limit was reached, a login ran out, or the connection broke for good.' },
+  { key: 'critical', label: 'Critical incidents', hint: 'Several that open within two minutes of each other ring once.' },
+  { key: 'warning', label: 'Warnings', hint: 'Incidents that can wait, such as a disk that fills up.' },
+]
+
+function Muted({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => void }) {
+  const names = useQueries({
+    queries: [
+      { queryKey: ['claude', 'sessions'], queryFn: claudeApi.listSessions, retry: false },
+      { queryKey: ['claude', 'terminals'], queryFn: claudeApi.terminals, retry: false },
+      { queryKey: ['codex', 'sessions'], queryFn: codexApi.listSessions, retry: false },
+    ],
+    combine: (all) => new Map(all.flatMap((q) => (q.data ?? []).map((s) => [s.id, s.title] as const))),
+  })
+  return (
+    <Group title="Silent conversations">
+      {ids.map((id) => (
+        <Row key={id} label={names.get(id) ?? `A conversation that ended (${id.slice(0, 8)})`}>
+          <Button size="sm" variant="outline" onClick={() => onChange(ids.filter((x) => x !== id))}>
+            Unmute
+          </Button>
+        </Row>
+      ))}
+    </Group>
+  )
+}
+
+export function Notifications() {
+  const here = useNoticesHere()
+  const { settings, change } = useNoticeSettings()
+  const test = useMutation({ mutationFn: noticesApi.test, onError })
+  return (
+    <>
+      <Group title="Here">
+        <Row label={here === 'app' ? 'Notifications in this app' : 'Notifications in this browser'} htmlFor="notices-here" hint={HERE[here]}>
+          {here === 'app' ? (
+            <Badge variant="outline" className="border-brand/40 text-brand">from the app</Badge>
+          ) : (
+            <Switch id="notices-here" checked={here === 'on'} disabled={here === 'blocked' || here === 'unsupported'} onCheckedChange={(on) => void setNoticesHere(on)} />
+          )}
+        </Row>
+        {(here === 'on' || here === 'app') && (
+          <Row label="Try it" hint="Goes to every app and browser that has them on.">
+            <Button size="sm" variant="outline" onClick={() => test.mutate()} disabled={test.isPending}>
+              Send a test
+            </Button>
+          </Row>
+        )}
+      </Group>
+      <QueryState query={settings} skeleton={<Skeleton className="h-80" />}>
+        {(s) => (
+          <>
+            <Group title="What to tell you, on every device">
+              {SWITCHES.map(({ key, label, hint }) => (
+                <Row key={key} label={label} hint={hint} htmlFor={`notices-${key}`}>
+                  <Switch id={`notices-${key}`} checked={s[key]} onCheckedChange={(on) => change({ [key]: on })} />
+                </Row>
+              ))}
+            </Group>
+            {s.muted.length > 0 && <Muted ids={s.muted} onChange={(muted) => change({ muted })} />}
+            <p className="px-1 text-xs text-muted-foreground">Nothing rings for a conversation you’re looking at. To silence one for good, open it and click the bell at the top.</p>
+          </>
+        )}
+      </QueryState>
+    </>
+  )
+}

@@ -72,6 +72,8 @@ import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
+import type { Notices } from './notices/notices.ts'
+import { mountNotices } from './notices/routes.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
@@ -94,6 +96,8 @@ export interface AppConfig {
   allowBypass?: boolean
   /** texts to write from, for every agent here */
   prompts?: PromptStore
+  /** what somebody who isn't looking is told */
+  notices?: Notices
   /** sessions that ended, from Claude Code's history */
   past?: PastSessions
   /** whether Claude can look things up in SparkMan */
@@ -878,6 +882,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
   if (cfg.prompts) mountPrompts(cfg.prompts)
+  if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator
   else app.get('/api/fleet/health', (c) => c.json({ ok: true, live: [] }))

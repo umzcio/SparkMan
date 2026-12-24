@@ -13,6 +13,14 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- **Notifications.** SparkMan calls you when Claude or Codex has answered your message (and once more when everything it
+  started for that is done), when one needs you, when one stops with an error, and when a critical incident opens; several
+  that open within two minutes ring once. That covers sessions in terminals, too. Nothing rings for what you are looking at,
+  or for what Claude does by itself. A click opens the conversation or the incident. Browsers show them while SparkMan is
+  open in a tab, once they are switched on under **Settings > Notifications**, where each kind can also be switched off;
+  warnings are off at first. The bell at the top of a conversation silences just that one. For other programs:
+  `GET /api/notices/stream` (server-sent events), `GET` and `PUT /api/notices/settings`, `POST /api/notices/test`.
+- Alerts: an open incident has an **address of its own** (`/alerts?incident=…`), so it can be linked to, and Back closes it.
 - Alerts: **Explain** on every incident, in the list and in its details. Claude looks up the logs, jobs, temperatures and
   other incidents from that time and says in a few lines what happened, how sure that is, and what to do. This opens a
   session on the Claude page, where you can ask on. It has SparkMan's five lookups and nothing else: no commands, no files,

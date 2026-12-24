@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Sun, type LucideIcon } from 'lucide-react'
+import { Bell, FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Sun, type LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
 import { claudeApi, codexApi } from '@/host-sessions/session-api'
@@ -17,8 +17,6 @@ import { QueryState } from '@/components/query-state'
 import { TempUnitToggle } from '@/components/temp-unit-toggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -27,9 +25,12 @@ import { getSession, signOut } from '@/features/auth/login-screen'
 import { useFleetDataSource, useSimulatorOn } from '@/lib/data-source'
 import { cn } from '@/lib/utils'
 import { useLocalSetting } from '@/lib/use-local-setting'
+import { Notifications } from './notifications'
+import { Group, Row } from './row'
 
 export const SETTINGS_SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette, blurb: 'How SparkMan looks in this browser.' },
+  { id: 'notifications', label: 'Notifications', icon: Bell, blurb: 'When SparkMan calls you while you’re doing something else.' },
   { id: 'fleet', label: 'Fleet connection', icon: Network, blurb: 'How SparkMan reaches the Sparks: agentless, over SSH, reading the DGX Spark manageability tools’ JSON.' },
   { id: 'gateway', label: 'Gateway', icon: Plug, blurb: 'Defaults for the OpenAI-compatible endpoint your coding agents point at.' },
   { id: 'claude-codex', label: 'Claude & Codex', icon: KeyRound, blurb: 'Claude Code and Codex running on this SparkMan host, and who may use them.' },
@@ -40,30 +41,6 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id']
 
 const NONE = '__none__'
-
-/** One setting: what it is (and why) on the left, the control on the right. */
-function Row({ label, hint, htmlFor, children, stack = false }: { label: string; hint?: ReactNode; htmlFor?: string; children: ReactNode; stack?: boolean }) {
-  return (
-    <div className={cn('flex flex-col gap-3 px-5 py-4', !stack && 'sm:flex-row sm:items-center sm:justify-between sm:gap-8')}>
-      <div className="min-w-0">
-        <Label htmlFor={htmlFor} className="text-sm font-medium">
-          {label}
-        </Label>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      <div className={cn('shrink-0', stack && 'w-full')}>{children}</div>
-    </div>
-  )
-}
-
-function Group({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      {title && <h3 className="px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>}
-      <Card className="gap-0 divide-y py-0">{children}</Card>
-    </section>
-  )
-}
 
 const Mono = ({ children }: { children: ReactNode }) => <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{children}</code>
 
@@ -346,6 +323,7 @@ function About() {
 
 const BODY: Record<SettingsSection, () => ReactNode> = {
   appearance: Appearance,
+  notifications: Notifications,
   fleet: Fleet,
   gateway: Gateway,
   'claude-codex': ClaudeAndCodex,
