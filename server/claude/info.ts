@@ -1,5 +1,5 @@
-import type { McpServerStatus, RewindFilesResult, SDKControlGetContextUsageResponse, SDKControlGetUsageResponse, SDKControlInitializeResponse, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { Capabilities, ContextUsage, Effort, McpServerInfo, ModelOption, PlanUsage, RewindResult, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
+import type { McpServerStatus, PermissionUpdate, RewindFilesResult, SDKControlGetContextUsageResponse, SDKControlGetUsageResponse, SDKControlInitializeResponse, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import type { AlwaysAllow, Capabilities, ContextUsage, Effort, McpServerInfo, ModelOption, PlanUsage, RewindResult, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
 
 /** Maps from Agent SDK control-API shapes to the UI wire protocol (keeps SDK types off the wire). */
 
@@ -112,3 +112,23 @@ export const toRewind = (r: RewindFilesResult): RewindResult => ({
   insertions: r.insertions ?? 0,
   deletions: r.deletions ?? 0,
 })
+
+/** What a permission request says can be allowed for good: how to show it, and what to answer for that. */
+export function toAlways(suggestions: PermissionUpdate[] = []): { offer: AlwaysAllow; updates: PermissionUpdate[] } | null {
+  const rules = suggestions.flatMap((u) => (u.type === 'addRules' && u.behavior === 'allow' ? [u] : []))
+  const directories = suggestions.flatMap((u) => (u.type === 'addDirectories' ? [u] : []))
+  // a rule says what was asked for; a mode beside it would allow much more
+  const edits = rules.length > 0 ? [] : suggestions.flatMap((u) => (u.type === 'setMode' && u.mode === 'acceptEdits' ? [u] : []))
+  const updates = [...rules, ...directories, ...edits]
+  if (updates.length === 0) return null
+  const to = new Set(updates.map((u) => u.destination))
+  return {
+    updates,
+    offer: {
+      rules: rules.flatMap((u) => u.rules.map((r) => (r.ruleContent === undefined ? r.toolName : r.toolName === 'Bash' ? r.ruleContent : `${r.toolName}(${r.ruleContent})`))),
+      directories: directories.flatMap((u) => u.directories),
+      edits: edits.length > 0,
+      lasts: to.has('userSettings') ? 'host' : to.has('localSettings') || to.has('projectSettings') ? 'folder' : 'session',
+    },
+  }
+}

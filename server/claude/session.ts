@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { CanUseTool, PermissionResult, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, ElicitationResult, OnElicitation, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import {
+  ELICITATION,
   isClaudeMode,
   isLiveOnly,
   type AgentEvent,
@@ -19,7 +20,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '../../src/host-sessions/protocol.ts'
-import { toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
+import { toAlways, toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
 import { mkdirSync } from 'node:fs'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession } from '../host-sessions/host-session.ts'
@@ -51,6 +52,10 @@ export interface SessionDeps {
 interface Pending {
   resolve: (r: PermissionResult) => void
   input: Record<string, unknown>
+  /** the subagent that asks */
+  agentId?: string
+  /** what is allowed for good when somebody wants that */
+  always?: PermissionUpdate[]
 }
 
 const DENIED_BY_OPERATOR = 'Denied by the operator in SparkMan.'
@@ -153,20 +158,24 @@ export class ClaudeSession implements HostSession {
     const p = this.pending.get(requestId)
     if (!p) return false
     this.pending.delete(requestId)
-    this.emit({ kind: 'permission_resolved', requestId, behavior: body.behavior })
+    const always = (body.behavior === 'allow' && body.always && p.always) || []
+    // accepting every edit is a mode, too
+    const mode = body.mode ?? (always.some((u) => u.type === 'setMode') ? 'acceptEdits' : undefined)
+    const updates: PermissionUpdate[] = [...always, ...(body.mode ? [{ type: 'setMode' as const, mode: body.mode, destination: 'session' as const }] : [])]
+    this.emit({ kind: 'permission_resolved', requestId, behavior: body.behavior, ...(always.length ? { always: true } : {}) })
     p.resolve(
       body.behavior === 'allow'
         ? {
             behavior: 'allow',
             updatedInput: body.updatedInput ?? p.input,
             // switch mode as part of the decision so it can't race the CLI's own mode change (plan approval)
-            ...(body.mode ? { updatedPermissions: [{ type: 'setMode', mode: body.mode, destination: 'session' }] } : {}),
+            ...(updates.length ? { updatedPermissions: updates } : {}),
           }
         : { behavior: 'deny', message: body.message?.trim() || DENIED_BY_OPERATOR },
     )
-    if (body.mode && body.behavior === 'allow') {
-      this.summary.mode = body.mode
-      this.emit({ kind: 'mode', mode: body.mode })
+    if (mode && body.behavior === 'allow') {
+      this.summary.mode = mode
+      this.emit({ kind: 'mode', mode })
       this.changed()
     }
     return true
@@ -229,8 +238,9 @@ export class ClaudeSession implements HostSession {
     this.changed()
   }
 
+  /** Stops the turn. Subagents in the background go on, and what they ask stays; each has its own way to stop it. */
   async interrupt(): Promise<void> {
-    this.denyAllPending('Interrupted by the operator.')
+    this.denyAllPending('Interrupted by the operator.', (p) => p.agentId === undefined || !this.runningTasks.has(p.agentId))
     if (this.query) await this.query.interrupt()
   }
 
@@ -273,6 +283,10 @@ export class ClaudeSession implements HostSession {
 
   async stopTask(taskId: string): Promise<void> {
     await this.ensureLive().stopTask(taskId)
+  }
+
+  async toBackground(toolUseId: string): Promise<boolean> {
+    return this.query !== null && (await this.query.backgroundTasks(toolUseId))
   }
 
   async rewind(userUuid: string, dryRun: boolean): Promise<RewindResult> {
@@ -333,16 +347,24 @@ export class ClaudeSession implements HostSession {
         allowDangerouslySkipPermissions: this.deps.allowBypass === true,
         includePartialMessages: true,
         promptSuggestions: true,
+        agentProgressSummaries: true,
+        perTaskStopAffordance: true,
         enableFileCheckpointing: true,
         thinking: { type: 'adaptive', display: this.summary.showThinking ? 'summarized' : 'omitted' },
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         settingSources: ['user', 'project', 'local'],
         canUseTool: this.canUseTool,
+        onElicitation: this.onElicitation,
         ...(env ? { env } : {}),
         ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
         ...(model ? { model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
         ...(options.maxBudgetUsd ? { maxBudgetUsd: options.maxBudgetUsd } : {}),
+        ...(options.tokenBudget ? { taskBudget: { total: options.tokenBudget } } : {}),
+        // Claude Code doesn't start with one that is the model itself
+        ...(options.fallbackModel && !model?.includes(options.fallbackModel) ? { fallbackModel: options.fallbackModel } : {}),
+        // a command it can't run in there still asks before it runs outside
+        ...(options.sandbox ? { sandbox: { enabled: true, autoAllowBashIfSandboxed: true, failIfUnavailable: true } } : {}),
         ...(directories.length ? { additionalDirectories: directories } : {}),
         ...(fork ?? (this.resumable ? { resume: this.id } : { sessionId: this.id })),
       },
@@ -435,8 +457,19 @@ export class ClaudeSession implements HostSession {
     }
   }
 
-  private canUseTool: CanUseTool = (toolName, input, { signal, toolUseID, decisionReason, agentID }) =>
-    new Promise<PermissionResult>((resolve) => {
+  private canUseTool: CanUseTool = (toolName, input, { signal, toolUseID, decisionReason, agentID, suggestions, suppressAlwaysAllowRule }) =>
+    this.ask({ toolName, input, toolUseId: toolUseID, signal, reason: decisionReason, agentId: agentID, always: suppressAlwaysAllowRule ? null : toAlways(suggestions) })
+
+  /** An MCP server needs something from the person: a form to fill in, or a page to open. */
+  private onElicitation: OnElicitation = async ({ serverName, message, mode, url, requestedSchema }, { signal }): Promise<ElicitationResult> => {
+    const input = { serverName, message, mode: mode ?? 'form', ...(url ? { url } : {}), ...(requestedSchema ? { schema: requestedSchema } : {}) }
+    const r = await this.ask({ toolName: ELICITATION, input, toolUseId: '', signal })
+    if (r.behavior === 'deny') return { action: 'decline' }
+    return { action: 'accept', ...(input.mode === 'form' ? { content: (r.updatedInput?.content ?? {}) as NonNullable<ElicitationResult['content']> } : {}) }
+  }
+
+  private ask({ toolName, input, toolUseId, signal, reason, agentId, always }: { toolName: string; input: Record<string, unknown>; toolUseId: string; signal: AbortSignal; reason?: string; agentId?: string; always?: ReturnType<typeof toAlways> }): Promise<PermissionResult> {
+    return new Promise<PermissionResult>((resolve) => {
       if (signal.aborted) {
         resolve({ behavior: 'deny', message: 'Request cancelled.' })
         return
@@ -449,21 +482,25 @@ export class ClaudeSession implements HostSession {
       }
       this.pending.set(requestId, {
         input,
+        ...(agentId ? { agentId } : {}),
+        ...(always ? { always: always.updates } : {}),
         resolve: (r) => {
           signal.removeEventListener('abort', onAbort)
           resolve(r)
         },
       })
       signal.addEventListener('abort', onAbort, { once: true })
-      this.emit({ kind: 'permission_request', requestId, toolUseId: toolUseID, toolName, input, ...(decisionReason ? { reason: decisionReason } : {}), ...(agentID ? { agentId: agentID } : {}) })
+      this.emit({ kind: 'permission_request', requestId, toolUseId, toolName, input, ...(reason ? { reason } : {}), ...(agentId ? { agentId } : {}), ...(always ? { always: always.offer } : {}) })
     })
+  }
 
-  private denyAllPending(message: string): void {
+  private denyAllPending(message: string, which: (p: Pending) => boolean = () => true): void {
     for (const [requestId, p] of this.pending) {
+      if (!which(p)) continue
+      this.pending.delete(requestId)
       this.emit({ kind: 'permission_resolved', requestId, behavior: 'deny' })
       p.resolve({ behavior: 'deny', message })
     }
-    this.pending.clear()
   }
 
   private setState(state: SessionState): void {

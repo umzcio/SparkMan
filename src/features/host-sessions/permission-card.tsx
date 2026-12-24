@@ -1,6 +1,6 @@
 import { Check, MessageCircleQuestion, NotebookPen, ShieldAlert, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import type { PermissionDecisionBody } from '@/host-sessions/protocol'
+import { useState } from 'react'
+import { ELICITATION, type AlwaysAllow } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -8,50 +8,33 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/utils'
 import { DiffView, fileEdits } from './diff-view'
+import { ElicitationCard } from './elicitation-card'
 import { Markdown } from './markdown'
+import { iconCls, Shell, type CardProps } from './permission-shell'
 import { useProvider } from './providers'
 import { toolSummary } from './tool-info'
 
-export type Decide = (body: PermissionDecisionBody) => void
+const LASTS: Record<AlwaysAllow['lasts'], string> = { session: 'until this session ends', folder: 'in this folder from now on', host: 'everywhere on this host from now on' }
 
-interface CardProps {
-  toolName: string
-  input: Record<string, unknown>
-  reason?: string
-  /** the subagent that asks; the agent itself when left out */
-  subagent?: string
-  resolution?: 'allow' | 'deny'
-  pending: boolean
-  busy: boolean
-  onDecide: Decide
-}
-
-function Shell({ icon, title, pending, resolution, labels, children, actions }: { icon: ReactNode; title: string; pending: boolean; resolution?: 'allow' | 'deny'; labels?: [string, string]; children: ReactNode; actions: ReactNode }) {
-  const [allowLabel, denyLabel] = labels ?? ['Approved', 'Denied']
+/** What "don't ask again" would allow, in words. */
+function Always({ always }: { always: AlwaysAllow }) {
+  const parts = [
+    ...always.rules.map((r) => <code key={`r${r}`} className="rounded bg-surface-2 px-1 font-mono wrap-anywhere">{r}</code>),
+    ...(always.edits ? [<span key="edits">all edits</span>] : []),
+    ...always.directories.map((d) => (
+      <span key={`d${d}`}>
+        work in <code className="rounded bg-surface-2 px-1 font-mono wrap-anywhere">{d}</code>
+      </span>
+    )),
+  ]
   return (
-    <div className={cn('rounded-lg border px-3 py-2.5 text-sm transition-colors duration-300', pending ? 'attention-pulse border-level-warn/50 bg-level-warn/10' : 'bg-card')} data-testid="permission-card">
-      <div className="flex items-center gap-2">
-        {icon}
-        <span className="font-medium">{title}</span>
-        {!pending && (
-          <span className={cn('enter-fade ml-auto text-xs', resolution === 'allow' ? 'text-brand' : resolution === 'deny' ? 'text-level-error' : 'text-muted-foreground')}>
-            {resolution === 'allow' ? allowLabel : resolution === 'deny' ? denyLabel : 'Expired'}
-          </span>
-        )}
-      </div>
-      {children}
-      <div className="collapsible" data-open={pending} inert={!pending}>
-        <div>
-          <div className="flex flex-wrap gap-2 pt-2">{actions}</div>
-        </div>
-      </div>
-    </div>
+    <p className="mt-1.5 text-xs text-muted-foreground" data-testid="always">
+      {always.edits ? 'Allow all edits' : 'Don’t ask again'}: allows {parts.map((p, i) => [i === 0 ? '' : i === parts.length - 1 ? ' and ' : ', ', p])} {LASTS[always.lasts]}.
+    </p>
   )
 }
 
-const iconCls = (pending: boolean) => cn('size-4 shrink-0', pending ? 'text-level-warn' : 'text-muted-foreground')
-
-function ToolPermission({ toolName, input, reason, subagent, resolution, pending, busy, onDecide }: CardProps) {
+function ToolPermission({ toolName, input, reason, always, remembered, subagent, resolution, pending, busy, onDecide }: CardProps) {
   const { name, features } = useProvider()
   const edits = fileEdits(toolName, input)
   return (
@@ -60,12 +43,18 @@ function ToolPermission({ toolName, input, reason, subagent, resolution, pending
       title={`${subagent ? `Subagent “${subagent}”` : name} wants to use ${toolName}`}
       pending={pending}
       resolution={resolution}
+      labels={remembered ? ['Approved, won’t ask again', 'Denied'] : undefined}
       actions={
         <>
           <Button size="sm" onClick={() => onDecide({ behavior: 'allow' })} disabled={busy || !pending}>
             <Check />
             Approve
           </Button>
+          {always && (
+            <Button size="sm" variant="outline" onClick={() => onDecide({ behavior: 'allow', always: true })} disabled={busy || !pending}>
+              {always.edits ? 'Allow all edits' : 'Don’t ask again'}
+            </Button>
+          )}
           {features.approveForSession && (
             <Button size="sm" variant="outline" onClick={() => onDecide({ behavior: 'allow', forSession: true })} disabled={busy || !pending}>
               Always allow this session
@@ -84,6 +73,7 @@ function ToolPermission({ toolName, input, reason, subagent, resolution, pending
         <code className="mt-1.5 block overflow-x-auto whitespace-pre rounded bg-surface-2 px-2 py-1.5 font-mono text-xs">{toolSummary(toolName, input)}</code>
       )}
       {reason && <p className="mt-1 text-xs text-muted-foreground">{reason}</p>}
+      {pending && always && <Always always={always} />}
     </Shell>
   )
 }
@@ -214,6 +204,7 @@ function PlanPermission({ input, resolution, pending, busy, onDecide }: CardProp
 
 export function PermissionCard(props: CardProps) {
   if (props.toolName === 'AskUserQuestion') return <QuestionPermission {...props} />
+  if (props.toolName === ELICITATION) return <ElicitationCard {...props} />
   if (props.toolName === 'ExitPlanMode') return <PlanPermission {...props} />
   return <ToolPermission {...props} />
 }

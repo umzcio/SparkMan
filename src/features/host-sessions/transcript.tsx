@@ -120,6 +120,8 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             toolName={item.toolName}
             input={item.input}
             reason={item.reason}
+            always={item.always}
+            remembered={item.remembered}
             subagent={asker}
             resolution={item.resolution}
             pending={pending}
@@ -179,7 +181,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
 const NONE: Outgoing[] = []
 
 export function Transcript({
-  view, sending = NONE, since, readOnly = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent,
+  view, sending = NONE, since, readOnly = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground,
 }: {
   view: SessionView
   /** messages that aren't in the conversation yet */
@@ -194,6 +196,8 @@ export function Transcript({
   /** where the pictures and files of a message are, and those the agent looked at */
   fileUrl?: (name: string) => string
   onOpenAgent?: (id: string) => void
+  /** let a tool call go on in the background */
+  onBackground?: (toolUseId: string) => void
 } & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork'>) {
   const { Mark, name, features } = useProvider()
   const { items, showThinking } = view
@@ -235,7 +239,7 @@ export function Transcript({
     if (block.type === 'steps') {
       return (
         <div key={block.key} className={cn(fresh && 'enter-fade')}>
-          <Steps steps={block.steps} open={block.open} working={view.state === 'running'} last={last} agents={agentOf} fileUrl={fileUrl} onOpenAgent={onOpenAgent} />
+          <Steps steps={block.steps} open={block.open} working={view.state === 'running'} last={last} agents={agentOf} fileUrl={fileUrl} onOpenAgent={onOpenAgent} onBackground={onBackground} />
         </div>
       )
     }
@@ -285,7 +289,7 @@ export function Transcript({
       {working ? (
         <div className="enter-fade flex items-center gap-3 text-sm" data-testid="agent-working" role="status">
           <Mark className="spin-slow size-4" label={null} />
-          <span className="shimmer-text">Working…</span>
+          <span className="shimmer-text">{view.compacting ? 'Summarizing the conversation to make room…' : 'Working…'}</span>
           {since !== undefined && <Elapsed since={since} />}
         </div>
       ) : (

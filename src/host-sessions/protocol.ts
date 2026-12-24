@@ -53,10 +53,21 @@ export interface ClaudeProfile {
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
+/** Claude Code steps in with one of these while the session's own model is overloaded. */
+export const FALLBACK_MODELS = ['opus', 'sonnet', 'haiku'] as const
+export type FallbackModel = (typeof FALLBACK_MODELS)[number]
+/** What Claude Code loads at the start counts too, and that alone is about 20,000. */
+export const MIN_TOKEN_BUDGET = 50_000
+
 /** What a session starts with; only the effort can be changed later. */
 export interface SessionOptions {
   effort?: Effort
   maxBudgetUsd?: number
+  /** Claude: tokens the whole session should get by with. The model sees how many are left; nothing is cut off */
+  tokenBudget?: number
+  fallbackModel?: FallbackModel
+  /** Claude: commands only reach the folders and websites they are allowed to */
+  sandbox?: boolean
   additionalDirectories?: string[]
 }
 
@@ -87,6 +98,21 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export type TaskStatus = 'running' | 'completed' | 'failed' | 'stopped'
 export type NoticeLevel = 'info' | 'warning' | 'error'
 
+/** What Claude Code offers to allow from now on, so that it doesn't ask again. */
+export interface AlwaysAllow {
+  /** `git status`, `WebFetch(domain:example.com)` */
+  rules: string[]
+  /** folders it may work in */
+  directories: string[]
+  /** every edit in those and the session's own */
+  edits: boolean
+  /** until this session ends, for every session in this folder, or on this host */
+  lasts: 'session' | 'folder' | 'host'
+}
+
+/** The name an MCP server's request for input goes by among the permission requests. */
+export const ELICITATION = 'McpElicitation'
+
 export type AgentEvent =
   | { kind: 'session'; cwd: string; model: string; mode: HostMode; version: string }
   | { kind: 'user'; text: string; uuid?: string; images?: number; /** names the pictures were saved under */ pictures?: string[]; files?: AttachedFile[] }
@@ -94,8 +120,8 @@ export type AgentEvent =
   | { kind: 'assistant_text'; messageId: string; text: string }
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
   | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean; /** names of the pictures in it, which are asked for like those of a message */ pictures?: string[] }
-  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string }
-  | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny' }
+  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string; /** what can be allowed for good along with it */ always?: AlwaysAllow }
+  | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny'; /** it won't be asked again */ always?: boolean }
   | { kind: 'mode'; mode: HostMode }
   | { kind: 'status'; state: SessionState }
   | { kind: 'turn_end'; costUsd: number; durationMs: number; isError: boolean; numTurns: number; /** Codex: tokens used by the thread so far (no dollar cost on a ChatGPT plan) */ tokens?: number }
@@ -109,6 +135,8 @@ export type AgentEvent =
   | { kind: 'command_output'; text: string }
   | { kind: 'suggestion'; text: string }
   | { kind: 'commands_changed' }
+  /** the conversation is being summarized to make room */
+  | { kind: 'compacting'; on: boolean }
   | { kind: 'model'; model: string }
   /** how many tokens Claude's last answer took up, and how hard it thought; `tokens: null` until the next answer says */
   | { kind: 'context'; tokens: number | null; effort?: string }
@@ -123,7 +151,7 @@ export type AgentEvent =
 
 /** Live-only events reuse the current seq, are never persisted, and are never deduped by seq. */
 export const isLiveOnly = (e: AgentEvent): boolean =>
-  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'picked'
+  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'compacting' || e.kind === 'picked'
 
 export interface EventEnvelope {
   seq: number
@@ -284,6 +312,8 @@ export interface PermissionDecisionBody {
   mode?: ClaudeMode
   /** Codex: approve this and similar requests for the rest of the session */
   forSession?: boolean
+  /** Claude: allow what the request says can be allowed for good */
+  always?: boolean
 }
 
 // ---- capabilities & live info (pass-throughs of the Agent SDK control API) ----
@@ -435,6 +465,8 @@ export interface HealthResponse {
   fake: boolean
   defaultCwd: string
   allowBypass: boolean
+  /** Claude: programs a sandbox needs that this host doesn't have */
+  sandboxNeeds?: string[]
 }
 
 export const isClaudeMode = (v: unknown): v is ClaudeMode => CLAUDE_MODES.some((m) => m.value === v)

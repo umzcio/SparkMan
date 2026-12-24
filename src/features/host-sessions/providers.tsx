@@ -32,6 +32,10 @@ export interface AgentProvider {
     /** per-session budget and extra directories at start */
     budget: boolean
     additionalDirectories: boolean
+    /** a number of tokens the model paces itself by */
+    tokenBudget: boolean
+    fallbackModel: boolean
+    sandbox: boolean
     /** several logins on the host to choose from */
     profiles: boolean
     /** its sessions in terminals can be watched and moved, and its subagents read along with */
@@ -56,7 +60,7 @@ export const CLAUDE: AgentProvider = {
     action: 'Enable bypass',
   },
   defaultMode: 'default',
-  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, approveForSession: false, budget: true, additionalDirectories: true, profiles: true, terminals: true },
+  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true },
   setupHint: 'On the SparkMan host run pnpm server (or pnpm start), then reload.',
 }
 
@@ -75,7 +79,7 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
-  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, approveForSession: true, budget: false, additionalDirectories: false, profiles: false, terminals: false },
+  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
 }
 

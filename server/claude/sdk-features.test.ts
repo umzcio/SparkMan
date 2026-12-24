@@ -302,3 +302,78 @@ describe('review hardening', () => {
     expect(kinds).not.toContain('checkpoint')
   })
 })
+
+describe('allowing something for good', () => {
+  it('offers what Claude Code suggests, and answers with it', async () => {
+    const s = makeStore().create()
+    const asked = waitFor(s, 'permission_request')
+    s.send('hi')
+    const { event } = await asked
+    expect(event.always).toMatchObject({ directories: [], edits: false, lasts: 'folder' })
+    expect(event.always?.rules).toHaveLength(1)
+    const resolved = waitFor(s, 'permission_resolved')
+    const first = idle(s)
+    s.decide(event.requestId, { behavior: 'allow', always: true })
+    expect((await resolved).event).toMatchObject({ behavior: 'allow', always: true })
+    await first
+    const again = idle(s)
+    s.send('hi')
+    expect((await again).seen.map((e) => e.event.kind)).not.toContain('permission_request')
+  })
+
+  it('asks again after a plain yes', async () => {
+    const s = makeStore().create()
+    const asked = waitFor(s, 'permission_request')
+    s.send('hi')
+    const first = idle(s)
+    s.decide((await asked).event.requestId, { behavior: 'allow' })
+    await first
+    const again = waitFor(s, 'permission_request')
+    s.send('hi')
+    await again
+  })
+})
+
+describe('what an MCP server asks for', () => {
+  it('goes to the person as a form, and back as its answer', async () => {
+    const s = makeStore().create()
+    const asked = waitFor(s, 'permission_request')
+    s.send('sign in')
+    const { event } = await asked
+    expect(event).toMatchObject({ toolName: 'McpElicitation', input: { serverName: 'github', mode: 'form' } })
+    const said = waitFor(s, 'assistant_text')
+    s.decide(event.requestId, { behavior: 'allow', updatedInput: { content: { project: 'x' } } })
+    expect((await said).event.text).toContain('{"project":"x"}')
+  })
+
+  it('is declined with a no', async () => {
+    const s = makeStore().create()
+    const asked = waitFor(s, 'permission_request')
+    s.send('sign in')
+    const said = waitFor(s, 'assistant_text')
+    s.decide((await asked).event.requestId, { behavior: 'deny' })
+    expect((await said).event.text).toContain('won’t')
+  })
+})
+
+describe('work in the background', () => {
+  it('lets a command go on beside the conversation, and only then counts it as a task', async () => {
+    const s = makeStore(createFakeQuery({ delayMs: 5 })).create()
+    const started = waitFor(s, 'tool_use')
+    s.send('build')
+    const { event } = await started
+    await new Promise((r) => setTimeout(r, 30))
+    const task = waitFor(s, 'task', (e) => e.status === 'running')
+    expect(await s.toBackground(event.toolUseId)).toBe(true)
+    const { seen } = await task
+    expect(seen.filter((e) => e.event.kind === 'task')).toHaveLength(1)
+    expect(await s.toBackground('toolu_gone')).toBe(false)
+  })
+
+  it('says while the conversation is summarized', async () => {
+    const s = makeStore().create()
+    const done = waitFor(s, 'compacting', (e) => !e.on)
+    s.send('/compact')
+    expect((await done).seen.some((e) => e.event.kind === 'compacting' && e.event.on)).toBe(true)
+  })
+})

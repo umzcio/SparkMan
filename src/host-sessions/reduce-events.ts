@@ -1,11 +1,11 @@
-import { isLiveOnly, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
+import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
 
 export type TranscriptItem =
   | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean }
   | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean }
   | { type: 'thinking'; key: string; text: string }
   | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean; pictures?: string[] }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
-  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; resolution?: 'allow' | 'deny' }
+  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; always?: AlwaysAllow; resolution?: 'allow' | 'deny'; /** allowed for good */ remembered?: boolean }
   | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number }
   | { type: 'error'; key: string; message: string }
   | { type: 'notice'; key: string; level: NoticeLevel; source: string; text: string }
@@ -42,6 +42,8 @@ export interface SessionView {
   queued: string[]
   /** follow-up Claude suggests after a turn (cleared when you send) */
   suggestion: string | null
+  /** the conversation is being summarized to make room */
+  compacting: boolean
   /** bumps when the session's slash commands change */
   commandsVersion: number
   /** assistant uuid of the last completed turn, waiting for its turn_end */
@@ -66,6 +68,7 @@ export function initialView(summary: SessionSummary): SessionView {
     tasks: [],
     queued: [],
     suggestion: null,
+    compacting: false,
     commandsVersion: 0,
     pendingCheckpoint: null,
   }
@@ -118,9 +121,9 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
         items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError, ...(ev.pictures ? { pictures: ev.pictures } : {}) }, ...(env.ts > 0 ? { endedAt: env.ts } : {}) } : i)),
       }
     case 'permission_request':
-      return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId })
+      return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId, always: ev.always })
     case 'permission_resolved':
-      return { ...v, items: v.items.map((i) => (i.type === 'permission' && i.requestId === ev.requestId ? { ...i, resolution: ev.behavior } : i)) }
+      return { ...v, items: v.items.map((i) => (i.type === 'permission' && i.requestId === ev.requestId ? { ...i, resolution: ev.behavior, ...(ev.always ? { remembered: true } : {}) } : i)) }
     case 'mode':
       return { ...v, mode: ev.mode }
     case 'model':
@@ -137,7 +140,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return { ...v, showThinking: ev.enabled }
     case 'status':
       // a turn that ends drops any half-streamed text that never got a final block
-      return { ...v, state: ev.state, items: ev.state === 'idle' ? v.items.map((i) => (i.type === 'assistant' && i.streaming ? { ...i, streaming: false } : i)) : v.items }
+      return { ...v, state: ev.state, compacting: v.compacting && ev.state !== 'idle', items: ev.state === 'idle' ? v.items.map((i) => (i.type === 'assistant' && i.streaming ? { ...i, streaming: false } : i)) : v.items }
     case 'checkpoint':
       return { ...v, pendingCheckpoint: ev.assistantUuid }
     case 'turn_end':
@@ -159,6 +162,8 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return append(v, { type: 'command', key, text: ev.text })
     case 'suggestion':
       return { ...v, suggestion: ev.text }
+    case 'compacting':
+      return { ...v, compacting: ev.on }
     case 'commands_changed':
       return { ...v, commandsVersion: v.commandsVersion + 1 }
     case 'task': {
@@ -178,8 +183,9 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
   }
 }
 
-/** A permission card is actionable only while unresolved and the session is still running. */
-export const isPendingPermission = (item: TranscriptItem, view: SessionView) => item.type === 'permission' && !item.resolution && view.state === 'running'
+/** A permission card is actionable only while unresolved and who asks is still at work: the session, or its subagent, which can go on in the background. */
+export const isPendingPermission = (item: TranscriptItem, view: SessionView) =>
+  item.type === 'permission' && !item.resolution && (view.state === 'running' || (item.agentId !== undefined && view.tasks.some((t) => t.taskId === item.agentId && t.status === 'running')))
 
 export interface TodoItem {
   content: string

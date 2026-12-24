@@ -218,6 +218,10 @@ export class CodexSession implements HostSession, ThreadListener {
     throw new UnsupportedError('Stopping background tasks')
   }
 
+  async toBackground(): Promise<boolean> {
+    throw new UnsupportedError('Running commands in the background')
+  }
+
   async rewind(): Promise<RewindResult> {
     throw new UnsupportedError('Rewinding files')
   }

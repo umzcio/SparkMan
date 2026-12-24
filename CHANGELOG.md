@@ -13,6 +13,18 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: **Don't ask again** on permission requests. It allows what Claude Code suggests, like in the terminal, and the
+  card says exactly what that is and how long it lasts: a command or website in this folder from now on, or all edits
+  until the session ends.
+- Claude: **To background** on a command or subagent that takes longer than a few seconds: it goes on by itself and the
+  conversation goes on beside it. **Stop** ends the current turn and leaves work in the background alone, and a subagent
+  there can still ask for permission. Running subagents say in a few words what they are doing. API:
+  `POST /api/claude/sessions/:id/tools/:toolUseId/background`.
+- Claude: when an **MCP server asks for something** in the middle of its work, a form or a page to sign in on, it shows up
+  in the chat. Before, SparkMan declined it without a word.
+- Claude: new sessions can have a **fallback model** for when their own is overloaded, a **token budget** Claude tries to
+  get by with, and a **sandbox** for the commands it runs (off by default; needs `bwrap` and `socat` on Linux).
+- Claude: the chat says when the conversation is being summarized to make room.
 - Claude: **sessions in terminals**. The page finds the Claude Code sessions people run in terminals on the host and shows
   what is said in them as it happens. One in **tmux** can be used from both sides: messages, files, answers to its
   questions and **Stop** go into its tmux window, so the same Claude serves the terminal and the page, and nothing ends or

@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, type CreateSessionBody, type Effort, type HostMode, type SessionOptions } from '@/host-sessions/protocol'
+import { EFFORTS, FALLBACK_MODELS, MIN_TOKEN_BUDGET, type CreateSessionBody, type Effort, type FallbackModel, type HostMode, type SessionOptions } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
 export function NewSessionDialog({
-  open, onOpenChange, defaultCwd, creating, onCreate,
+  open, onOpenChange, defaultCwd, sandboxNeeds, creating, onCreate,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   defaultCwd: string
+  /** programs a sandbox needs that the host doesn't have */
+  sandboxNeeds?: string[]
   creating: boolean
   onCreate: (body: CreateSessionBody) => void
 }) {
@@ -26,6 +29,9 @@ export function NewSessionDialog({
   const profile = picked ?? profiles[0]?.name
   const [effort, setEffort] = useState<Effort | 'auto'>('auto')
   const [budget, setBudget] = useState('')
+  const [tokens, setTokens] = useState('')
+  const [fallback, setFallback] = useState<FallbackModel | 'none'>('none')
+  const [sandbox, setSandbox] = useState(false)
   const [dirs, setDirs] = useState('')
   useEffect(() => {
     if (open) setCwd(defaultCwd)
@@ -36,6 +42,9 @@ export function NewSessionDialog({
     if (effort !== 'auto') o.effort = effort
     const b = Number(budget)
     if (budget.trim() && b > 0) o.maxBudgetUsd = b
+    if (tokens.trim() && Number(tokens) > 0) o.tokenBudget = Math.round(Number(tokens) * 1000)
+    if (fallback !== 'none') o.fallbackModel = fallback
+    if (sandbox) o.sandbox = true
     const extra = dirs.split('\n').map((d) => d.trim()).filter(Boolean)
     if (extra.length) o.additionalDirectories = extra
     return Object.keys(o).length ? o : undefined
@@ -89,7 +98,7 @@ export function NewSessionDialog({
           </div>
           <details className="group rounded-md border px-3 py-2 text-sm">
             <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-3">
-              Advanced — {provider.features.budget ? 'effort, budget, extra directories' : 'reasoning effort'}
+              Advanced — {provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
             </summary>
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
@@ -111,11 +120,47 @@ export function NewSessionDialog({
                 </div>
                 {provider.features.budget && (
                   <div className="flex flex-col gap-2">
-                    <Label htmlFor="session-budget">Budget (USD)</Label>
+                    <Label htmlFor="session-budget">Stop at (USD)</Label>
                     <Input id="session-budget" type="number" min="0" step="0.5" inputMode="decimal" placeholder="no limit" value={budget} onChange={(e) => setBudget(e.target.value)} />
                   </div>
                 )}
+                {provider.features.tokenBudget && (
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="session-tokens">Token budget (thousands)</Label>
+                    <Input id="session-tokens" type="number" min={MIN_TOKEN_BUDGET / 1000} step="any" inputMode="decimal" placeholder="no limit" value={tokens} onChange={(e) => setTokens(e.target.value)} />
+                  </div>
+                )}
+                {provider.features.fallbackModel && (
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="session-fallback">If the model is overloaded</Label>
+                    <Select value={fallback} onValueChange={(v) => setFallback(v as FallbackModel | 'none')}>
+                      <SelectTrigger id="session-fallback" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Wait for it</SelectItem>
+                        {FALLBACK_MODELS.map((m) => (
+                          <SelectItem key={m} value={m}>
+                            Use {m[0].toUpperCase() + m.slice(1)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
+              {provider.features.tokenBudget && tokens.trim() !== '' && <p className="text-xs text-muted-foreground">A hint, not a limit: Claude sees how many tokens are left for this session and tries to get by with them. What it loads at the start counts too.</p>}
+              {provider.features.sandbox && (
+                <div className="flex items-start justify-between gap-3">
+                  <Label htmlFor="session-sandbox" className="flex flex-col items-start gap-0.5">
+                    Run commands in a sandbox
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {sandboxNeeds?.length ? `Not available: ${sandboxNeeds.join(' and ')} ${sandboxNeeds.length > 1 ? 'aren’t' : 'isn’t'} installed on this host.` : 'They only change files in the working directory, and ask before they go to a new website. SSH and Docker mostly won’t work.'}
+                    </span>
+                  </Label>
+                  <Switch id="session-sandbox" checked={sandbox} onCheckedChange={setSandbox} disabled={!!sandboxNeeds?.length} />
+                </div>
+              )}
               {provider.features.additionalDirectories && (
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="session-dirs">Additional directories</Label>

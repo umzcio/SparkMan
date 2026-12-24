@@ -189,6 +189,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
   const setProfile = useMutation({ mutationFn: (name: string) => api.setProfile(sessionId, name), onSuccess: refreshList, onError })
   const setThinking = useMutation({ mutationFn: (enabled: boolean) => api.setThinking(sessionId, enabled), onError })
   const stop = useMutation({ mutationFn: () => api.interrupt(sessionId), onError })
+  const { mutate: toBackground } = useMutation({ mutationFn: (toolUseId: string) => api.toBackground(sessionId, toolUseId), onError })
   const fork = useMutation({
     mutationFn: (atUuid: string) => api.fork(sessionId, atUuid),
     onSuccess: (s) => {
@@ -215,6 +216,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
   const asks = asking(view)
   const model = currentModel(caps.data?.models ?? [], view.model)
   const agent = agents.find((a) => a.id === agentId)
+  const doing = new Map(view.tasks.flatMap((t) => (t.status === 'running' && t.summary ? [[t.taskId, t.summary] as const] : [])))
   const lastTokens = [...view.items].reverse().find((i) => i.type === 'turn' && i.tokens !== undefined)
   return (
     <div className="relative flex h-full min-h-0 flex-col" {...attachments.drop}>
@@ -266,7 +268,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
       )}
       {/* kept while a subagent is on screen: a half-written message must still be there afterwards */}
       <div className={cn('flex min-h-0 flex-1 flex-col', agent && 'hidden')}>
-        <SubagentStrip agents={agents} asks={asks} onOpen={setAgentId} />
+        <SubagentStrip agents={agents} asks={asks} doing={doing} onOpen={setAgentId} />
         <ChatScroll latest={`${view.lastSeq}`} sent={sent}>
           <Transcript
             view={view}
@@ -278,6 +280,7 @@ function ChatPanel({ sessionId, allowBypass, tmux, onOpenSession }: { sessionId:
             onRewind={setRewindUuid}
             onFork={fork.mutate}
             onOpenAgent={setAgentId}
+            onBackground={features.tasks ? toBackground : undefined}
           />
         </ChatScroll>
         <Composer
@@ -483,7 +486,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
           </Card>
         </div>
       </PageBody>
-      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} creating={create.isPending} onCreate={(b) => create.mutate(b)} />
+      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxNeeds={health.data.sandboxNeeds} creating={create.isPending} onCreate={(b) => create.mutate(b)} />
     </>
   )
 }

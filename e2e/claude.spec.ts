@@ -698,3 +698,38 @@ test('the old address is free: nothing answers at /agent', async ({ page, reques
   await expect(page.getByRole('heading', { name: 'Claude' })).toHaveCount(0)
   expect((await request.get('/api/agent/health')).status()).toBe(404)
 })
+
+test('a command allowed for good is not asked about again', async ({ page }) => {
+  await newSession(page)
+  await send(page, 'check the disk')
+  const perm = page.getByTestId('permission-card')
+  await expect(perm.getByTestId('always')).toHaveText(/Don’t ask again: allows df -h \/ in this folder from now on\./)
+  await perm.getByRole('button', { name: 'Don’t ask again' }).click()
+  await expect(perm).toContainText('Approved, won’t ask again')
+  await expect(page.getByTestId('turn-end')).toHaveCount(1)
+  await send(page, 'check the disk')
+  await expect(page.getByTestId('turn-end')).toHaveCount(2)
+  await expect(perm).toHaveCount(1)
+})
+
+test('a long command goes on in the background, and the chat beside it', async ({ page }) => {
+  await newSession(page)
+  await send(page, 'build it')
+  await page.getByRole('button', { name: 'To background' }).click()
+  await expect(page.getByTestId('assistant-message').last()).toContainText('builds in the background now')
+  await expect(page.getByRole('button', { name: 'To background' })).toHaveCount(0)
+})
+
+test('a form an MCP server asks for is filled in in the chat', async ({ page }) => {
+  await newSession(page)
+  await send(page, 'sign in')
+  const card = page.getByTestId('permission-card')
+  await expect(card).toContainText('The MCP server “github” needs something from you')
+  await expect(card.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await card.getByLabel('Project').fill('fleet')
+  await card.getByRole('combobox', { name: 'Kind' }).click()
+  await page.getByRole('option', { name: 'Bug' }).click()
+  await card.getByRole('button', { name: 'Send' }).click()
+  await expect(card).toContainText('Answered')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('"project":"fleet","kind":"bug","watch":false')
+})

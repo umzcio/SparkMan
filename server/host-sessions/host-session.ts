@@ -61,6 +61,8 @@ export interface HostSession {
   planUsage(): Promise<PlanUsage>
   reloadSkills(): Promise<string[]>
   stopTask(taskId: string): Promise<void>
+  /** a tool call that is at work goes on in the background, and the agent goes on beside it; false when it has ended */
+  toBackground(toolUseId: string): Promise<boolean>
   rewind(userUuid: string, dryRun: boolean): Promise<RewindResult>
   plugins(): Promise<PluginInfo[]>
   pluginAction(id: string, action: PluginActionBody['action']): Promise<void>

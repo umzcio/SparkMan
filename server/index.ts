@@ -140,7 +140,10 @@ if (auth && !auth.hasUsers()) console.warn(`  ${usersFile} has no users: add one
 
 // in dev the UI comes from Vite; only serve the build in production or fake (e2e) mode
 const serveBuild = env.NODE_ENV === 'production' || fake
-const app = createApp({ store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+/** Claude Code runs a sandbox with these on Linux; a Mac brings its own. */
+const sandboxNeeds = () => (fake || process.platform !== 'linux' ? [] : ['bwrap', 'socat'].filter((p) => !findBinary(p)))
+
+const app = createApp({ sandboxNeeds, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

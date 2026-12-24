@@ -1,4 +1,4 @@
-import type { PermissionResult, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ClaudeMode } from '../../src/host-sessions/protocol.ts'
 import type { FakeTerminals } from './fake-terminals.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
@@ -46,7 +46,8 @@ const accountFor = (configDir = '') => (configDir.endsWith('claude-work') ? { em
  * when the mode would) and reports a result with cost. Keywords in the prompt script other paths:
  * "/cmd" local command output · "ask me" AskUserQuestion · plan mode ExitPlanMode · "todo" TodoWrite ·
  * "edit" an Edit diff · "task" a background subagent task · "subagents" two at once, one of which asks ·
- * "think" a thinking block.
+ * "think" a thinking block · "build" a long command that can go on in the background · "sign in" an MCP server's form ·
+ * "/compact" a summary that takes a moment.
  */
 export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerminals, 'subagent'> } = {}): QueryFn {
   const delay = opts.delayMs ?? 0
@@ -60,6 +61,10 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
     let turn = 0
     let cost = 0
     const stopped = new Set<string>()
+    const backgrounded = new Set<string>()
+    const running = new Set<string>()
+    /** told to be allowed for good */
+    const allowed = new Set<string>()
     const mcp: Mcp = [
       { name: 'github', status: 'connected', scope: 'user', serverInfo: { name: 'github', version: '1.4.0' }, tools: [{ name: 'create_issue', description: 'Create an issue' }, { name: 'get_file', description: 'Read a file', annotations: { readOnly: true } }] },
       { name: 'linear', status: 'needs-auth', scope: 'project', tools: [] },
@@ -67,8 +72,8 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
     const sessionId = options.sessionId ?? options.resume ?? 'fake-session'
     const msg = (m: Record<string, unknown>) =>
       ({ session_id: sessionId, uuid: `${sessionId}-${Math.random().toString(36).slice(2)}`, parent_tool_use_id: null, ...m }) as unknown as SDKMessage
-    const ask = async (tool: string, input: Record<string, unknown>, toolUseId: string, agentID?: string): Promise<PermissionResult> => {
-      const d = (await options.canUseTool!(tool, input, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_${toolUseId}`, ...(agentID ? { agentID } : {}) })) ?? { behavior: 'deny', message: 'No decision' }
+    const ask = async (tool: string, input: Record<string, unknown>, toolUseId: string, agentID?: string, suggestions?: PermissionUpdate[]): Promise<PermissionResult> => {
+      const d = (await options.canUseTool!(tool, input, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_${toolUseId}`, ...(agentID ? { agentID } : {}), ...(suggestions ? { suggestions } : {}) })) ?? { behavior: 'deny', message: 'No decision' }
       if (d.behavior === 'allow') for (const u of d.updatedPermissions ?? []) if (u.type === 'setMode') mode = u.mode as ClaudeMode
       return d
     }
@@ -124,7 +129,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       const input = { file_path: '/srv/sparkman/notes.md', old_string: 'replicas: 2\nport: 8000', new_string: 'replicas: 3\nport: 8000' }
       yield toolUse(`msg_${t}a`, toolUseId, 'Edit', input, "I'll bump the replica count.")
       const auto = mode === 'acceptEdits' || mode === 'bypassPermissions'
-      const d: PermissionResult = auto ? { behavior: 'allow', updatedInput: input } : mode === 'plan' || mode === 'dontAsk' ? { behavior: 'deny', message: 'Not allowed in this mode' } : await ask('Edit', input, toolUseId)
+      const d: PermissionResult = auto ? { behavior: 'allow', updatedInput: input } : mode === 'plan' || mode === 'dontAsk' ? { behavior: 'deny', message: 'Not allowed in this mode' } : await ask('Edit', input, toolUseId, undefined, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }])
       yield toolResult(toolUseId, d.behavior === 'allow' ? 'The file has been updated.' : denial(d), d.behavior !== 'allow')
       yield* say(`msg_${t}b`, d.behavior === 'allow' ? 'Replicas are now 3.' : "Okay — I won't edit it.")
     }
@@ -181,13 +186,42 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       // acceptEdits still asks for Bash, like Claude Code
       if (mode === 'bypassPermissions') decision = { behavior: 'allow', updatedInput: command }
       else if (mode === 'dontAsk') decision = { behavior: 'deny', message: 'Not pre-approved (dontAsk mode).' }
-      else decision = (await options.canUseTool!('Bash', command, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_fake_${t}`, decisionReason: `Bash: ${command.command}` })) ?? { behavior: 'deny', message: 'No decision' }
+      else if (allowed.has(command.command)) decision = { behavior: 'allow', updatedInput: command }
+      else decision = (await options.canUseTool!('Bash', command, { signal: new AbortController().signal, toolUseID: toolUseId, requestId: `req_fake_${t}`, decisionReason: `Bash: ${command.command}`, suggestions: [{ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: [{ toolName: 'Bash', ruleContent: command.command }] }] })) ?? { behavior: 'deny', message: 'No decision' }
       if (interrupted) return
-      const allowed = decision.behavior === 'allow'
-      if (allowed) yield msg({ type: 'tool_progress', tool_use_id: toolUseId, tool_name: 'Bash', elapsed_time_seconds: 1 })
+      const may = decision.behavior === 'allow'
+      if (decision.behavior === 'allow' && decision.updatedPermissions?.some((u) => u.type === 'addRules')) allowed.add(command.command)
+      if (may) yield msg({ type: 'tool_progress', tool_use_id: toolUseId, tool_name: 'Bash', elapsed_time_seconds: 1 })
       await sleep()
-      yield toolResult(toolUseId, allowed ? 'Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  3.6T  1.5T  2.1T  42% /' : denial(decision), !allowed)
-      yield* say(`msg_fake_${t}b`, allowed ? 'Root filesystem is 42% full (2.1 TB free).' : "Okay — I won't run that.")
+      yield toolResult(toolUseId, may ? 'Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  3.6T  1.5T  2.1T  42% /' : denial(decision), !may)
+      yield* say(`msg_fake_${t}b`, may ? 'Root filesystem is 42% full (2.1 TB free).' : "Okay — I won't run that.")
+    }
+
+    async function* buildTurn(t: number): AsyncGenerator<SDKMessage> {
+      const [toolUseId, taskId] = [`toolu_build_${t}`, `build${t}`]
+      yield toolUse(`msg_${t}a`, toolUseId, 'Bash', { command: 'make image', description: 'Build the image' }, 'I’ll build the image.')
+      const task = { task_id: taskId, tool_use_id: toolUseId, description: 'Build the image', task_type: 'local_bash' }
+      yield msg({ type: 'system', subtype: 'task_started', ...task, is_backgrounded: false })
+      running.add(toolUseId)
+      for (let i = 0; i < 200 && !backgrounded.has(toolUseId) && !interrupted; i++) await sleep(1)
+      running.delete(toolUseId)
+      if (!backgrounded.has(toolUseId)) {
+        yield msg({ type: 'system', subtype: 'task_notification', ...task, status: 'completed', output_file: '', summary: 'Build the image' })
+        yield toolResult(toolUseId, 'built')
+        return
+      }
+      yield msg({ type: 'system', subtype: 'task_updated', ...task, patch: { is_backgrounded: true } })
+      yield toolResult(toolUseId, 'Command was manually backgrounded by user.')
+      yield* say(`msg_${t}b`, 'The image builds in the background now. What else?')
+      yield result()
+      for (let i = 0; i < 60 && !stopped.has(taskId); i++) await sleep(1)
+      yield msg({ type: 'system', subtype: 'task_notification', ...task, status: stopped.has(taskId) ? 'stopped' : 'completed', output_file: '', summary: 'Background command "Build the image" completed (exit code 0)' })
+    }
+
+    async function* formTurn(t: number): AsyncGenerator<SDKMessage> {
+      const schema = { type: 'object', required: ['project', 'kind'], properties: { project: { type: 'string', title: 'Project' }, kind: { type: 'string', title: 'Kind', enum: ['bug', 'task'], enumNames: ['Bug', 'Task'] }, watch: { type: 'boolean', title: 'Watch it', description: 'Get a mail when it changes' } } }
+      const r = await options.onElicitation?.({ serverName: 'github', message: 'Where should the issue go?', mode: 'form', requestedSchema: schema }, { signal: new AbortController().signal, requestId: `req_form_${t}` })
+      yield* say(`msg_${t}a`, r?.action === 'accept' ? `Filed: ${JSON.stringify(r.content)}` : 'Then I won’t file it.')
     }
 
     async function* turnMessages(text: string): AsyncGenerator<SDKMessage> {
@@ -195,6 +229,14 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       interrupted = false
       const t = turn
       const lower = text.toLowerCase()
+      if (lower.startsWith('/compact')) {
+        yield msg({ type: 'system', subtype: 'status', status: 'compacting' })
+        await sleep(20)
+        yield msg({ type: 'system', subtype: 'status', status: null, compact_result: 'success' })
+        yield msg({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 1000 } })
+        yield result()
+        return
+      }
       if (lower.startsWith('/')) {
         const name = lower.slice(1).split(/\s/)[0]
         yield msg({ type: 'system', subtype: 'local_command_output', content: name === 'cost' ? `Total cost: $${cost.toFixed(4)}\nTotal duration (API): 4.2s` : `/${name} ran (fake)` })
@@ -205,6 +247,11 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
         yield msg({ type: 'assistant', message: { id: `msg_${t}t`, role: 'assistant', content: [{ type: 'thinking', thinking: 'The user wants disk usage; df is the quickest check.', signature: 'x' }] } })
       }
       if (lower.includes('ask me')) yield* askQuestion(t)
+      else if (lower.includes('sign in')) yield* formTurn(t)
+      else if (lower.includes('build')) {
+        yield* buildTurn(t)
+        if (backgrounded.has(`toolu_build_${t}`)) return
+      }
       else if (mode === 'plan') yield* planTurn(t)
       else if (lower.includes('todo')) yield* todoTurn(t)
       else if (lower.includes('edit')) yield* editTurn(t)
@@ -282,6 +329,11 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       reloadSkills: async () => ({ skills: COMMANDS.filter((c) => c.name === 'deploy-check') }),
       stopTask: async (taskId) => {
         stopped.add(taskId)
+      },
+      backgroundTasks: async (id) => {
+        if (!id || !running.has(id)) return false
+        backgrounded.add(id)
+        return true
       },
       rewindFiles: async () => ({ canRewind: true, filesChanged: ['/srv/sparkman/notes.md'], insertions: 1, deletions: 1 }),
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () =>

@@ -92,6 +92,7 @@ export function createSessionApi(base: string) {
     mcpAction: (id: string, name: string, action: McpActionBody['action']) => post<McpServerInfo[]>(`/sessions/${id}/mcp/${encodeURIComponent(name)}`, { action }),
     reloadSkills: (id: string) => post<{ skills: string[] }>(`/sessions/${id}/skills/reload`, {}),
     stopTask: (id: string, taskId: string) => post<{ ok: true }>(`/sessions/${id}/tasks/${encodeURIComponent(taskId)}/stop`, {}),
+    toBackground: (id: string, toolUseId: string) => post<{ ok: true }>(`/sessions/${id}/tools/${encodeURIComponent(toolUseId)}/background`, {}),
     rewind: (id: string, userUuid: string, dryRun: boolean) => post<RewindResult>(`/sessions/${id}/rewind`, { userUuid, dryRun }),
     fork: (id: string, atUuid: string) => post<SessionSummary>(`/sessions/${id}/fork`, { atUuid }),
     plugins: (id: string) => call<PluginInfo[]>(`/sessions/${id}/plugins`),

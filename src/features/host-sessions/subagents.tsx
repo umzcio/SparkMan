@@ -88,7 +88,7 @@ export function PastSubagents({ agents, onOpen }: { agents: SubagentInfo[]; onOp
 }
 
 /** The subagents at work above the chat, by name, with the finished ones behind their number. */
-export function SubagentStrip({ agents, asks, onOpen }: { agents: SubagentInfo[]; asks: ReadonlyMap<string, unknown>; onOpen: (id: string) => void }) {
+export function SubagentStrip({ agents, asks, doing, onOpen }: { agents: SubagentInfo[]; asks: ReadonlyMap<string, unknown>; /** in a few words, what each does right now */ doing?: ReadonlyMap<string, string>; onOpen: (id: string) => void }) {
   // the oldest first, so that a new one doesn't push the others along
   const running = agents.filter(isRunning).reverse()
   const over = agents.filter((a) => !isRunning(a))
@@ -101,10 +101,11 @@ export function SubagentStrip({ agents, asks, onOpen }: { agents: SubagentInfo[]
           key={a.id}
           type="button"
           onClick={() => onOpen(a.id)}
-          className={cn('flex max-w-72 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 hover:bg-muted/50', asks.has(a.id) && 'border-level-warn/50 text-level-warn')}
+          className={cn('flex max-w-96 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 hover:bg-muted/50', asks.has(a.id) && 'border-level-warn/50 text-level-warn')}
         >
           <State agent={a} asks={asks.has(a.id)} />
-          <span className="truncate">{a.name}</span>
+          <span className={cn('truncate', doing?.has(a.id) && 'shrink-0 max-w-56')}>{a.name}</span>
+          {!asks.has(a.id) && doing?.has(a.id) && <span className="truncate text-muted-foreground" data-testid="doing">{doing.get(a.id)}</span>}
           {asks.has(a.id) && <span className="shrink-0">· needs your OK</span>}
         </button>
       ))}
@@ -161,7 +162,7 @@ export function SubagentPanel({
         )}
         {permission && (
           <div className="mt-3 ml-7">
-            <PermissionCard toolName={permission.toolName} input={permission.input} reason={permission.reason} subagent={agent.name} pending busy={deciding} onDecide={(body) => onDecide(permission.requestId, body)} />
+            <PermissionCard toolName={permission.toolName} input={permission.input} reason={permission.reason} always={permission.always} subagent={agent.name} pending busy={deciding} onDecide={(body) => onDecide(permission.requestId, body)} />
           </div>
         )}
       </ChatScroll>

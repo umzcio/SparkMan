@@ -7,6 +7,37 @@ import { DiffView, fileEdits } from './diff-view'
 import { Markdown } from './markdown'
 import { toolIcon } from './tool-info'
 
+/** so long something runs before there is a point in not waiting for it */
+const WORTH_IT_MS = 3000
+
+/** Lets a command go on in the background, once it takes long enough for that to matter. */
+function ToBackground({ since, onClick }: { since?: number; onClick: () => void }) {
+  const [due, setDue] = useState(false)
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setDue(true), Math.max(0, WORTH_IT_MS - (since === undefined ? 0 : Date.now() - since)))
+    return () => clearTimeout(timer)
+  }, [since])
+  if (!due) return null
+  return (
+    <button
+      type="button"
+      disabled={asked}
+      onClick={() => {
+        setAsked(true)
+        onClick()
+      }}
+      title="Let it run on its own while the conversation goes on"
+      className="enter-fade shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+    >
+      To background
+    </button>
+  )
+}
+
+/** what can go on by itself */
+const canGoOn = (step: ToolItem) => ['Bash', 'Agent', 'Task'].includes(step.name) && step.input.run_in_background !== true
+
 /** "2m 13s", counting. */
 export function Elapsed({ since, className }: { since: number; className?: string }) {
   const [now, setNow] = useState(Date.now)
@@ -91,7 +122,7 @@ function Words({ step }: { step: Step }) {
 }
 
 /** One step: its name, how long it took, and everything about it one click away. */
-function StepRow({ step, running = false, bare = false, onOpen, onToggle }: { step: Step; running?: boolean; /** stands for a whole group: drawn like its line */ bare?: boolean; /** a subagent's step leads to what it says */ onOpen?: () => void; onToggle?: (open: boolean) => void }) {
+function StepRow({ step, running = false, bare = false, onOpen, onBackground, onToggle }: { step: Step; running?: boolean; /** stands for a whole group: drawn like its line */ bare?: boolean; /** a subagent's step leads to what it says */ onOpen?: () => void; onBackground?: (toolUseId: string) => void; onToggle?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false)
   const hold = useHold()
   const toggle = () => {
@@ -105,11 +136,12 @@ function StepRow({ step, running = false, bare = false, onOpen, onToggle }: { st
   const Icon = tool ? toolIcon(tool.name) : Brain
   return (
     <div data-testid={tool ? 'step' : 'thinking'}>
+      <div className="flex max-w-2xl items-center gap-1">
       <button
         type="button"
         onClick={onOpen ?? toggle}
         aria-expanded={onOpen ? undefined : open}
-        className={cn('flex w-full max-w-2xl items-center py-1 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground', bare ? 'gap-1.5' : 'gap-2', open && 'text-foreground')}
+        className={cn('flex min-w-0 flex-1 items-center py-1 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground', bare ? 'gap-1.5' : 'gap-2', open && 'text-foreground')}
       >
         {running ? (
           <Loader className="size-3.5 shrink-0 text-level-info motion-safe:animate-spin" aria-label="running" />
@@ -127,6 +159,8 @@ function StepRow({ step, running = false, bare = false, onOpen, onToggle }: { st
         {onOpen && <span className="shrink-0 text-xs opacity-80">{tool?.result ? 'Open' : 'Read along'}</span>}
         {!bare && <span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums opacity-80">{running && tool?.at ? <Elapsed since={tool.at} className="text-inherit" /> : time}</span>}
       </button>
+      {running && tool && onBackground && canGoOn(tool) && <ToBackground since={tool.at} onClick={() => onBackground(tool.toolUseId)} />}
+      </div>
       {!onOpen && (
         <Unfold open={open}>
           {() =>
@@ -159,6 +193,8 @@ interface StepsProps {
   /** where the pictures it looked at are */
   fileUrl?: (name: string) => string
   onOpenAgent?: (id: string) => void
+  /** let a tool call go on in the background */
+  onBackground?: (toolUseId: string) => void
 }
 
 const same = <T,>(a: Iterable<T>, b: Iterable<T>) => {
@@ -171,7 +207,7 @@ const same = <T,>(a: Iterable<T>, b: Iterable<T>) => {
  * stays in sight; between two steps that is the one that ended last, so the chat doesn't jump with every short one.
  */
 export const Steps = memo(
-  function Steps({ steps, open, working, last, agents, fileUrl, onOpenAgent }: StepsProps) {
+  function Steps({ steps, open, working, last, agents, fileUrl, onOpenAgent, onBackground }: StepsProps) {
     const [unfolded, setUnfolded] = useState(false)
     /** opened while they were in sight: they don't go away under the reader's eyes */
     const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
@@ -182,7 +218,7 @@ export const Steps = memo(
     const keep = (key: string) => (on: boolean) => setKept((was) => new Set(on ? [...was, key] : [...was].filter((k) => k !== key)))
     const row = (s: Step, how: { running?: boolean; bare?: boolean; onToggle?: (open: boolean) => void } = {}) => {
       const agent = s.type === 'tool' ? agents?.get(s.toolUseId) : undefined
-      return <StepRow key={s.key} step={s} {...how} onOpen={agent !== undefined && onOpenAgent ? () => onOpenAgent(agent) : undefined} />
+      return <StepRow key={s.key} step={s} {...how} onBackground={onBackground} onOpen={agent !== undefined && onOpenAgent ? () => onOpenAgent(agent) : undefined} />
     }
     const pictures = steps.flatMap((s) => (s.type === 'tool' ? (s.result?.pictures ?? []) : []))
     const failed = rest.filter((s) => s.type === 'tool' && s.result?.isError).length
@@ -217,5 +253,5 @@ export const Steps = memo(
       </div>
     )
   },
-  (a, b) => a.working === b.working && a.last === b.last && a.agents === b.agents && a.fileUrl === b.fileUrl && a.onOpenAgent === b.onOpenAgent && same(a.steps, b.steps) && same(a.open, b.open),
+  (a, b) => a.working === b.working && a.last === b.last && a.agents === b.agents && a.fileUrl === b.fileUrl && a.onOpenAgent === b.onOpenAgent && a.onBackground === b.onBackground && same(a.steps, b.steps) && same(a.open, b.open),
 )

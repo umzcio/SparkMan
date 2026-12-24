@@ -12,7 +12,9 @@ import {
   EFFORTS,
   TERMINAL_MODES,
   MAX_ATTACHMENTS,
+  FALLBACK_MODELS,
   MAX_FILE_BYTES,
+  MIN_TOKEN_BUDGET,
   MAX_IMAGE_BASE64,
   isClaudeMode,
   isCodexMode,
@@ -81,6 +83,8 @@ export interface AppConfig {
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
   allowBypass?: boolean
+  /** programs Claude Code's sandbox needs that aren't installed here */
+  sandboxNeeds?: () => string[]
   /** Tailscale logins allowed to use the agent (lower-case). Empty = no tailnet access. */
   allowedUsers: string[]
   defaultCwd: string
@@ -162,6 +166,9 @@ function validateOptions(o: CreateSessionBody['options']): string | null {
   if (!isPlainObject(o)) return 'options must be an object'
   if (o.effort !== undefined && !EFFORTS.includes(o.effort as Effort)) return 'Unknown effort level'
   if (o.maxBudgetUsd !== undefined && !(typeof o.maxBudgetUsd === 'number' && o.maxBudgetUsd > 0 && o.maxBudgetUsd <= 1000)) return 'Budget must be between $0 and $1000'
+  if (o.tokenBudget !== undefined && !(Number.isInteger(o.tokenBudget) && (o.tokenBudget as number) >= MIN_TOKEN_BUDGET && (o.tokenBudget as number) <= 100_000_000)) return `A token budget is at least ${MIN_TOKEN_BUDGET.toLocaleString('en-US')}`
+  if (o.fallbackModel !== undefined && !FALLBACK_MODELS.some((m) => m === o.fallbackModel)) return 'Unknown fallback model'
+  if (o.sandbox !== undefined && typeof o.sandbox !== 'boolean') return 'sandbox must be a boolean'
   if (o.additionalDirectories !== undefined) {
     if (!Array.isArray(o.additionalDirectories) || o.additionalDirectories.length > 20) return 'additionalDirectories must be a list'
     for (const d of o.additionalDirectories) {
@@ -316,7 +323,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     })
 
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
-    app.get(`${base}/health`, (c) => c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true }))
+    app.get(`${base}/health`, (c) => c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, ...(base === '/api/claude' && cfg.sandboxNeeds ? { sandboxNeeds: cfg.sandboxNeeds() } : {}) }))
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
     const BYPASS_OFF = `${agent.optInLabel} is disabled on this host (set SPARKMAN_ALLOW_BYPASS=1 to enable it).`
@@ -479,6 +486,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           ...(typeof body.message === 'string' ? { message: body.message } : {}),
           ...(body.updatedInput ? { updatedInput: body.updatedInput } : {}),
           ...(body.mode ? { mode: body.mode } : {}),
+          ...(body.forSession === true ? { forSession: true } : {}),
+          ...(body.always === true ? { always: true } : {}),
         })
         return ok ? c.json({ ok: true }) : c.json({ error: 'That permission request is no longer pending' }, 409)
       }, true),
@@ -727,6 +736,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       withSession(async (c, session) => {
         await session.stopTask(c.req.param('taskId') ?? '')
         return c.json({ ok: true })
+      }),
+    )
+
+    app.post(
+      `${base}/sessions/:id/tools/:toolUseId/background`,
+      withSession(async (c, session) => {
+        const ok = await session.toBackground(c.req.param('toolUseId') ?? '')
+        return ok ? c.json({ ok: true }) : c.json({ error: 'It has already ended.' }, 409)
       }),
     )
 

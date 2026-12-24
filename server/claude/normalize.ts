@@ -9,6 +9,16 @@ export interface NormalizeContext {
   messageId: string
   /** uuid of the last top-level transcript entry of the current turn (its fork point) */
   lastAssistantUuid: string
+  /** commands the turn waits for, by task: they are steps of the chat, and tasks only once they go on in the background */
+  waitedFor?: Map<string, { description: string; toolUseId?: string }>
+}
+
+/** What the SDK sends along with tasks, and its types don't have yet. */
+interface TaskExtras {
+  /** a subagent runs it, which is a task itself */
+  owned_by_subagent?: boolean
+  is_backgrounded?: boolean
+  task_type?: string
 }
 
 /** What a tool gave back, as text; its pictures are named beside it. */
@@ -29,7 +39,8 @@ const notice = (level: NoticeLevel, source: string, text: string): AgentEvent =>
 type Sys = Extract<SDKMessage, { type: 'system' }>
 type SysOf<S extends string> = Extract<Sys, { subtype: S }>
 
-function normalizeSystem(msg: Sys): AgentEvent[] {
+function normalizeSystem(msg: Sys, ctx: NormalizeContext): AgentEvent[] {
+  if ((msg as TaskExtras).owned_by_subagent) return []
   switch (msg.subtype) {
     case 'init': {
       const init = msg as SysOf<'init'>
@@ -60,8 +71,19 @@ function normalizeSystem(msg: Sys): AgentEvent[] {
       return [notice('warning', 'model', `${m.original_model} declined; continued on ${m.fallback_model}.`)]
     }
     case 'task_started': {
-      const m = msg as SysOf<'task_started'>
+      const m = msg as SysOf<'task_started'> & TaskExtras
+      if (m.task_type === 'local_bash' && m.is_backgrounded === false) {
+        ;(ctx.waitedFor ??= new Map()).set(m.task_id, { description: m.description, toolUseId: m.tool_use_id })
+        return []
+      }
       return [{ kind: 'task', taskId: m.task_id, status: 'running', description: m.description, subagentType: m.subagent_type, toolUseId: m.tool_use_id }]
+    }
+    case 'task_updated': {
+      const m = msg as SysOf<'task_updated'>
+      const command = m.patch.is_backgrounded ? ctx.waitedFor?.get(m.task_id) : undefined
+      if (!command) return []
+      ctx.waitedFor?.delete(m.task_id)
+      return [{ kind: 'task', taskId: m.task_id, status: 'running', ...command }]
     }
     case 'task_progress': {
       const m = msg as SysOf<'task_progress'>
@@ -69,7 +91,17 @@ function normalizeSystem(msg: Sys): AgentEvent[] {
     }
     case 'task_notification': {
       const m = msg as SysOf<'task_notification'>
+      if (ctx.waitedFor?.delete(m.task_id)) return []
       return [{ kind: 'task', taskId: m.task_id, status: m.status, description: m.summary, summary: m.summary, toolUseId: m.tool_use_id }]
+    }
+    case 'status': {
+      const m = msg as SysOf<'status'>
+      // it also says when it only waits for the model
+      if (m.status === 'requesting') return []
+      return [
+        { kind: 'compacting', on: m.status === 'compacting' },
+        ...(m.compact_result === 'failed' ? [notice('warning', 'compact', `The conversation couldn’t be summarized${m.compact_error ? `: ${m.compact_error}` : '.'}`)] : []),
+      ]
     }
     case 'commands_changed':
       return [{ kind: 'commands_changed' }]
@@ -82,7 +114,7 @@ function normalizeSystem(msg: Sys): AgentEvent[] {
 export function normalize(msg: SDKMessage, ctx: NormalizeContext): AgentEvent[] {
   switch (msg.type) {
     case 'system':
-      return normalizeSystem(msg)
+      return normalizeSystem(msg, ctx)
     case 'stream_event': {
       if (msg.parent_tool_use_id) return []
       const ev = msg.event
