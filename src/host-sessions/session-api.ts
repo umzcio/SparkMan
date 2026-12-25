@@ -17,6 +17,8 @@ import type {
   SetModeBody,
   PermissionDecisionBody,
   PickModelBody,
+  MarksBody,
+  PlanOfLogin,
   PlanUsage,
   PluginActionBody,
   PluginInfo,
@@ -108,6 +110,11 @@ export function createSessionApi(base: string) {
     capabilities: (id: string) => call<Capabilities>(`/sessions/${id}/capabilities`),
     context: (id: string) => call<ContextUsage>(`/sessions/${id}/context`),
     usage: (id: string) => call<PlanUsage>(`/sessions/${id}/usage`),
+    /** Claude: how much of its plan each login has used; `fresh`: not a number from a few minutes ago */
+    plans: (fresh = false) => call<PlanOfLogin[]>(`/plans${fresh ? '?fresh=1' : ''}`),
+    // in the list: pinned, hidden, looked at, and another name
+    mark: (id: string, marks: MarksBody) => post<{ ok: true }>(`/marks/${id}`, marks),
+    rename: (id: string, title: string) => post<{ ok: true }>(`/names/${id}`, { title }),
     mcp: (id: string) => call<McpServerInfo[]>(`/sessions/${id}/mcp`),
     mcpAction: (id: string, name: string, action: McpActionBody['action']) => post<McpServerInfo[]>(`/sessions/${id}/mcp/${encodeURIComponent(name)}`, { action }),
     reloadSkills: (id: string) => post<{ skills: string[] }>(`/sessions/${id}/skills/reload`, {}),

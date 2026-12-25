@@ -192,7 +192,30 @@ export interface EventEnvelope {
   event: AgentEvent
 }
 
-export interface SessionSummary {
+/** The line below a session's name in the list. */
+export interface SessionLine {
+  /** what it waits for, what it is at, or the start of its last answer */
+  kind: 'asks' | 'doing' | 'said'
+  text: string
+  /** when it asked, began or said that */
+  at: number
+}
+
+/** What a list of sessions says beside the session itself. */
+export interface Listed {
+  line?: SessionLine
+  /** it has said something since somebody last looked at it here */
+  unread?: boolean
+  pinned?: boolean
+  hidden?: boolean
+}
+
+/** `seen`: somebody looks at it right now */
+export type MarksBody = { pinned?: boolean; hidden?: boolean; seen?: boolean }
+
+export const MAX_TITLE = 100
+
+export interface SessionSummary extends Listed {
   id: string
   title: string
   cwd: string
@@ -224,6 +247,8 @@ export interface SessionSummary {
   subagents?: number
   /** something waits for an answer (only in the list) */
   asks?: boolean
+  /** when somebody wrote what it is at (only in the list) */
+  since?: number
 }
 
 export interface TmuxWindow {
@@ -233,7 +258,7 @@ export interface TmuxWindow {
 }
 
 /** A Claude Code session running in a terminal on the host. */
-export interface TerminalSession {
+export interface TerminalSession extends Listed {
   id: string
   title: string
   profile: string
@@ -250,7 +275,7 @@ export interface TerminalSession {
 }
 
 /** A Claude Code session that isn't running: what Claude Code's history on the host still has of it. */
-export interface PastSession {
+export interface PastSession extends Listed {
   id: string
   title: string
   cwd: string
@@ -451,7 +476,15 @@ export interface ContextUsage {
 export interface PlanUsage {
   available: boolean
   subscriptionType: string | null
-  windows: { label: string; utilization: number; resetsAt: number | null }[]
+  windows: { label: string; utilization: number; resetsAt: number | null; /** Claude: Claude Code's name for it, such as `five_hour` */ key?: string }[]
+}
+
+/** How much of its plan a login has used. */
+export interface PlanOfLogin {
+  profile: string
+  plan?: string
+  /** null when Claude Code can't say */
+  usage: PlanUsage | null
 }
 
 export interface RewindResult {

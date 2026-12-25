@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest'
+import { ago, arrange, FEW, toRows, type Row } from './arrange'
+import type { PastSession, SessionSummary, TerminalSession } from './protocol'
+
+const terminal = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({ id, title: id, profile: 'claude', cwd: '/srv', state: 'idle', since: 100, subagents: 0, taking: false, ...more })
+const own = (id: string, more: Partial<SessionSummary> = {}): SessionSummary => ({ id, title: id, cwd: '/srv', model: null, mode: 'default', state: 'idle', createdAt: 1, updatedAt: 50, costUsd: 0, showThinking: true, options: {}, ...more })
+const past = (id: string, updatedAt = 10, more: Partial<PastSession> = {}): PastSession => ({ id, title: id, cwd: '/srv', profile: 'claude', updatedAt, ...more })
+const ids = (rows: Row[]) => rows.map((r) => r.id).join()
+
+it('goes by what a session does, not by where it runs', () => {
+  const rows = toRows(
+    [terminal('t-idle'), terminal('t-works', { state: 'working' }), terminal('t-asks', { state: 'waiting', since: 30 }), terminal('t-job', { state: 'background' }), terminal('t-agents', { subagents: 2 })],
+    [own('o-idle'), own('o-asks', { state: 'running', asks: true, line: { kind: 'asks', text: 'OK?', at: 20 } }), own('a-works', { state: 'running', since: 5 })],
+    [past('p')],
+  )
+  const { needs, working, recent } = arrange(rows)
+  expect([ids(needs), ids(working), ids(recent)]).toEqual(['o-asks,t-asks', 'a-works,t-agents,t-job,t-works', 't-idle,o-idle,p'])
+  expect(rows.filter((r) => r.busy).map((r) => r.id)).toEqual(['t-works', 'o-asks', 'a-works'])
+  expect(rows.find((r) => r.id === 'a-works')?.at).toBe(5)
+})
+
+it('has one once that is on its way from a terminal to here', () => {
+  expect(toRows([terminal('a')], [own('a')], [past('a')]).map((r) => r.where)).toEqual(['terminal'])
+})
+
+it('leaves out older ones and those put away, but never one that is open, pinned, new or still in a terminal', () => {
+  const many = Array.from({ length: FEW + 6 }, (_, i) => past(`p${i}`, 1000 - i, i === FEW + 1 ? { pinned: true } : i === FEW + 2 ? { unread: true } : i === 0 || i === 1 ? { hidden: true } : {}))
+  const rows = toRows([terminal('t', { since: 1 })], [], many)
+  const { recent, older, hidden } = arrange(rows, { open: ['p1', `p${FEW + 5}`] })
+  // the pinned one first, the open one although it was put away, then the first few, the new one, and the other open one
+  expect(ids(recent)).toBe(['p11', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p12', 'p15', 't'].join())
+  expect([older, hidden]).toEqual([3, 2])
+  expect(arrange(rows, { all: true }).recent).toHaveLength(FEW + 5)
+  expect(arrange(rows, { all: true, hidden: true }).recent).toHaveLength(FEW + 7)
+})
+
+it('finds by name, line, folder, login and tmux, also what was put away', () => {
+  const rows = toRows([terminal('docs', { tmux: { session: 'guide', pane: '%1' }, profile: 'claude-work' })], [], [past('old', 1, { hidden: true, cwd: '/srv/evals', line: { kind: 'said', text: 'All 41 links work.', at: 1 } }), past('else')])
+  const found = (find: string) => ids(arrange(rows, { find }).recent)
+  expect([found('GUIDE'), found('work'), found('links evals'), found('docs links'), found(' ')]).toEqual(['docs', 'docs,old', 'old', '', 'docs,else'])
+})
+
+it('says how long ago in as little room as there is', () => {
+  const [m, h] = [60_000, 3_600_000]
+  expect([30_000, m, 59 * m, h, 23 * h, 24 * h, 75 * 24 * h, -m].map((t) => ago(0, t))).toEqual(['now', '1m', '59m', '1h', '23h', '1d', '75d', 'now'])
+})

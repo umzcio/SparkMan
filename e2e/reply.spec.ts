@@ -74,8 +74,8 @@ test('the button goes with the selection, and only comes in the chat', async ({ 
   await expect.poll(async () => (await reply(page).boundingBox())!.y).toBeLessThan(at.y)
 
   // the list of sessions isn't part of the conversation
-  await page.getByText(/^In a terminal/).first().click({ clickCount: 3 })
-  expect(await page.evaluate(() => document.getSelection()?.toString())).toContain('In a terminal')
+  await page.getByRole('heading', { name: 'Recent' }).click({ clickCount: 3 })
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toContain('Recent')
   await page.waitForTimeout(400)
   await expect(reply(page)).toHaveCount(0)
 })
@@ -117,6 +117,7 @@ test('sessions in tmux take quotes, and there is no button where nothing can be 
   // it isn't sent: other tests write into the same session
   await expect(page.getByRole('textbox', { name: 'Message Claude' })).toHaveValue(/^> The guide is down from 14 steps to 9\..*\n\n$/)
 
+  await page.getByRole('searchbox', { name: 'Find a session' }).fill('backup')
   await page.getByTestId('past-item').filter({ hasText: 'Clean up the backup script' }).click()
   await page.getByTestId('past-panel').getByTestId('assistant-message').getByText('It went from').click({ clickCount: 3 })
   expect(await page.evaluate(() => document.getSelection()?.toString())).toContain('It went from 210 lines')

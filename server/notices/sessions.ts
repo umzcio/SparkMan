@@ -3,6 +3,7 @@ import type { EventEnvelope, SessionSummary } from '../../src/host-sessions/prot
 import { aboutSession } from '../../src/notices/protocol.ts'
 import type { Terminals } from '../claude/terminals.ts'
 import { TranscriptReader } from '../claude/transcript.ts'
+import { Line } from '../host-sessions/lines.ts'
 import type { Notices } from './notices.ts'
 import { askText, nameOf, plain } from './text.ts'
 import { Turns, type TurnNews } from './turns.ts'
@@ -50,6 +51,7 @@ class Tail {
 
 interface Watched {
   turns: Turns
+  line: Line
   tail: Tail
   endedAt: number
   /** the tool it called last, which is the one it asks for */
@@ -58,22 +60,24 @@ interface Watched {
   asked: number
 }
 
-/** Tells when Claude has answered, asks or has stopped, in the sessions people run in terminals on this host. */
-export function watchTerminals(terminals: Pick<Terminals, 'states' | 'transcriptFile' | 'subagents'>, notices: Notices, opts: { everyMs?: number; now?: () => number } = {}): { look: () => Promise<void>; stop: () => void } {
+/** Tells when Claude has answered, asks or has stopped, in the sessions people run in terminals on this host. `lineOf`: what one of them did and said last. */
+export function watchTerminals(terminals: Pick<Terminals, 'states' | 'transcriptFile' | 'subagents'>, notices: Notices, opts: { everyMs?: number; now?: () => number } = {}): { look: () => Promise<void>; stop: () => void; lineOf: (id: string) => Line | null } {
   const now = opts.now ?? Date.now
   const all = new Map<string, Watched>()
   let looking = false
 
   async function one(s: ReturnType<Terminals['states']>[number]): Promise<void> {
     let w = all.get(s.id)
-    if (!w) all.set(s.id, (w = { turns: new Turns(), tail: new Tail(), endedAt: 0, tool: null, asked: 0 }))
+    if (!w) all.set(s.id, (w = { turns: new Turns(), line: new Line(), tail: new Tail(), endedAt: 0, tool: null, asked: 0 }))
     const about = aboutSession(s.id)
     const path = `/claude?session=${s.id}`
     const tell = (news: TurnNews | null, ts: number) => {
       if (news && now() - ts < NEWS_MS) notices.tell({ kind: news.kind, title: headline(s.title, news.kind), body: plain(news.text), path, about }, ts)
     }
     const file = terminals.transcriptFile(s.id)
-    for (const { event: e, ts } of file ? await w.tail.read(file) : []) {
+    for (const env of file ? await w.tail.read(file) : []) {
+      const { event: e, ts } = env
+      w.line.next(env)
       if (e.kind === 'tool_use') w.tool = { id: e.toolUseId, name: e.name, input: e.input }
       if (e.kind === 'tool_result' && e.toolUseId === w.tool?.id) w.tool = null
       if (e.kind === 'turn_end') w.endedAt = ts
@@ -113,7 +117,7 @@ export function watchTerminals(terminals: Pick<Terminals, 'states' | 'transcript
 
   const timer = setInterval(() => void look().catch((err: unknown) => console.warn(`[notices] ${String(err)}`)), opts.everyMs ?? 2000)
   timer.unref()
-  return { look, stop: () => clearInterval(timer) }
+  return { look, stop: () => clearInterval(timer), lineOf: (id) => all.get(id)?.line ?? null }
 }
 
 /** The same for the sessions that run in SparkMan, which say themselves what happens. */

@@ -22,6 +22,7 @@ describe('the words of a notice', () => {
   it('say what an agent asks', () => {
     expect(askText({ name: 'AskUserQuestion', input: { questions: [{ question: 'Which one?', options: [] }] } })).toBe('Which one?')
     expect(askText({ name: 'Bash', input: { command: 'make docs', description: 'Build the docs' } })).toBe('Wants your OK: Build the docs')
+    expect(askText({ name: 'Bash', input: { command: 'make docs' } })).toBe('Wants your OK: make docs')
     expect(askText({ name: 'ExitPlanMode', input: {} })).toBe('It has a plan and waits for your OK.')
     expect(askText(null)).toBe('It waits for you.')
   })

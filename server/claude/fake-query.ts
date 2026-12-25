@@ -38,6 +38,8 @@ const INIT = {
   account: { email: 'ops@example.com', subscriptionType: 'max', apiProvider: 'firstParty' },
 } as unknown as Init
 
+const inHours = (n: number) => new Date(Math.ceil(Date.now() / 3_600_000 + n) * 3_600_000).toISOString()
+
 /** The simulated login: its config folder says which of the fake profiles it is. */
 const accountFor = (configDir = '') => (configDir.endsWith('claude-work') ? { email: 'ops@example.com', organization: 'Example Labs', subscriptionType: 'enterprise', apiProvider: 'firstParty' } : INIT.account)
 
@@ -429,11 +431,9 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
           session: { total_cost_usd: cost },
           subscription_type: 'max',
           rate_limits_available: true,
-          rate_limits: {
-            five_hour: { utilization: 34, resets_at: new Date(Date.UTC(2026, 9, 8, 18)).toISOString() },
-            iguana_necktie: { utilization: 0, resets_at: null },
-            seven_day: { utilization: 12, resets_at: new Date(Date.UTC(2026, 9, 13)).toISOString() },
-          },
+          rate_limits: options.env?.CLAUDE_CONFIG_DIR?.endsWith('claude-work')
+            ? { five_hour: null, seven_day: { utilization: 81, resets_at: inHours(50) } }
+            : { five_hour: { utilization: 34, resets_at: inHours(3) }, iguana_necktie: { utilization: 0, resets_at: null }, seven_day: { utilization: 12, resets_at: inHours(120) } },
         }) as unknown as Usage,
     }
     return query

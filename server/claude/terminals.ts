@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, utimesSync } from 'node:fs'
 import path from 'node:path'
 import type { ClaudeMode, Effort, EventEnvelope, SubagentInfo, TakenBack, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { splitFiles } from '../host-sessions/files.ts'
@@ -529,6 +529,27 @@ export class Terminals {
       if (err instanceof NotOfferedError) this.lacks.set(id, [...new Set([...(this.lacks.get(id) ?? []), mode])])
       throw err
     }
+  }
+
+  /** Gives a session another name, as `/rename` does: that itself in a tmux window, what it writes down for one that isn't running. */
+  async rename(id: string, title: string): Promise<void> {
+    if (this.running().some((r) => r.sessionId === id)) {
+      const window = await this.inWindow(id, async (pane) => {
+        await pane.send(`/rename ${title}`, [])
+        return pane.name
+      })
+      for (let i = 0; i < 60; i++) {
+        if (this.running().some((r) => r.sessionId === id && r.name?.trim() === title)) return
+        await new Promise((r) => setTimeout(r, this.opts.tickMs ?? 50))
+      }
+      throw new BusyError(`${window} didn’t take the name. Look there before you try again.`)
+    }
+    const file = this.transcriptFile(id)
+    if (!file) return
+    const { atime, mtime } = statSync(file)
+    appendFileSync(file, `${JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: id })}\n`)
+    // nothing was said in it: it stays where it is in every list
+    utimesSync(file, atime, mtime)
   }
 
   /** Stops what Claude is doing in the window, as Escape does there. */

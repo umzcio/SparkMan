@@ -112,13 +112,13 @@ test('elsewhere, and with Shift, the browser’s own menu comes', async ({ page 
   expect(await itsOwn(page, line, { modifiers: ['Shift'] })).toBe(true)
   expect(await itsOwn(page, box(page))).toBe(true)
   expect(await itsOwn(page, page.getByTestId('turn-end'))).toBe(true)
-  expect(await itsOwn(page, page.getByText(/^In a terminal/).first())).toBe(true)
+  expect(await itsOwn(page, page.getByRole('heading', { name: 'Recent' }))).toBe(true)
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await itsOwn(page, line)).toBe(false)
 
   // another click takes it to the new place
   const first = (await page.getByRole('menu').boundingBox())!
-  expect(await itsOwn(page, page.getByText('Give this to whoever'))).toBe(false)
+  expect(await itsOwn(page, page.getByTestId('assistant-message').getByText('Give this to whoever'))).toBe(false)
   await expect(page.getByRole('menu')).toHaveCount(1)
   await expect.poll(async () => (await page.getByRole('menu').boundingBox())!.y).toBeGreaterThan(first.y + 40)
   await page.keyboard.press('Escape')
@@ -127,6 +127,7 @@ test('elsewhere, and with Shift, the browser’s own menu comes', async ({ page 
 
 test('where nothing can be written there is no Reply', async ({ page }) => {
   await page.goto('/claude')
+  await page.getByRole('searchbox', { name: 'Find a session' }).fill('backup')
   await page.getByTestId('past-item').filter({ hasText: 'Clean up the backup script' }).click()
   await page.getByTestId('past-panel').getByText('It went from').click({ button: 'right' })
   expect(await entries(page)).toEqual(['Copy message', 'Save as prompt'])

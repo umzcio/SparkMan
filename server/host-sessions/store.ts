@@ -3,6 +3,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path'
 import { isClaudeMode, type AgentEvent, type CreateSessionBody, type EventEnvelope, type HostMode, type SessionSummary, type TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import type { HostSession, SessionHooks } from './host-session.ts'
+import { lastEvents, Line } from './lines.ts'
+import { MarkStore } from './marks.ts'
 import { ClaudeSession, type OwnTools } from '../claude/session.ts'
 import type { ClaudeProfiles } from '../claude/profiles.ts'
 import type { TakenOver } from '../claude/terminals.ts'
@@ -60,13 +62,18 @@ function newer(kept: EventEnvelope[], transcript: EventEnvelope[], seq: number):
 
 /** Session index + per-session JSONL event logs on disk; live sessions in memory. */
 export class SessionStore {
+  /** what people did with these and the agent's other sessions in the list */
+  readonly marks: MarkStore
   private readonly opts: StoreOptions
   private readonly index = new Map<string, SessionSummary>()
   private readonly live = new Map<string, HostSession>()
+  /** those that a list has asked for */
+  private readonly lines = new Map<string, Line>()
 
   constructor(opts: StoreOptions) {
     this.opts = opts
     mkdirSync(opts.dir, { recursive: true })
+    this.marks = new MarkStore(path.join(opts.dir, 'marks.json'), opts.now)
     const indexPath = this.indexPath()
     if (existsSync(indexPath)) {
       const saved = JSON.parse(readFileSync(indexPath, 'utf8')) as SessionSummary[]
@@ -158,6 +165,26 @@ export class SessionStore {
     return this.live.get(id)?.activity ?? { asks: false, since: null, tasks: 0 }
   }
 
+  /** What a session did and said last. */
+  lineOf(id: string): Line {
+    let line = this.lines.get(id)
+    if (!line) {
+      line = new Line()
+      for (const e of lastEvents(this.logPath(id))) line.next(e)
+      this.lines.set(id, line)
+    }
+    return line
+  }
+
+  /** Another name for a session; false when there is none by that id. */
+  rename(id: string, title: string): boolean {
+    const summary = this.index.get(id)
+    if (!summary) return false
+    summary.title = title
+    this.saveIndex()
+    return true
+  }
+
   /** A session is about to come here from a terminal: keep it, so that it is found again even when that fails half-way. */
   expect(from: Omit<TakenOver, 'events'>): void {
     if (this.index.has(from.id)) return this.leave(from.id, from.tmux)
@@ -218,6 +245,7 @@ export class SessionStore {
     const added = [...said, ...news.map((event) => ({ ts: now, event }))].map((e, i) => ({ ...e, seq: start + i + 1 }))
     this.index.set(from.id, summary)
     appendFileSync(this.logPath(from.id), added.map((e) => `${JSON.stringify(e)}\n`).join(''))
+    this.lines.delete(from.id)
     const session = this.makeSession(summary, [...before, ...added], true)
     this.saveIndex()
     return session
@@ -256,6 +284,7 @@ export class SessionStore {
       now: this.opts.now,
       persist: (id, env) => {
         appendFileSync(this.logPath(id), `${JSON.stringify(env)}\n`)
+        this.lines.get(id)?.next(env)
         const its = this.index.get(id)
         if (its) this.opts.onEvent?.(its, env)
       },

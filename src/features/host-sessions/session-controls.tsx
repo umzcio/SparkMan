@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { formatCompact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useProvider } from './providers'
+import { Ring } from './ring'
 
 /** One of the small buttons in the row below the message box. */
 export const barButton = 'inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60'
@@ -161,26 +162,7 @@ const SWATCH: Record<string, string> = {
 }
 const swatch = (color: string, i: number) => SWATCH[color] ?? ['bg-level-info', 'bg-brand', 'bg-claude', 'bg-level-warn', 'bg-chart-5'][i % 5]
 
-function Ring({ pct }: { pct: number }) {
-  const r = 6
-  const c = 2 * Math.PI * r
-  return (
-    <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden>
-      <circle cx="8" cy="8" r={r} fill="none" strokeWidth="2.5" className="stroke-muted" />
-      <circle
-        cx="8"
-        cy="8"
-        r={r}
-        fill="none"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={c * (1 - Math.min(pct, 100) / 100)}
-        className={cn('transition-[stroke-dashoffset] duration-500 ease-(--ease-out-strong)', pct > 85 ? 'stroke-level-error' : pct > 65 ? 'stroke-level-warn' : 'stroke-claude')}
-      />
-    </svg>
-  )
-}
+const contextStroke = (pct: number) => (pct > 85 ? 'stroke-level-error' : pct > 65 ? 'stroke-level-warn' : 'stroke-claude')
 
 function ContextBreakdown({ usage }: { usage: ContextUsage }) {
   return (
@@ -227,7 +209,7 @@ function ContextButton({ pct, label, children }: { pct: number; label: string; c
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" className={cn(barButton, 'tabular-nums')} aria-label="Context usage" data-testid="context-meter">
-          <Ring pct={pct} />
+          <Ring pct={pct} color={contextStroke(pct)} />
           {label}
         </button>
       </PopoverTrigger>

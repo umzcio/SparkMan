@@ -56,7 +56,7 @@ test('an answer calls somebody who isn’t looking, a click leads to it, and a s
   await expect(page).toHaveURL(new RegExp(`/claude\\?session=${id}`))
   await expect(page.getByTestId('user-message')).toContainText('capital of Montana')
   expect((await shownFor(page, id))[0].closed).toBe(true)
-  await page.getByRole('button', { name: 'Approve' }).click()
+  await page.getByTestId('permission-card').getByRole('button', { name: 'Approve' }).click()
   await expect(page.getByTestId('turn-end')).toHaveCount(1)
   // somebody is looking at this one
   expect(await shownFor(page, id)).toHaveLength(1)

@@ -1,6 +1,6 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import type { ModelOption, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
-import { toModels, toTerminalCommands } from './info.ts'
+import type { ModelOption, PlanUsage, SlashCommandInfo } from '../../src/host-sessions/protocol.ts'
+import { toModels, toPlanUsage, toTerminalCommands } from './info.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
@@ -11,6 +11,8 @@ export interface ModelFacts {
   list(profile: string): Promise<ModelOption[]>
   /** What can be typed after a `/` in a terminal, in a folder: that can have skills and commands of its own. */
   commands(profile: string, cwd: string): Promise<SlashCommandInfo[]>
+  /** How much of its plan a login has used; `fresh`: somebody looks at it right now. Null when Claude Code can't say. */
+  usage(profile: string, fresh?: boolean): Promise<PlanUsage | null>
 }
 
 const TIMEOUT_MS = 20_000
@@ -18,10 +20,16 @@ const TIMEOUT_MS = 20_000
 const LIST_MS = 60 * 60_000
 /** a skill somebody just wrote should show up soon */
 const COMMANDS_MS = 60_000
+/** each look starts Claude Code for a moment */
+const USAGE_MS = 5 * 60_000
+const USAGE_FRESH_MS = 20_000
+/** a number from a while ago is better than none */
+const USAGE_KEPT_MS = 60 * 60_000
 
 /** Asks Claude Code itself, once per login: a transcript doesn't say, and a list here would be out of date with the next model. */
 export function createModelFacts(opts: { queryFn: QueryFn; profiles: ClaudeProfiles; cwd: string; executable?: () => string | undefined }): ModelFacts {
   const known = new Map<string, { at: number; answer: Promise<unknown> }>()
+  const usages = new Map<string, { at: number; usage: PlanUsage }>()
 
   const ask = async <T>(profile: string, own: Options, question: (q: AgentQuery) => Promise<T>): Promise<T | null> => {
     const env = opts.profiles.env(profile)
@@ -77,5 +85,14 @@ export function createModelFacts(opts: { queryFn: QueryFn; profiles: ClaudeProfi
         const init = await ask(profile, own, (q) => q.initializationResult())
         return init && init.commands.length > 0 ? toTerminalCommands(init.commands) : null
       })) ?? [],
+    usage: async (profile, fresh = false) => {
+      const usage = await once(`usage ${profile}`, fresh ? USAGE_FRESH_MS : USAGE_MS, async () => {
+        const got = await ask(profile, { strictMcpConfig: true, mcpServers: {} }, (q) => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }))
+        return got && toPlanUsage(got)
+      })
+      if (usage) usages.set(profile, { at: Date.now(), usage })
+      const last = usages.get(profile)
+      return last && Date.now() - last.at < USAGE_KEPT_MS ? last.usage : null
+    },
   }
 }

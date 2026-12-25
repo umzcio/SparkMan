@@ -77,8 +77,10 @@ test('a right click on a session opens it beside, and in a low window a third on
   await page.setViewportSize({ width: 1440, height: 700 })
   await page.goto(`/claude?session=${a}&beside=${b}`)
   await expect(panes(page)).toHaveCount(2)
+  // it asks for something: that can't be put away
+  await expect(page.getByRole('region', { name: 'Needs you' }).locator(`[data-session="${c}"]`)).toBeVisible()
   await row(page, c).click({ button: 'right' })
-  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['Open', 'Open beside'])
+  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['Open', 'Open beside', 'Rename'])
   await page.getByRole('menuitem', { name: 'Open beside' }).click()
   await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${c}`))
   await expect(active(page).getByTestId('user-message')).toHaveText('one more C')
@@ -148,12 +150,12 @@ test('the words at the top stay in their row', async ({ page }) => {
   for (const width of [820, 1030, 1440]) {
     await page.setViewportSize({ width, height: 800 })
     await page.goto(`/claude?session=${a}`)
-    const [head, line] = [(await page.locator('header:visible').first().boundingBox())!, (await page.getByTestId('status-line').boundingBox())!]
-    expect(line.height).toBeLessThanOrEqual(24)
+    const [head, line] = [(await page.locator('header:visible').first().boundingBox())!, (await page.getByTestId('activity').boundingBox())!]
+    expect(line.height).toBeLessThanOrEqual(32)
     expect(line.y).toBeGreaterThanOrEqual(head.y)
     expect(line.y + line.height).toBeLessThanOrEqual(head.y + head.height)
     // what doesn't fit is out of sight as a whole
-    const cut = await page.getByTestId('status-line').evaluate((e) => {
+    const cut = await page.getByTestId('activity').evaluate((e) => {
       const box = e.getBoundingClientRect()
       return [...e.children].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.top < box.bottom - 1 && r.right > box.right + 1 }).length
     })
@@ -291,6 +293,8 @@ test('one that ended is down to a line, too', async ({ page }) => {
   const [a, b] = await Promise.all(['A', 'B'].map((n) => session(page, `line ${n} almost full`)))
   await page.goto(`/claude?session=${a}&beside=${b}`)
   const ended = page.locator('[data-session]').filter({ hasText: 'Clean up the backup script' })
+  await page.getByRole('searchbox', { name: 'Find a session' }).fill('backup')
+  await expect(page.locator('[data-session]')).toHaveCount(1)
   await ended.hover()
   await ended.getByRole('button', { name: /beside$/ }).click()
   await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toBeVisible()

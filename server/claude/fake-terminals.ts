@@ -189,15 +189,18 @@ export class FakeTerminals extends Terminals {
     const dir = path.join(this.home, `.${t.profile}`, 'sessions')
     mkdirSync(dir, { recursive: true })
     const at = Date.now() - t.sinceMs
-    const status = (now: Terminal['status'] | 'waiting', since = Date.now()) =>
+    let last: Terminal['status'] | 'waiting' = t.status
+    const status = (now: Terminal['status'] | 'waiting' = last, since = Date.now()) => {
+      last = now
       writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, procStart: '1', startedAt: Date.now() - 3600_000, entrypoint: 'cli', kind: 'interactive', ...(t.tmux ? { tmux: `${t.tmux}:@0.${pane}` } : {}), name: t.name, status: now, statusUpdatedAt: since }))
+    }
     status(t.status, at)
     const w = this.windows.get(pane)
     if (w && !w.claude) w.claude = this.claude(t, pane, pid, status)
   }
 
   /** Claude in a window: answers, asks when somebody writes "ask" or "run", works through some "steps", looks at a "chart", and lets a message wait while it is at work. */
-  private claude(t: Omit<Terminal, 'lines' | 'agents'>, where: string, pid: number, status: (now: Terminal['status'] | 'waiting') => void): FakePane {
+  private claude(t: Omit<Terminal, 'lines' | 'agents'>, where: string, pid: number, status: (now?: Terminal['status'] | 'waiting') => void): FakePane {
     let busy = t.status === 'busy'
     const write = (...lines: Entry[]) => this.write(t.id, t.cwd, lines)
     const later = (fn: () => void, ms = 700) => void setTimeout(() => this.closed || fn(), ms).unref()
@@ -232,6 +235,10 @@ export class FakeTerminals extends Terminals {
           if (w) w.claude = undefined
           this.run({ ...t, id: randomUUID(), status: 'idle', sinceMs: 0 }, where, pid)
           return
+        }
+        if (text.startsWith('/rename ')) {
+          t.name = text.slice(8).trim()
+          return status()
         }
         const images = text.match(/\[Image #\d+\]/g)?.length ?? 0
         if (busy) {

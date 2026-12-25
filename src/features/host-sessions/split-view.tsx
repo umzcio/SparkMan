@@ -1,9 +1,7 @@
-import { Columns2, Maximize2, Minimize2, PanelLeft, X } from 'lucide-react'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Columns2, Maximize2, Minimize2, X } from 'lucide-react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { PointMenu, type Point } from './point-menu'
 
 /** As wide as a window must be for two conversations; below that the others are there, but not seen. */
 export const WIDE = '(min-width: 80rem)'
@@ -33,7 +31,7 @@ const AREAS = [[], ['1 / 1'], ['1 / 1', '1 / 3'], ['1 / 1 / 4', '1 / 3', '3 / 3'
 export const gridFor = (many: number): CSSProperties => ({ gridTemplateColumns: many > 1 ? parted('--split') : WHOLE, gridTemplateRows: many > 2 ? parted('--split-rows') : WHOLE })
 export const areaFor = (many: number, at: number): CSSProperties => ({ gridArea: AREAS[many]?.[at] })
 
-/** What the lists of sessions know about those that are open. */
+/** What the list of sessions knows about those that are open. */
 interface Shown {
   active: string | null
   open: string[]
@@ -42,14 +40,15 @@ interface Shown {
 }
 const Context = createContext<Shown>({ active: null, open: [], beside: null })
 export const ShownSessions = Context.Provider
+export const useShown = () => useContext(Context)
 
 /** Around a session in a list: brings the button that opens it beside the other. */
-export function SessionRow({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+export function SessionRow({ id, title, quiet = false, children }: { id: string; title: string; /** without that button */ quiet?: boolean; children: ReactNode }) {
   const { open, beside } = useContext(Context)
   return (
     <div className="group/row relative" data-session={id}>
       {children}
-      {beside && !open.includes(id) && (
+      {beside && !quiet && !open.includes(id) && (
         <Button
           size="icon"
           variant="outline"
@@ -69,39 +68,6 @@ export function SessionRow({ id, title, children }: { id: string; title: string;
 export function useRowLook(): (id: string) => string | false {
   const { active, open } = useContext(Context)
   return (id) => (id === active ? 'bg-secondary' : open.includes(id) && 'bg-secondary/50')
-}
-
-/** The lists of sessions: a right click on one of them says where it can open. */
-export function SessionsMenu({ onSelect, children }: { onSelect: (id: string) => void; children: ReactNode }) {
-  const { open: shown, beside } = useContext(Context)
-  const [menu, setMenu] = useState<(Point & { id: string }) | null>(null)
-  const [open, setOpen] = useState(false)
-  const onContextMenu = (e: MouseEvent) => {
-    const id = (e.target as Element).closest<HTMLElement>('[data-session]')?.dataset.session
-    if (e.shiftKey || !id || !beside || shown.includes(id)) return
-    e.preventDefault()
-    // on a Mac, the click has just selected a word
-    document.getSelection()?.removeAllRanges()
-    setMenu((now) => ({ n: (now?.n ?? 0) + 1, x: e.clientX, y: e.clientY, id }))
-    setOpen(true)
-  }
-  return (
-    <div onContextMenu={onContextMenu}>
-      {children}
-      {menu && (
-        <PointMenu at={menu} open={open} onOpenChange={setOpen} label="Session">
-          <DropdownMenuItem onSelect={() => onSelect(menu.id)}>
-            <PanelLeft />
-            Open
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => beside?.(menu.id)}>
-            <Columns2 />
-            Open beside
-          </DropdownMenuItem>
-        </PointMenu>
-      )}
-    </div>
-  )
 }
 
 /** Above each of several conversations: which one it is. */

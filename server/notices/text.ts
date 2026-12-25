@@ -1,4 +1,4 @@
-import { labelOf } from '../../src/host-sessions/steps.ts'
+import { labelOf, labelText } from '../../src/host-sessions/steps.ts'
 
 const BODY = 240
 const TITLE = 60
@@ -37,5 +37,5 @@ export function askText(tool: { name: string; input: Record<string, unknown> } |
     return typeof first?.question === 'string' && first.question.trim() ? shorten(first.question, BODY) : 'It has a question for you.'
   }
   if (name === 'ExitPlanMode') return 'It has a plan and waits for your OK.'
-  return shorten(`Wants your OK: ${labelOf({ name, input }).text}`, BODY)
+  return shorten(`Wants your OK: ${labelText(labelOf({ name, input }))}`, BODY)
 }

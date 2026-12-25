@@ -157,6 +157,9 @@ function nameSome(files: string[], most = 2): string {
   return names.length > most ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : names.join(', ')
 }
 
+/** All of it, as plain text. */
+export const labelText = ({ code, text }: Label): string => [code, text].filter(Boolean).join(' ')
+
 /** What a step does, in a few words. */
 export function labelOf({ name, input }: Pick<ToolItem, 'name' | 'input'>): Label {
   const plain = PLAIN[plainName(name)]?.(input)

@@ -100,7 +100,7 @@ export function toPlanUsage(u: SDKControlGetUsageResponse): PlanUsage {
     if (!w || typeof w.utilization !== 'number') continue
     const resets = typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN
     // utilization is a percentage, 0-100
-    windows.push({ label, utilization: Math.min(100, Math.max(0, w.utilization)), resetsAt: Number.isNaN(resets) ? null : resets })
+    windows.push({ key, label, utilization: Math.min(100, Math.max(0, w.utilization)), resetsAt: Number.isNaN(resets) ? null : resets })
   }
   return { available: u.rate_limits_available, subscriptionType: u.subscription_type, windows }
 }

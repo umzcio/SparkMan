@@ -52,6 +52,7 @@ test('a time never covers a message, nor the button that copies it', async ({ pa
 
 test('a conversation from another day says from which', async ({ page }) => {
   await page.goto('/claude')
+  await page.getByRole('searchbox', { name: 'Find a session' }).fill('backup')
   await page.getByTestId('past-item').filter({ hasText: 'Clean up the backup script' }).click()
   await expect(page.getByTestId('user-message').first()).toBeVisible()
   await expect(page.getByTestId('day').first()).toHaveText(/^(Yesterday|\w+, \w+ \d+)$/)

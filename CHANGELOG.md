@@ -13,6 +13,16 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: a new **list of sessions**. It goes by what the sessions do, wherever they run: on top those that need
+  you, then those at work, then the rest. Below each name stands what it asks, what it does right now, or how its last answer
+  begins. A green dot and a bold name mean there is an answer you haven't seen yet. A field on top finds sessions by name,
+  text, folder, login or tmux session.
+- Claude and Codex: a right click on a session (on a phone: hold it) can **rename, pin and hide** it, too. A new name also
+  counts in the terminal, as with `/rename`. A hidden session comes back as soon as something happens in it, and one in which
+  nothing was ever said is hidden after a day. Names, pins and what you have seen are the same on every device.
+- Claude: **plan usage** at the top of the page, for the login of the open conversation: a ring with its fullest limit, orange
+  from 75% and red from 90%. A click shows the 5-hour and the weekly limit of every login, and when each starts over. API:
+  `GET /api/claude/plans`.
 - Claude and Codex: **up to four conversations at once.** Point at a session in the list and click the button on it, or
   right-click it and pick Open beside: two go side by side, a third and a fourth below them. The one used last is marked,
   and the list, the prompts and the bell are about that one. With three or four open, the message boxes of the others are
@@ -295,6 +305,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Claude and Codex: the top of the page says who **needs you**, and a click goes there, instead of counting the sessions in
+  SparkMan and in terminals. On a phone, a dot on the way back to the list says that another session needs you.
 - Claude and Codex: what the agent did between two things it said is **one gray line** now, such as “Edited 2 files, ran 4
   commands · 1m 14s”, instead of a box per command. A click shows the steps with their times, another one the full command
   and its output. What runs right now stays visible, and commands without a description are named by the programs they run

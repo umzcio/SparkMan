@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import path from 'node:path'
 import type { PastSession } from '../../src/host-sessions/protocol.ts'
+import { plain, shorten } from '../notices/text.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 
 /** Transcripts up to this are read whole. A single line in them can have a hundred KB. */
@@ -39,8 +40,19 @@ function words(line: Line): string | null {
   return text && !text.startsWith('<') ? text.replace(/\s+/g, ' ').slice(0, 80) : null
 }
 
+/** The last thing Claude said to somebody. */
+function lastWords(lines: Line[]): PastSession['line'] {
+  for (const l of [...lines].reverse()) {
+    if (l.type !== 'assistant' || l.isSidechain === true) continue
+    const content = (l.message as Line | undefined)?.content
+    const text = Array.isArray(content) ? str((content as Line[]).findLast((b) => b.type === 'text')?.text) : ''
+    if (text) return { kind: 'said', text: shorten(plain(text), 160), at: Date.parse(str(l.timestamp)) || 0 }
+  }
+  return undefined
+}
+
 /** What a list says about a transcript, from all of it or from its start and end; null when a program ran it, or nobody got an answer in it. */
-export function describe(start: string, end = ''): Pick<PastSession, 'title' | 'cwd'> | null {
+export function describe(start: string, end = ''): Pick<PastSession, 'title' | 'cwd' | 'line'> | null {
   const [first, last] = [parse(start), parse(end)]
   const all = [...first, ...last]
   const by = all.flatMap((l) => str(l.entrypoint) || [])
@@ -51,7 +63,8 @@ export function describe(start: string, end = ''): Pick<PastSession, 'title' | '
   if (!cwd || (!end && !all.some((l) => l.type === 'assistant'))) return null
   const named = (type: string, key: string) => str(all.findLast((l) => l.type === type && str(l[key]))?.[key])
   const title = named('custom-title', 'customTitle') || named('agent-name', 'agentName') || named('ai-title', 'aiTitle') || all.map(words).find(Boolean) || path.basename(cwd) || cwd
-  return { title, cwd }
+  const line = lastWords(all)
+  return { title, cwd, ...(line ? { line } : {}) }
 }
 
 function read(file: string, known: (stamp: string) => boolean): { stamp: string; updatedAt: number; start: string; end: string } | null {

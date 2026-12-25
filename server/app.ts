@@ -17,6 +17,7 @@ import {
   MAX_FILE_BYTES,
   MIN_TOKEN_BUDGET,
   MAX_IMAGE_BASE64,
+  MAX_TITLE,
   isClaudeMode,
   isCodexMode,
   type HostMode,
@@ -37,6 +38,9 @@ import {
   type ModelOption,
   type PermissionDecisionBody,
   type PickModelBody,
+  type Listed,
+  type MarksBody,
+  type PlanOfLogin,
   type PlanUsage,
   type RewindBody,
   type RewindResult,
@@ -72,6 +76,8 @@ import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { mountFiles } from './host-sessions/file-routes.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
+import type { Line } from './host-sessions/lines.ts'
+import { marksError } from './host-sessions/marks.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import type { Notices } from './notices/notices.ts'
 import { mountNotices } from './notices/routes.ts'
@@ -87,6 +93,8 @@ export interface AppConfig {
   claudeProfiles?: ClaudeProfiles
   /** the Claude Code sessions in terminals on this host */
   terminals?: Terminals
+  /** what one of those did and said last */
+  terminalLine?: (id: string) => Line | null
   /** which models a Claude Code login can use, and how much fits into their context */
   claudeModels?: ModelFacts
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
@@ -381,6 +389,37 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
     const BYPASS_OFF = `${agent.optInLabel} is disabled on this host (set SPARKMAN_ALLOW_BYPASS=1 to enable it).`
 
+    /** What the list shows of a session beside itself: a line about it, and how it is marked. */
+    const listed = (id: string, line: Line | null, state: 'asks' | 'working' | 'idle', at: number, empty = false): Listed => {
+      const now = line?.now(state)
+      return { ...(now ? { line: now } : {}), ...store.marks.of(id, { saidAt: line?.saidAt, wroteAt: line?.wroteAt, at, empty }) }
+    }
+    const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
+
+    app.post(`${base}/marks/:id`, async (c) => {
+      const body: unknown = await c.req.json().catch(() => null)
+      const wrong = marksError(body)
+      if (wrong || !/^[\w-]{1,80}$/.test(c.req.param('id'))) return c.json({ error: wrong ?? 'No such session' }, 400)
+      store.marks.set(c.req.param('id'), body as MarksBody)
+      return c.json({ ok: true })
+    })
+
+    app.post(`${base}/names/:id`, async (c) => {
+      const id = c.req.param('id')
+      const { title } = (await c.req.json().catch(() => ({}))) as { title?: unknown }
+      const name = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : ''
+      if (!name || name.length > MAX_TITLE) return c.json({ error: `A name has 1 to ${MAX_TITLE} characters` }, 400)
+      if (!store.has(id) && !terminals?.knows(id) && terminals?.startedAt(id) == null) return c.json({ error: 'No such session' }, 404)
+      try {
+        // first: a window that can't take it keeps its name, and then so does the list
+        await terminals?.rename(id, name)
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof BusyError ? 409 : 500)
+      }
+      store.rename(id, name)
+      return c.json({ ok: true })
+    })
+
     app.get(`${base}/sessions`, (c) => {
       const open = new Set(terminals?.list().map((t) => t.id))
       if (terminals) store.yieldTo(terminals.open())
@@ -391,7 +430,15 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           .map((x): SessionSummary => {
             const { asks, since } = store.activity(x.id)
             const subagents = since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
-            return { ...x, ...(asks ? { asks } : {}), ...(subagents ? { subagents } : {}) }
+            const line = store.lineOf(x.id)
+            const working = x.state === 'running'
+            return {
+              ...x,
+              ...(asks ? { asks } : {}),
+              ...(subagents ? { subagents } : {}),
+              ...(working && line.wroteAt ? { since: line.wroteAt } : {}),
+              ...listed(x.id, line, asks ? 'asks' : working ? 'working' : 'idle', x.updatedAt, !line.saidAt && !line.wroteAt),
+            }
           }),
       )
     })
@@ -603,7 +650,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           return err instanceof BusyError ? c.json({ error: err.message }, 409) : fail(c, err)
         }
       }
-      app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list()))
+      app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list().map(inTerminal)))
       // write to one in tmux, and answer what it asks, where it runs
       app.post(`${base}/terminals/:id/messages`, messageLimit, (c) =>
         attempt(c, async () => {
@@ -666,7 +713,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             if (!feed) return c.json({ error: 'No such conversation on this host' }, 404)
             await feed.all()
             // what was said comes before the news that it is done
-            const watch = (fn: (sessions: TerminalSession[]) => void) => terminals.watch((sessions) => void feed.all().catch(() => undefined).then(() => fn(sessions)))
+            const watch = (fn: (sessions: TerminalSession[]) => void) => terminals.watch((sessions) => void feed.all().catch(() => undefined).then(() => fn(sessions.map(inTerminal))))
             return follow(c, feed, Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0), agent === undefined ? watch : undefined)
           }),
         )
@@ -687,7 +734,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           if (!isDirectory(session.cwd)) throw new BusyError(`Its folder is gone: ${session.cwd}. Claude Code can only go on in there.`)
           return session
         }
-        app.get(`${base}/past`, (c) => c.json<PastSession[]>(ended()))
+        app.get(`${base}/past`, (c) => c.json<PastSession[]>(ended().map((s) => ({ ...s, ...store.marks.of(s.id, { at: s.updatedAt }) }))))
         app.post(`${base}/past/:id/resume`, (c) =>
           attempt(c, async () => {
             const id = c.req.param('id')
@@ -706,6 +753,10 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           }),
         )
       }
+
+      app.get(`${base}/plans`, async (c) =>
+        c.json<PlanOfLogin[]>(await Promise.all((profiles?.list() ?? []).map(async ({ name, plan }) => ({ profile: name, ...(plan ? { plan } : {}), usage: (await cfg.claudeModels?.usage(name, c.req.query('fresh') === '1')) ?? null })))),
+      )
 
       app.get(`${base}/terminals/:id/context-window`, async (c) => {
         const id = c.req.param('id')

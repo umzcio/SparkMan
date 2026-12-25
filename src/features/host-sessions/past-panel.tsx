@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { useProvider } from './providers'
-import { OneLine, SessionRow, SmallBox, useRowLook } from './split-view'
+import { OneLine, SmallBox } from './split-view'
 import { PastSubagents, SubagentPanel, useSubagents } from './subagents'
 import { Transcript } from './transcript'
 
@@ -20,45 +20,6 @@ import { Transcript } from './transcript'
 export function usePast(enabled: boolean, changes: string) {
   const { api, id } = useProvider()
   return useQuery({ queryKey: [id, 'past', changes], queryFn: api.past, enabled, refetchInterval: 60_000, placeholderData: (before: PastSession[] | undefined) => before })
-}
-
-const FEW = 5
-
-export function PastList({ sessions, selected, onSelect }: { sessions: PastSession[]; selected: string | null; onSelect: (id: string) => void }) {
-  const [all, setAll] = useState(false)
-  const now = Date.now()
-  const look = useRowLook()
-  const shown = all ? sessions : sessions.filter((s, i) => i < FEW || look(s.id))
-  return (
-    <>
-      <ul className="flex flex-col gap-1">
-        {shown.map((s) => (
-          <li key={s.id}>
-            <SessionRow id={s.id} title={s.title}>
-              <button
-                type="button"
-                onClick={() => onSelect(s.id)}
-                aria-current={s.id === selected}
-                data-testid="past-item"
-                title={s.cwd}
-                className={cn('w-full rounded-lg px-2.5 py-1.5 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', look(s.id))}
-              >
-                <div className="truncate text-sm">{s.title}</div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {formatRelative(s.updatedAt, now)} · {s.cwd}
-                </div>
-              </button>
-            </SessionRow>
-          </li>
-        ))}
-      </ul>
-      {sessions.length > FEW && (
-        <Button variant="ghost" size="sm" className="mt-1 w-full text-muted-foreground" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all ${sessions.length}`}
-        </Button>
-      )}
-    </>
-  )
 }
 
 /** A session that ended, to read, and to go on with here or in tmux. */

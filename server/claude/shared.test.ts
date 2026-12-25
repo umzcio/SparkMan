@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { EventEnvelope, TerminalScreen, TerminalSession, TranscriptDetail } from '../../src/host-sessions/protocol.ts'
+import type { EventEnvelope, SessionSummary, TerminalScreen, TerminalSession, TranscriptDetail } from '../../src/host-sessions/protocol.ts'
 import { createApp } from '../app.ts'
 import { SessionStore } from '../host-sessions/store.ts'
 import { createFakeQuery } from './fake-query.ts'
@@ -26,7 +26,7 @@ describe('a session in tmux, used from here', () => {
     const profiles = createFakeProfiles(path.join(home, 'home'))
     terminals = new FakeTerminals(path.join(home, 'home'), { profiles, onTaking: () => undefined, onTaken: () => undefined, onStarted: () => undefined })
     store = new SessionStore({ dir: path.join(home, 'data'), queryFn: createFakeQuery(), defaultCwd: '/', profiles })
-    app = createApp({ store, claudeProfiles: profiles, terminals, claudeModels: { window: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), list: async (profile) => (profile === 'claude-work' ? [{ value: 'opus', displayName: 'Opus 5.5', description: '' }] : []), commands: async (profile, cwd) => [{ name: `${profile}:${cwd}`, description: '', argumentHint: '' }] }, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
+    app = createApp({ store, claudeProfiles: profiles, terminals, claudeModels: { window: async (model, profile) => (model === 'claude-opus-5-5' && profile === 'claude-work' ? 1_000_000 : null), list: async (profile) => (profile === 'claude-work' ? [{ value: 'opus', displayName: 'Opus 5.5', description: '' }] : []), commands: async (profile, cwd) => [{ name: `${profile}:${cwd}`, description: '', argumentHint: '' }], usage: async () => null }, allowedUsers: [], defaultCwd: '/', fake: true, isLoopback: () => true })
   })
   afterEach(() => {
     terminals.close()
@@ -195,5 +195,29 @@ describe('a session in tmux, used from here', () => {
     expect(await call(`/terminals/11111111-2222-4333-8444-555555555555/screen`)).toMatchObject({ status: 200, body: { ready: false, blocked: expect.stringContaining('isn’t running') } })
     expect(await call(`/terminals/${DOCS}/messages`, { text: 'a'.repeat(20_001) })).toMatchObject({ status: 400, body: { error: expect.stringContaining('20,000 characters') } })
     expect(await call(`/terminals/${DOCS}/messages`, { text: ' ' })).toMatchObject({ status: 400 })
+  })
+
+  it('names a session where it runs, and one that ended in its transcript', async () => {
+    const titles = async () => Object.fromEntries((await call<TerminalSession[]>('/terminals')).body.map((t) => [t.id, t.title]))
+    expect((await call(`/names/${DOCS}`, { title: '  Install \n guide ' })).status).toBe(200)
+    expect((await titles())[DOCS]).toBe('Install guide')
+    // outside tmux nothing can be typed
+    expect((await call(`/names/${OUTSIDE}`, { title: 'x' })).status).toBe(409)
+    expect((await titles())[OUTSIDE]).toBe('log-rotation')
+    for (const title of ['', ' ', 'x'.repeat(101), 7]) expect((await call(`/names/${DOCS}`, { title })).status).toBe(400)
+    expect((await call('/names/7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0fff', { title: 'x' })).status).toBe(404)
+
+    const past = '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0b01'
+    const file = terminals.transcriptFile(past)!
+    const before = statSync(file).mtimeMs
+    expect((await call(`/names/${past}`, { title: 'Switch update' })).status).toBe(200)
+    expect(statSync(file).mtimeMs).toBeCloseTo(before, -1)
+    expect(readFileSync(file, 'utf8').trim().split('\n').at(-1)).toBe(JSON.stringify({ type: 'custom-title', customTitle: 'Switch update', sessionId: past }))
+  })
+
+  it('names one of its own here and in its transcript', async () => {
+    const { id } = store.create({ cwd: '/' })
+    expect((await call(`/names/${id}`, { title: 'Mine' })).status).toBe(200)
+    expect((await call<SessionSummary[]>('/sessions')).body.find((s) => s.id === id)?.title).toBe('Mine')
   })
 })
