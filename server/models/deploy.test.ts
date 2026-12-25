@@ -1,6 +1,11 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
-import { budgetProblem, compareFiles, parseHashOutput, parseInspect, rateOf, rsyncBytes, rsyncDir, shellDir } from './deploy.ts'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { budgetProblem, compareFiles, HASH_PY, parseHashOutput, parseInspect, rateOf, rsyncBytes, rsyncDir, shellDir } from './deploy.ts'
 import type { LibraryFile } from './library.ts'
 
 const f = (path: string, bytes: number): LibraryFile => ({ path, bytes, sha256: '0'.repeat(64) })
@@ -63,5 +68,39 @@ describe('model deploy: progress and results', () => {
     expect(shellDir('/data/x')).toBe(`'/data/x'`)
     expect(rsyncDir('~/.cache/x.part')).toBe('.cache/x.part')
     expect(rsyncDir('/data/x')).toBe('/data/x')
+  })
+})
+
+describe('model deploy: the check on the node', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const sha = (d: string) => createHash('sha256').update(d).digest('hex')
+  /** runs the script as a node does, noting what it does to each open file: `F` write out, `D` release from memory */
+  const check = (files: Record<string, string>, list: [sha: string, path: string][], refuse = false) => {
+    dir = mkdtempSync(path.join(tmpdir(), 'sparkman-check-'))
+    for (const [name, data] of Object.entries(files)) writeFileSync(path.join(dir, name), data)
+    const note = `
+import os
+def note(what, fd):
+    os.write(1, ('%s %s\\n' % (what, os.path.basename(os.readlink('/proc/self/fd/%d' % fd)))).encode())
+    if ${refuse ? 'True' : 'False'}:
+        raise OSError(22, 'refused')
+os.fdatasync = lambda fd: note('F', fd)
+os.posix_fadvise = lambda fd, start, length, advice: note('D' if (start, length, advice) == (0, 0, os.POSIX_FADV_DONTNEED) else '?', fd)
+`
+    const r = spawnSync('python3', ['-c', note + HASH_PY, dir, '1'], { input: list.map((l) => l.join('  ')).join('\n') + '\n', encoding: 'utf8' })
+    expect(r.stderr).toBe('')
+    return { result: parseHashOutput(r.stdout), did: r.stdout.split('\n').filter((l) => /^[FD?] /.test(l)) }
+  }
+
+  it('releases every file it read from memory, once it is on the disk, also one that differs', () => {
+    const { result, did } = check({ 'a.json': 'a', 'w 1.safetensors': 'changed' }, [[sha('a'), 'a.json'], [sha('w'), 'w 1.safetensors'], [sha('x'), 'gone.bin']])
+    expect(did).toEqual(['F a.json', 'D a.json', 'F w 1.safetensors', 'D w 1.safetensors'])
+    expect(result).toEqual({ passed: 1, failed: [{ path: 'w 1.safetensors', why: 'differs' }, { path: 'gone.bin', why: 'missing' }], complete: true })
+  })
+
+  it('still passes a file whose memory the node does not release', () => {
+    expect(check({ 'a.json': 'a' }, [[sha('a'), 'a.json']], true).result).toEqual({ passed: 1, failed: [], complete: true })
   })
 })

@@ -405,6 +405,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Launchers: the check of the model files before a start no longer leaves them in the Spark's memory. The GPU shares that
+  memory, and an engine started right after the check could find too little of it free and stop with an out-of-memory error.
+  The engine now reads the files from the disk again, so a start can take longer than one that found them in memory.
 - Claude and Codex: in a narrow window, the facts next to the page's name no longer run out of their row; those that don't fit
   are left out.
 - Claude and Codex: long lines of plain text in a box go on below instead of running out of it; code and columns keep their

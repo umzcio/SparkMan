@@ -8,6 +8,9 @@
  * A file that fails the check stops the deploy with its name. With `repair`, files that fail a first check are
  * copied again before the final one. Nothing on a node is ever deleted.
  *
+ * The check releases each file from the node's memory again. On a node whose GPU shares the system memory, files the
+ * kernel keeps cached count as used: an engine that asks CUDA how much is free right after the check would find little.
+ *
  * A verified folder is recorded in the node's manifest (MANIFEST below), so a cleanup can tell SparkMan's copies
  * from everything else.
  */
@@ -146,7 +149,7 @@ if [ -n "$T" ]; then cd "$T" && find -L . -type f -printf 'f %s\\t%P\\n'; fi
 exit 0`
 
 /** sha256 of the listed files (stdin: `<sha>  <path>` lines), HASH_PARALLEL at a time */
-const HASH_PY = `
+export const HASH_PY = `
 import hashlib, os, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 os.chdir(sys.argv[1])
@@ -157,6 +160,12 @@ for line in sys.stdin:
         items.append((line[:64].lower(), line[66:]))
 lock = threading.Lock()
 state = {'done': 0, 'last': 0.0}
+def release(fd):
+    try:
+        os.fdatasync(fd)  # what isn't on the disk yet (a file just copied) can't be released
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        pass
 def one(it):
     want, path = it
     try:
@@ -164,17 +173,20 @@ def one(it):
         buf = bytearray(16 << 20)
         mv = memoryview(buf)
         with open(path, 'rb', buffering=0) as f:
-            while True:
-                n = f.readinto(buf)
-                if not n:
-                    break
-                h.update(mv[:n])
-                with lock:
-                    state['done'] += n
-                    now = time.time()
-                    if now - state['last'] > 1:
-                        state['last'] = now
-                        print('P', state['done'], flush=True)
+            try:
+                while True:
+                    n = f.readinto(buf)
+                    if not n:
+                        break
+                    h.update(mv[:n])
+                    with lock:
+                        state['done'] += n
+                        now = time.time()
+                        if now - state['last'] > 1:
+                            state['last'] = now
+                            print('P', state['done'], flush=True)
+            finally:
+                release(f.fileno())
         r = 'ok' if h.hexdigest() == want else 'bad'
     except FileNotFoundError:
         r = 'missing'
