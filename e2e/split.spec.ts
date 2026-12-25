@@ -10,8 +10,9 @@ async function session(page: Page, text: string, agent = 'claude') {
 }
 const row = (page: Page, id: string) => page.locator(`[data-session="${id}"]`)
 const panes = (page: Page) => page.getByTestId('pane')
+const paneAt = (page: Page, n: number) => page.locator(`[data-testid=pane][data-place="${n}"]`)
 const active = (page: Page) => page.locator('[data-testid=pane][data-active=true]')
-const boxOf = (page: Page, n: number) => panes(page).nth(n).getByRole('textbox', { name: /^Message / })
+const boxOf = (page: Page, n: number) => paneAt(page, n).getByRole('textbox', { name: /^Message / })
 
 test('two conversations side by side, each with its own message', async ({ page }) => {
   const [a, b, c] = [await session(page, 'first disks almost full'), await session(page, 'second disks almost full'), await session(page, 'third disks almost full')]
@@ -27,7 +28,7 @@ test('two conversations side by side, each with its own message', async ({ page 
   await row(page, b).getByRole('button', { name: /beside$/ }).click()
   await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${b}`))
   await expect(panes(page)).toHaveCount(2)
-  await expect(panes(page).nth(1).getByTestId('user-message')).toHaveText('second disks almost full')
+  await expect(paneAt(page, 1).getByTestId('user-message')).toHaveText('second disks almost full')
   await expect(active(page).getByTestId('user-message')).toHaveText('second disks almost full')
   await expect(boxOf(page, 1)).toBeFocused()
   await expect(boxOf(page, 0)).toHaveValue('half written')
@@ -36,10 +37,10 @@ test('two conversations side by side, each with its own message', async ({ page 
   // each sends its own
   await boxOf(page, 1).fill('only for the second')
   await page.keyboard.press('Enter')
-  await expect(panes(page).nth(1).getByTestId('user-message')).toHaveCount(2)
-  await expect(panes(page).nth(0).getByTestId('user-message')).toHaveCount(1)
+  await expect(paneAt(page, 1).getByTestId('user-message')).toHaveCount(2)
+  await expect(paneAt(page, 0).getByTestId('user-message')).toHaveCount(1)
   // and quotes its own
-  await panes(page).nth(0).getByTestId('user-message').click({ button: 'right' })
+  await paneAt(page, 0).getByTestId('user-message').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Reply' }).click()
   await expect(boxOf(page, 0)).toHaveValue('half written\n\n> first disks almost full\n\n')
   await expect(boxOf(page, 1)).toHaveValue('')
@@ -57,11 +58,11 @@ test('two conversations side by side, each with its own message', async ({ page 
   await page.reload()
   await expect(panes(page)).toHaveCount(2)
   await expect(boxOf(page, 0)).toBeFocused()
-  await expect(panes(page).nth(1).getByTestId('user-message')).toHaveText('third disks almost full')
+  await expect(paneAt(page, 1).getByTestId('user-message')).toHaveText('third disks almost full')
 
   // the left one closes: the right one stays as it is
   await boxOf(page, 1).fill('keep me')
-  await panes(page).nth(0).getByRole('button', { name: /^Close / }).click()
+  await paneAt(page, 0).getByRole('button', { name: /^Close / }).click()
   await expect(page).toHaveURL(new RegExp(`/claude\\?session=${c}$`))
   await expect(panes(page)).toHaveCount(1)
   await expect(boxOf(page, 0)).toHaveValue('keep me')
@@ -70,8 +71,10 @@ test('two conversations side by side, each with its own message', async ({ page 
   await expect(boxOf(page, 1)).toHaveValue('keep me')
 })
 
-test('a right click on a session opens it beside, a third one takes the place of the other', async ({ page }) => {
+test('a right click on a session opens it beside, and in a low window a third one takes the place of the other', async ({ page }) => {
   const [a, b, c] = [await session(page, 'one more A'), await session(page, 'one more B'), await session(page, 'one more C')]
+  // too low for two rows
+  await page.setViewportSize({ width: 1440, height: 700 })
   await page.goto(`/claude?session=${a}&beside=${b}`)
   await expect(panes(page)).toHaveCount(2)
   await row(page, c).click({ button: 'right' })
@@ -87,8 +90,8 @@ test('a right click on a session opens it beside, a third one takes the place of
 test('the divider changes the widths and remembers them, and the list can go', async ({ page }) => {
   const [a, b] = [await session(page, 'left side'), await session(page, 'right side')]
   await page.goto(`/claude?session=${a}&beside=${b}`)
-  const width = async (n: number) => (await panes(page).nth(n).boundingBox())!.width
-  const line = page.getByRole('separator', { name: 'Width of the two conversations' })
+  const width = async (n: number) => (await paneAt(page, n).boundingBox())!.width
+  const line = page.getByRole('separator', { name: 'Width of the conversations' })
   await expect.poll(async () => Math.abs((await width(0)) - (await width(1)))).toBeLessThan(3)
   const at = (await line.boundingBox())!
   await page.mouse.move(at.x + 8, at.y + 300)
@@ -128,14 +131,14 @@ test('a narrow window shows one of them, and nothing gets lost', async ({ page }
   await page.goto(`/claude?session=${a}&beside=${b}`)
   await boxOf(page, 1).fill('still here')
   await page.setViewportSize({ width: 1100, height: 800 })
-  await expect(panes(page).nth(0)).toBeHidden()
-  await expect(panes(page).nth(1)).toBeVisible()
+  await expect(paneAt(page, 0)).toBeHidden()
+  await expect(paneAt(page, 1)).toBeVisible()
   await expect(page.getByTestId('pane-title').first()).toBeHidden()
   await row(page, a).hover()
   await expect(page.getByRole('button', { name: /beside$/ })).toHaveCount(0)
   await row(page, a).getByRole('button').first().click()
-  await expect(panes(page).nth(0)).toBeVisible()
-  await expect(panes(page).nth(1)).toBeHidden()
+  await expect(paneAt(page, 0)).toBeVisible()
+  await expect(paneAt(page, 1)).toBeHidden()
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(boxOf(page, 1)).toHaveValue('still here')
 })
@@ -162,7 +165,7 @@ test('Codex sessions go side by side, too', async ({ page }) => {
   const [a, b] = [await session(page, 'codex A', 'codex'), await session(page, 'codex B', 'codex')]
   await page.goto(`/codex?session=${a}&beside=${b}`)
   await expect(panes(page)).toHaveCount(2)
-  await expect(panes(page).nth(1).getByTestId('user-message')).toHaveText('codex B')
+  await expect(paneAt(page, 1).getByTestId('user-message')).toHaveText('codex B')
 })
 
 test('a notification about one of the two leads to it, and the other one stays', async ({ page }) => {
@@ -173,8 +176,129 @@ test('a notification about one of the two leads to it, and the other one stays',
   await lead(b)
   await expect(active(page).getByTestId('user-message')).toHaveText('note B almost full')
   await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${b}`))
-  // one that isn't open comes alone
+  // one that isn't open comes in the place of the active one, as from the list
   await lead(c)
-  await expect(page).toHaveURL(new RegExp(`/claude\\?session=${c}$`))
-  await expect(panes(page)).toHaveCount(1)
+  await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${c}`))
+  await expect(active(page).getByTestId('user-message')).toHaveText('note C almost full')
+})
+
+test('four conversations: the boxes beside the active one are down to a line, and each can have all the room', async ({ page }) => {
+  const ids = await Promise.all(['A', 'B', 'C', 'D', 'E'].map((n) => session(page, `quad ${n} almost full`)))
+  const [a, b, c, d, e] = ids
+  const said = (n: number) => paneAt(page, n).getByTestId('user-message')
+  const box = async (n: number) => (await paneAt(page, n).boundingBox())!
+  const size = (n: number) => paneAt(page, n).locator('[data-box]').getAttribute('data-box')
+  await page.goto(`/claude?session=${a}`)
+  for (const id of [b, c, d]) {
+    await row(page, id).hover()
+    await row(page, id).getByRole('button', { name: /beside$/ }).click()
+    await expect(active(page).getByTestId('user-message')).toHaveText(`quad ${'ABCDE'[ids.indexOf(id)]} almost full`)
+  }
+  await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${b}.${c}.${d}`))
+  // two in each column: the third below the second, the fourth below the first
+  const [pa, pb, pc, pd] = [await box(0), await box(1), await box(2), await box(3)]
+  expect([pb.y, pd.x, pc.x, pc.y]).toEqual([pa.y, pa.x, pb.x, pd.y])
+  expect(pb.x).toBeGreaterThan(pa.x + pa.width)
+  expect(pd.y).toBeGreaterThan(pa.y + pa.height)
+  expect([await size(0), await size(1), await size(2), await size(3)]).toEqual(['small', 'small', 'small', 'full'])
+  await expect(page.getByTestId('session-bar')).toHaveCount(1)
+  // there is no room for a fifth; the list puts it in the place of the active one
+  await row(page, e).hover()
+  await expect(page.getByRole('button', { name: /beside$/ })).toHaveCount(0)
+
+  // pressing in a conversation doesn't move what is under the pointer
+  const y = async () => (await said(0).boundingBox())!.y
+  await said(0).scrollIntoViewIfNeeded()
+  await page.waitForTimeout(200)
+  const before = await y()
+  await said(0).click()
+  await expect(active(page).getByTestId('user-message')).toHaveText('quad A almost full')
+  expect([await size(0), await size(3)]).toEqual(['small', 'small'])
+  expect(await y()).toBe(before)
+  // the box opens for whoever goes to it
+  await boxOf(page, 0).click()
+  await expect.poll(() => size(0)).toBe('full')
+  await page.keyboard.type('first line')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('second line')
+  await boxOf(page, 1).click()
+  await expect.poll(() => size(1)).toBe('full')
+  await expect(boxOf(page, 1)).toBeFocused()
+  expect(await size(0)).toBe('small')
+  await expect(boxOf(page, 0)).toHaveValue('first line\nsecond line')
+  // and for a session that is picked in the list
+  await row(page, c).getByRole('button', { name: /quad C/ }).click()
+  await expect.poll(() => size(2)).toBe('full')
+
+  // one of them has all the room, and gives it back
+  await paneAt(page, 2).getByRole('button', { name: /^Enlarge / }).click()
+  await expect(paneAt(page, 0)).toBeHidden()
+  expect((await box(2)).height).toBeGreaterThan(pc.height * 1.9)
+  await row(page, b).getByRole('button', { name: /quad B/ }).click()
+  await expect(paneAt(page, 1)).toBeVisible()
+  await expect(paneAt(page, 2)).toBeHidden()
+  await paneAt(page, 1).getByRole('button', { name: 'Show the others again' }).click()
+  for (const n of [0, 1, 2, 3]) await expect(paneAt(page, n)).toBeVisible()
+  await expect(boxOf(page, 0)).toHaveValue('first line\nsecond line')
+
+  // the first closes: the last takes its place, high as both; the others stay
+  const was = [await box(1), await box(2)]
+  await paneAt(page, 0).getByRole('button', { name: /^Close / }).click()
+  await expect(page).toHaveURL(new RegExp(`session=${d}&beside=${b}.${c}`))
+  await expect(panes(page)).toHaveCount(3)
+  expect([await box(1), await box(2)]).toEqual(was)
+  expect((await box(0)).height).toBeGreaterThan(was[0].height * 1.9)
+  await expect(said(0)).toHaveText('quad D almost full')
+})
+
+test('the heights of four change, too, and a low window shows two', async ({ page }) => {
+  const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map((n) => session(page, `rows ${n} almost full`)))
+  await page.goto(`/claude?session=${a}&beside=${b}.${c}.${d}`)
+  await expect(panes(page)).toHaveCount(4)
+  await expect(boxOf(page, 0)).toBeFocused()
+  const high = async (n: number) => (await paneAt(page, n).boundingBox())!.height
+  const line = page.getByRole('separator', { name: 'Height of the conversations' })
+  const at = (await line.boundingBox())!
+  await page.mouse.move(at.x + 100, at.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 100, at.y + 88, { steps: 4 })
+  await page.mouse.up()
+  const dragged = await high(0)
+  expect(dragged - (await high(3))).toBeGreaterThan(120)
+  await page.reload()
+  await expect.poll(() => high(1)).toBeCloseTo(dragged, -1)
+  await line.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => high(1)).toBeLessThan(dragged - 5)
+  await line.dblclick({ position: { x: 100, y: 8 } })
+  await expect.poll(async () => Math.abs((await high(0)) - (await high(3)))).toBeLessThan(3)
+
+  await paneAt(page, 2).getByTestId('user-message').click()
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await expect(page.locator('[data-testid=pane]:visible')).toHaveCount(2)
+  await expect(paneAt(page, 2)).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.locator('[data-testid=pane]:visible')).toHaveCount(4)
+})
+
+test('one that can only be watched, and one that ended, are down to a line, too', async ({ page }) => {
+  const [a, b] = await Promise.all(['A', 'B'].map((n) => session(page, `line ${n} almost full`)))
+  await page.goto(`/claude?session=${a}`)
+  const beside = async (name: string) => {
+    const it = page.locator('[data-session]').filter({ hasText: name })
+    await it.hover()
+    await it.getByRole('button', { name: /beside$/ }).click()
+  }
+  await beside('log-rotation')
+  await beside('Clean up the backup script')
+  await row(page, b).hover()
+  await row(page, b).getByRole('button', { name: /beside$/ }).click()
+  await expect(panes(page)).toHaveCount(4)
+  await expect(paneAt(page, 1).getByRole('button', { name: 'Take over' })).toHaveCount(0)
+  await paneAt(page, 1).getByRole('button', { name: 'You’re watching.' }).click()
+  await expect(paneAt(page, 1).getByRole('button', { name: 'Take over' })).toBeVisible()
+  await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toHaveCount(0)
+  await paneAt(page, 2).getByRole('button', { name: /^Ended/ }).click()
+  await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toBeVisible()
+  await expect(paneAt(page, 1).getByRole('button', { name: 'Take over' })).toHaveCount(0)
 })

@@ -309,15 +309,17 @@ export function Transcript({
   return (
     <ChatMenu items={items} className="flex flex-col gap-3" data-testid="transcript">
       {above && (
-        <div className="sticky top-0 z-10 -mb-3 flex h-0 justify-center">
+        <div className="sticky top-0 z-10 -mb-3 flex h-0 justify-center low:justify-end">
           <button
             type="button"
             onClick={toMine}
-            className="enter-pop flex h-fit items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs whitespace-nowrap text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent"
+            aria-label="Your last message"
+            title="Your last message"
+            className="enter-pop flex h-fit items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs whitespace-nowrap text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent low:px-1.5"
             data-testid="to-mine"
           >
             <ArrowUp className="size-3.5" />
-            Your last message
+            <span className="low:hidden">Your last message</span>
           </button>
         </div>
       )}

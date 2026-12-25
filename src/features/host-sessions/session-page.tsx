@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, ChevronLeft, GitBranch, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Search } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { modelLabel, type CreateSessionBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import { show } from '@/host-sessions/on-screen'
 import { sentTexts } from '@/host-sessions/reduce-events'
-import { besides, follow, look, NOWHERE, replace, without, type Open } from '@/host-sessions/split'
+import { besides, follow, look, MOST, NOWHERE, replace, seen, without, type Open } from '@/host-sessions/split'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { StatusLine } from '@/components/status-line'
@@ -34,7 +34,7 @@ import { ReplyTo } from './reply-to'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
 import { SessionPanel } from './session-panel'
-import { Divider, PaneTitle, SessionRow, SessionsMenu, ShownSessions, useRowLook, WIDE } from './split-view'
+import { areaFor, Divider, gridFor, PaneTitle, SessionRow, SessionsMenu, ShownSessions, SmallBox, TALL, useRowLook, WIDE } from './split-view'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
 import { Transcript } from './transcript'
@@ -403,6 +403,8 @@ function Pane({ sessionId, terminals, known, own, past, allowBypass, onSelect }:
 
 const LIST = 'sparkman.session-list'
 
+const inBox = (at: EventTarget) => at instanceof Element && at.closest('[data-box]') !== null
+
 function Dot({ working }: { working: boolean }) {
   const { Mark } = useProvider()
   return working ? <Mark className="spin-slow size-3 shrink-0" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
@@ -426,29 +428,43 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
   const active = shown.find((p) => p.key === places.active)
   const sessionId = active?.id ?? null
   const wide = useMedia(WIDE)
-  const split = shown.length > 1
+  const tall = useMedia(TALL)
+  /** so many have room */
+  const room = !wide ? 1 : tall ? MOST : 2
+  /** one of several has it all */
+  const [big, setBig] = useState(false)
+  const visible = seen(places, big ? 1 : room)
+  const split = wide && shown.length > 1
+  /** the active one whose box stays at one line: somebody pressed in the conversation, which must not move under the pointer */
+  const [held, setHeld] = useState<number | null>(null)
+  const pressed = useRef(false)
+  useEffect(() => {
+    const over = new AbortController()
+    for (const up of ['pointerup', 'pointercancel']) window.addEventListener(up, () => (pressed.current = false), { capture: true, signal: over.signal })
+    return () => over.abort()
+  }, [])
   const [listOn, setListOn] = useState(() => localStorage.getItem(LIST) !== 'off')
   /** the message boxes by their place */
   const [boxes, setBoxes] = useState<Record<number, MessageBox | null>>({})
 
-  const latest = useRef({ places, onOpen })
-  latest.current = { places, onOpen }
+  const latest = useRef({ places, onOpen, room })
+  latest.current = { places, onOpen, room }
   /** in the place of the active one, unless it is open already */
   const onSelect = useCallback((id: string) => {
     const { places: now, onOpen: go } = latest.current
     const at = now.shown.find((p) => p.key === now.active)
+    setHeld(null)
     if (now.shown.some((p) => p.id === id)) setPlaces((p) => look(p, id))
     else go(at ? replace(now, at.id, id) : { session: id })
   }, [])
   const beside = useCallback((id: string) => {
     setPlaces((p) => look(p, id))
-    latest.current.onOpen(besides(latest.current.places, id))
+    setHeld(null)
+    setBig(false)
+    latest.current.onOpen(besides(latest.current.places, id, latest.current.room))
   }, [])
-  const ids = shown.map((p) => p.id).join()
-  useEffect(() => {
-    const all = ids ? ids.split(',') : []
-    return show({ page: `/${id}`, open: all, seen: wide || !sessionId ? all : [sessionId], look: (s) => setPlaces((p) => look(p, s)) })
-  }, [id, ids, wide, sessionId])
+  const inSight = visible.map((p) => p.id).join()
+  useEffect(() => show({ page: `/${id}`, seen: inSight.split(','), go: onSelect }), [id, inSight, onSelect])
   // a session that left its terminal may be one of ours now
   const inTerminals = terminals.map((t) => t.id).join()
   useEffect(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }), [qc, id, inTerminals])
@@ -569,7 +585,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
       <PageBody className="p-3 md:p-4">
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
         <div className={cn('grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4', (listOn || !sessionId) && 'lg:grid-cols-[17rem_minmax(0,1fr)]')}>
-          <ShownSessions value={{ active: sessionId, open: shown.map((p) => p.id), beside: wide && sessionId ? beside : null }}>
+          <ShownSessions value={{ active: sessionId, open: shown.map((p) => p.id), beside: wide && sessionId && shown.length < MOST ? beside : null }}>
             <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && (listOn ? 'hidden lg:flex' : 'hidden'))}>
               <SessionsMenu onSelect={onSelect}>
                 {!sessions.data || !known ? (
@@ -595,40 +611,70 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
             </Card>
           </ShownSessions>
           {shown.length > 0 ? (
-            <div className="flex min-h-0 min-w-0">
-              {shown.map((p, i) => (
-                <Fragment key={p.key}>
-                  {i > 0 && <Divider />}
+            <div className="grid min-h-0 min-w-0" style={gridFor(visible.length)}>
+              {/* always in the same order: one that moves in the page would lose where it was scrolled to */}
+              {[...shown].sort((a, b) => a.key - b.key).map((p) => {
+                const isActive = p.key === places.active
+                const at = visible.indexOf(p)
+                const use = () => setPlaces((now) => look(now, p.id))
+                return (
                   <Card
-                    className={cn(
-                      '@container min-h-0 min-w-0 flex-1 basis-0 gap-0 overflow-hidden py-0 transition-shadow duration-150',
-                      split && (i === 0 ? 'xl:grow-(--split)' : 'xl:grow-[calc(1-var(--split))]'),
-                      split && (p.key === places.active ? 'xl:ring-foreground/30' : 'max-xl:hidden'),
-                    )}
+                    key={p.key}
+                    className={cn('min-h-0 min-w-0 gap-0 overflow-hidden py-0 transition-shadow duration-150 [container-type:size]', split && isActive && 'ring-foreground/30', at < 0 && 'hidden')}
+                    style={areaFor(visible.length, at)}
                     data-testid="pane"
-                    data-active={p.key === places.active}
-                    onPointerDownCapture={() => setPlaces((now) => look(now, p.id))}
-                    onFocusCapture={() => setPlaces((now) => look(now, p.id))}
+                    data-place={shown.indexOf(p)}
+                    data-active={isActive}
+                    onPointerDownCapture={() => {
+                      pressed.current = true
+                      if (!isActive) setHeld(p.key)
+                      use()
+                    }}
+                    onClickCapture={(e) => inBox(e.target) && setHeld(null)}
+                    onKeyDownCapture={(e) => inBox(e.target) && setHeld(null)}
+                    onFocusCapture={(e) => {
+                      if (!pressed.current && inBox(e.target)) setHeld(null)
+                      use()
+                    }}
                   >
-                    {split && <PaneTitle title={titleOf(p.id)} active={p.key === places.active} state={<Dot working={isWorking(p.id)} />} onClose={() => onOpen(without(places, p.id))} />}
+                    {split && (
+                      <PaneTitle
+                        title={titleOf(p.id)}
+                        active={isActive}
+                        state={<Dot working={isWorking(p.id)} />}
+                        big={big}
+                        onBig={() => {
+                          setHeld(null)
+                          setBig(!big)
+                        }}
+                        onClose={() => {
+                          setBig(false)
+                          onOpen(without(places, p.id))
+                        }}
+                      />
+                    )}
                     <div className="min-h-0 flex-1">
-                      <TakesKeyboard value={p.key === places.active}>
-                        <Boxed at={p.key} setBoxes={setBoxes}>
-                          <Pane
-                            sessionId={p.id}
-                            terminals={terminals}
-                            known={known}
-                            own={sessions.data?.find((s) => s.id === p.id)}
-                            past={past}
-                            allowBypass={health.data.allowBypass}
-                            onSelect={(to) => onOpen(replace(places, p.id, to))}
-                          />
-                        </Boxed>
+                      <TakesKeyboard value={isActive}>
+                        <SmallBox value={visible.length > 2 && (!isActive || held === p.key)}>
+                          <Boxed at={p.key} setBoxes={setBoxes}>
+                            <Pane
+                              sessionId={p.id}
+                              terminals={terminals}
+                              known={known}
+                              own={sessions.data?.find((s) => s.id === p.id)}
+                              past={past}
+                              allowBypass={health.data.allowBypass}
+                              onSelect={(to) => onOpen(replace(places, p.id, to))}
+                            />
+                          </Boxed>
+                        </SmallBox>
                       </TakesKeyboard>
                     </div>
                   </Card>
-                </Fragment>
-              ))}
+                )
+              })}
+              {visible.length > 2 && <Divider of="heights" area={visible.length > 3 ? '2 / 1 / 3 / 4' : '2 / 3'} />}
+              {visible.length > 1 && <Divider of="widths" area="1 / 2 / -1" />}
             </div>
           ) : (
             <Card className="hidden min-h-0 gap-0 overflow-hidden py-0 lg:flex">

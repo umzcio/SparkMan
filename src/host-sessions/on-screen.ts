@@ -1,11 +1,10 @@
 /** What the page with the conversations shows, for what isn't part of that page. */
 export interface OnScreen {
   page: string
-  /** a narrow window shows only one of those that are open */
+  /** those that somebody can see: a small window doesn't show all that are open */
   seen: string[]
-  open: string[]
-  /** goes on with one that is open */
-  look: (id: string) => void
+  /** goes on with one, in the place of the one used last unless it is open already */
+  go: (id: string) => void
 }
 
 let now: OnScreen | null = null

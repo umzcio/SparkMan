@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, SquareTerminal } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useContext, useState } from 'react'
 import { toast } from 'sonner'
 import { EmptyState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { useProvider } from './providers'
-import { SessionRow, useRowLook } from './split-view'
+import { OneLine, SessionRow, SmallBox, useRowLook } from './split-view'
 import { PastSubagents, SubagentPanel, useSubagents } from './subagents'
 import { Transcript } from './transcript'
 
@@ -93,6 +93,7 @@ export function PastPanel({ session }: { session: PastSession }) {
     onError,
   })
   const busy = here.isPending || tmux.isPending
+  const small = useContext(SmallBox)
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="past-panel">
       {agent && <SubagentPanel key={agent.id} sessionId={session.id} agent={agent} cwd={session.cwd} deciding={false} canStop={false} onDecide={() => undefined} onBack={() => setAgentId(null)} />}
@@ -106,26 +107,30 @@ export function PastPanel({ session }: { session: PastSession }) {
             </ChatFiles>
           )}
         </ChatScroll>
-        <div className="shrink-0 px-2 pb-2 md:px-4 md:pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
-            <div className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">
-              <p>
-                Ended. Last used {formatRelative(session.updatedAt, Date.now())}, in <code className="font-mono text-xs wrap-anywhere">{session.cwd}</code>.
-              </p>
-              <PastSubagents agents={agents} onOpen={setAgentId} />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => tmux.mutate()} disabled={busy}>
-                <SquareTerminal />
-                {tmux.isPending ? 'Starting…' : 'Resume in tmux'}
-              </Button>
-              <Button onClick={() => here.mutate()} disabled={busy}>
-                <Play />
-                Resume here
-              </Button>
+        {small ? (
+          <OneLine>Ended. Last used {formatRelative(session.updatedAt, Date.now())}.</OneLine>
+        ) : (
+          <div className="shrink-0 px-2 pb-2 md:px-4 md:pb-3" data-box="full">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
+              <div className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">
+                <p>
+                  Ended. Last used {formatRelative(session.updatedAt, Date.now())}, in <code className="font-mono text-xs wrap-anywhere">{session.cwd}</code>.
+                </p>
+                <PastSubagents agents={agents} onOpen={setAgentId} />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => tmux.mutate()} disabled={busy}>
+                  <SquareTerminal />
+                  {tmux.isPending ? 'Starting…' : 'Resume in tmux'}
+                </Button>
+                <Button onClick={() => here.mutate()} disabled={busy}>
+                  <Play />
+                  Resume here
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lucide-react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type SlashCommandInfo, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
@@ -19,6 +19,7 @@ import { Composer, SessionBar, type MenuCommand } from './composer'
 import { useTakeBack } from './message-box'
 import { ModePicker } from './mode-picker'
 import { useProvider } from './providers'
+import { OneLine, SmallBox } from './split-view'
 import { ReplyTo } from './reply-to'
 import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
 import { PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
@@ -168,8 +169,9 @@ function TakeOver({ session, view, past, subagents }: { session: TerminalSession
     onError,
   })
   const cancel = useMutation({ mutationFn: () => api.cancelTake(session.id), onSuccess: refresh, onError })
+  if (useContext(SmallBox)) return <OneLine>{session.taking ? 'It moves here as soon as Claude is done.' : session.state === 'waiting' ? 'Claude waits for an answer.' : 'You’re watching.'}</OneLine>
   return (
-    <div className="shrink-0 px-2 pb-1.5 md:px-4 md:pb-2">
+    <div className="shrink-0 px-2 pb-1.5 md:px-4 md:pb-2" data-box="full">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
         <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
           {session.taking

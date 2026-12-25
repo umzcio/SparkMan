@@ -1,4 +1,4 @@
-import { ArrowUp, CornerDownRight, FileText, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, CornerDownRight, FileText, Paperclip, Plus, Square, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
@@ -8,6 +8,7 @@ import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useMessageBox } from './message-box'
 import { useProvider } from './providers'
+import { SmallBox } from './split-view'
 import type { Attachments } from './use-attachments'
 
 export interface MenuCommand extends SlashCommandInfo {
@@ -74,6 +75,7 @@ export function Composer({
   onStop: () => void
 }) {
   const first = useContext(TakesKeyboard)
+  const small = useContext(SmallBox)
   const { name, accent } = useProvider()
   const [text, setText] = useState('')
   const { items } = attachments
@@ -107,6 +109,10 @@ export function Composer({
     setRecalled(null)
     setPlaced({ caret })
   }
+  // its first line, not the end of what was being written
+  useLayoutEffect(() => {
+    if (small && box.current) box.current.scrollTop = 0
+  }, [small])
   const now = useRef({ text, write })
   now.current = { text, write }
   const { register } = useMessageBox()
@@ -158,7 +164,7 @@ export function Composer({
 
   const slash = /^\/(\S*)$/.exec(text)
   const matches = slash ? matchCommands(commands, slash[1]) : []
-  const menuOpen = !!slash && !menuDismissed && matches.length > 0
+  const menuOpen = !!slash && !menuDismissed && matches.length > 0 && !small
   const activeIdx = Math.min(active ?? 0, Math.max(0, matches.length - 1))
 
   const submit = () => {
@@ -181,13 +187,13 @@ export function Composer({
 
   const empty = !text.trim() && items.length === 0
   return (
-    <div className="relative px-2 pb-1.5 md:px-4 md:pb-2">
+    <div className="relative px-2 pb-1.5 md:px-4 md:pb-2" data-box={small ? 'small' : 'full'}>
       {menuOpen && (
         <ul
           role="listbox"
           id="slash-menu"
           aria-label="Commands"
-          className="absolute inset-x-2 bottom-full z-10 mb-1 max-h-72 md:inset-x-4 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          className="absolute inset-x-2 bottom-full z-10 mb-1 max-h-[min(18rem,calc(100cqh-12rem))] md:inset-x-4 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
           data-testid="slash-menu"
         >
           {matches.map((c, i) => (
@@ -212,7 +218,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      {suggestion && !text && !running && (
+      {suggestion && !text && !running && !small && (
         <div className="pb-2">
           <button
             type="button"
@@ -230,7 +236,7 @@ export function Composer({
         </div>
       )}
       <form
-        className="rounded-2xl border border-foreground/10 bg-surface-2 transition-colors duration-150 focus-within:border-foreground/25 dark:bg-foreground/[0.09]"
+        className={cn('rounded-2xl border border-foreground/10 bg-surface-2 transition-colors duration-150 focus-within:border-foreground/25 dark:bg-foreground/[0.09]', small && 'flex items-center rounded-xl')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()
@@ -246,7 +252,7 @@ export function Composer({
             e.target.value = ''
           }}
         />
-        {items.length > 0 && (
+        {items.length > 0 && !small && (
           <div className="flex flex-wrap gap-2 px-3 pt-3" data-testid="attachments">
             {items.map((a) => (
               <div key={a.id} className="enter-pop relative flex h-14 max-w-56 items-center overflow-hidden rounded-md border" title={a.name}>
@@ -328,10 +334,19 @@ export function Composer({
           aria-autocomplete="list"
           autoFocus={first}
           rows={1}
-          className="field-sizing-content block max-h-52 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:min-h-14 md:text-[15px]"
+          className={cn(
+            'field-sizing-content block w-full resize-none bg-transparent px-4 text-base outline-none placeholder:text-muted-foreground md:text-[15px]',
+            small ? 'h-10 cursor-pointer overflow-hidden py-2 whitespace-nowrap' : 'max-h-[min(13rem,40cqh)] min-h-11 pt-3 pb-1 md:min-h-14',
+          )}
         />
-        <div className="flex items-center gap-1 px-2 pb-2">
-          <Button type="button" variant="ghost" size="icon" className="rounded-lg" onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
+        <div className={cn('flex items-center gap-1', small ? 'shrink-0 pr-1' : 'px-2 pb-2')}>
+          {small && items.length > 0 && (
+            <span className="flex items-center gap-1 px-1 text-xs text-muted-foreground" title={items.map((a) => a.name).join(', ')}>
+              <Paperclip className="size-3.5" aria-label="Attached" />
+              {items.length}
+            </span>
+          )}
+          <Button type="button" variant="ghost" size="icon" className={cn('rounded-lg', small && 'hidden')} onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
             <Plus className="size-5" />
           </Button>
           <span className="ml-auto flex items-center gap-1.5">
@@ -340,13 +355,13 @@ export function Composer({
                 <Square className="size-3.5 fill-current" />
               </Button>
             )}
-            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg', !empty && accent)} aria-label="Send" title="Send">
+            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg', !empty && accent, small && 'hidden')} aria-label="Send" title="Send">
               <ArrowUp className="size-5" />
             </Button>
           </span>
         </div>
       </form>
-      {bar && <SessionBar>{bar}</SessionBar>}
+      {bar && !small && <SessionBar>{bar}</SessionBar>}
     </div>
   )
 }

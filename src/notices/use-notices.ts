@@ -13,8 +13,8 @@ export function useNotices(): void {
       const to = new URL(path, window.location.origin)
       const session = to.searchParams.get('session')
       const page = onScreen()
-      // one of two that are open side by side: the other one stays
-      if (session && page?.page === to.pathname && page.open.includes(session)) page.look(session)
+      // as from the list there: the others that are open stay
+      if (session && page?.page === to.pathname) page.go(session)
       else void router.navigate({ href: path })
     }
     window.sparkman = { open }

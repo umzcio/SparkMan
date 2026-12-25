@@ -13,10 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
-- Claude and Codex: **two conversations side by side.** Point at a session in the list and click the button on it, or
-  right-click it and pick Open beside. Each side has its own message box and closes with its X; the one used last is marked,
-  and the list, the prompts and the bell are about that one. Drag the line between them to change the widths. The address
-  has both, so a reload or a bookmark brings them back. In a window narrower than 1280 pixels one of them shows at a time.
+- Claude and Codex: **up to four conversations at once.** Point at a session in the list and click the button on it, or
+  right-click it and pick Open beside: two go side by side, a third and a fourth below them. The one used last is marked,
+  and the list, the prompts and the bell are about that one. With three or four open, the message boxes of the others are
+  down to one line until you click in them. Each has a button that gives it all the room and back, and an X. Drag the lines
+  between them to change widths and heights. The address has all of them, so a reload or a bookmark brings them back. A low
+  window shows two of them at a time, and one narrower than 1280 pixels shows one.
 - Claude and Codex: a button next to the page's name hides the **list of sessions**, for more room.
 - Claude and Codex: a **right click** in the chat offers what can be done there. On a message: Reply, Copy message and Save as
   prompt; on selected text: Reply and Copy; on the name of a file: Open, Download and Copy path. A reply to a long message

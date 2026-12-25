@@ -6,6 +6,9 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* a conversation with room for only a few lines, as in one of four */
+@custom-variant low (@container (height < 28rem));
+
 @theme inline {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
