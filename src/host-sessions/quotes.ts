@@ -20,6 +20,18 @@ export function withMarks(text: string, entries: ListEntry[]): string {
   return lines.join('\n')
 }
 
+const [MOST_LINES, MOST_CHARS] = [12, 1000]
+
+/** Enough of a whole message to know which one is meant: a long one is in the conversation already. */
+export function beginning(text: string): string {
+  const all = text.trim().split('\n')
+  let [lines, chars] = [0, 0]
+  while (lines < all.length && lines < MOST_LINES && chars + all[lines].length <= MOST_CHARS) chars += all[lines++].length
+  if (lines === all.length) return text.trim()
+  const start = lines > 0 ? all.slice(0, lines).join('\n') : all[0].slice(0, MOST_CHARS).replace(/\s+\S*$/, '')
+  return `${start.trimEnd()}\n…`
+}
+
 /** A selected text as a quote. */
 export function asQuote(text: string): string {
   const lines = text

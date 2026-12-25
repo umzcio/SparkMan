@@ -118,11 +118,20 @@ function PromptDialog({ draft, all, onClose, onSaved }: { draft: Draft; all: Pro
   )
 }
 
+export const usePrompts = () => useQuery({ queryKey: ['prompts'], queryFn: promptsApi.list, retry: false, staleTime: 30_000 })
+
+/** Makes a prompt of a text from elsewhere on the page. */
+export function NewPrompt({ text, onClose }: { text: string; onClose: () => void }) {
+  const qc = useQueryClient()
+  const { data: all } = usePrompts()
+  return all && <PromptDialog draft={{ text }} all={all} onClose={onClose} onSaved={(now) => qc.setQueryData(['prompts'], now)} />
+}
+
 /** Texts one writes often: a click, or a key, puts them into the message box. */
 export function Prompts() {
   const qc = useQueryClient()
   const { box } = useMessageBox()
-  const { data: all } = useQuery({ queryKey: ['prompts'], queryFn: promptsApi.list, retry: false, staleTime: 30_000 })
+  const { data: all } = usePrompts()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   // the box gets the keyboard then, not the button that opened the list

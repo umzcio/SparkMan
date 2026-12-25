@@ -89,7 +89,7 @@ function Opens({ files, file, line, title, className, children }: { files: Files
       target="_blank"
       rel="noreferrer"
       title={title}
-      data-file
+      data-file={'name' in file ? title : ''}
       className={cn('cursor-pointer underline decoration-foreground/40 decoration-dotted underline-offset-[3px] transition-colors duration-150 hover:text-brand hover:decoration-brand hover:decoration-solid', className)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return

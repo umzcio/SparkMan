@@ -13,6 +13,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: a **right click** in the chat offers what can be done there. On a message: Reply, Copy message and Save as
+  prompt; on selected text: Reply and Copy; on the name of a file: Open, Download and Copy path. A reply to a long message
+  quotes its beginning. The message box, web links and the rest of the page keep the browser's own menu, and Shift with a
+  right click always opens that one.
 - Claude and Codex: **reply to a part of the conversation.** Select text in the chat, and a Reply button next to it puts that
   into your message as a quote, below what is there already, with room for your answer. One message can quote several
   passages. Numbers of lists come along, and in the chat a quote looks like one. Works in terminals in tmux, too.

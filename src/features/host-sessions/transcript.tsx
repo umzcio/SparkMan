@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { formatBytes, formatCompact, formatDuration, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AttachedLink, NoFilesYet, WithPaths } from './chat-files'
+import { ChatMenu } from './chat-menu'
 import { useWindow } from './chat-scroll'
 import { CopyAction } from './copy-action'
 import { plainHtml } from './copying'
@@ -86,9 +87,9 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
   const { Mark } = useProvider()
   const said = useRef<HTMLDivElement>(null)
   return (
-    <div className={cn('group/answer relative flex max-w-[92%] gap-3', fresh && 'enter-fade')} data-testid="assistant-message">
+    <div className={cn('group/answer relative flex max-w-[92%] gap-3', fresh && 'enter-fade')} data-message={item.streaming ? undefined : item.key} data-testid="assistant-message">
       <Mark className="mt-0.5 size-4" label={null} />
-      <div className="min-w-0 flex-1" ref={said}>
+      <div className="min-w-0 flex-1" ref={said} data-said>
         <NoFilesYet until={!item.streaming}>
           <Markdown text={item.text} />
         </NoFilesYet>
@@ -118,7 +119,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             </span>
           )}
           {item.text && <CopyAction label="Copy message" what={() => ({ text: item.text })} className="mt-1 group-hover:opacity-100" />}
-          <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-testid="user-message">
+          <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-message={item.key} data-testid="user-message">
             {item.pictures && fileUrl ? (
               <SentPictures names={item.pictures} fileUrl={fileUrl} />
             ) : item.images ? (
@@ -306,7 +307,7 @@ export function Transcript({
   }
 
   return (
-    <div className="flex flex-col gap-3" data-testid="transcript">
+    <ChatMenu items={items} className="flex flex-col gap-3" data-testid="transcript">
       {above && (
         <div className="sticky top-0 z-10 -mb-3 flex h-0 justify-center">
           <button
@@ -370,6 +371,6 @@ export function Transcript({
           </div>
         )
       )}
-    </div>
+    </ChatMenu>
   )
 }

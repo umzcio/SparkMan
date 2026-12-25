@@ -80,6 +80,17 @@ test('the button goes with the selection, and only comes in the chat', async ({ 
   await expect(reply(page)).toHaveCount(0)
 })
 
+test('after three clicks the button is below the paragraph, not on it', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 900 })
+  await ask(page, 'write the report')
+  const text = page.getByTestId('assistant-message').last().getByText('The report is done')
+  const at = (await text.boundingBox())!
+  expect(at.height).toBeGreaterThan(40)
+  await text.click({ clickCount: 3, position: { x: 30, y: 8 } })
+  await expect(reply(page)).toBeInViewport({ ratio: 1 })
+  expect((await reply(page).boundingBox())!.y).toBeGreaterThanOrEqual(at.y + at.height - 4)
+})
+
 test('the entries of a list keep what stands before them', async ({ page }) => {
   await ask(page, 'write the report')
   const box = page.getByRole('textbox', { name: 'Message Claude' })

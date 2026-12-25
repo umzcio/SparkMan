@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { asQuote, quotesIn, withMarks } from './quotes'
+import { asQuote, beginning, quotesIn, withMarks } from './quotes'
 
 it('asQuote marks every line, and only them', () => {
   expect(asQuote('one line')).toBe('> one line')
@@ -12,6 +12,14 @@ it('withMarks puts back what stands before the entries of a list', () => {
   // from the middle of one to the middle of another
   expect(withMarks('ne\ntwo\ndeep\nthree a', entries)).toBe('ne\n2. two\n  - deep\n3. three a')
   expect(withMarks('nothing of it', entries)).toBe('nothing of it')
+})
+
+it('beginning keeps short messages, and the first lines of long ones', () => {
+  expect(beginning('\nShort.\n\nAnd done.\n')).toBe('Short.\n\nAnd done.')
+  expect(beginning(Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n'))).toMatch(/^line 1\n[^]*\nline 12\n…$/)
+  const words = beginning('word '.repeat(500))
+  expect(words).toMatch(/word\n…$/)
+  expect(words.length).toBeLessThan(1010)
 })
 
 it('quotesIn takes a message apart where somebody quotes', () => {

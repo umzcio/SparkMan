@@ -1,8 +1,8 @@
 import { Reply } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { withMarks } from '@/host-sessions/quotes'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useChatBox } from './chat-scroll'
 import { useMessageBox } from './message-box'
+import { endOf, forMenu, selectedIn, textOf } from './selected'
 
 /** px: how large the button is, and how far from the text; the handles of a selection hang down where fingers make it */
 const [WIDTH, HEIGHT, GAP, TOUCH_GAP] = [84, 32, 6, 28]
@@ -17,32 +17,10 @@ interface Place {
   top: number
 }
 
-/** What is selected, with the numbers of lists and the borders of tables, which browsers leave out. */
-function textOf(selection: Selection, range: Range, inside: HTMLElement): string {
-  const within = (e: Element) => range.intersectsNode(e)
-  const text = selection.toString()
-  const entries = [...inside.querySelectorAll('li')].filter(within).map((li) => {
-    const list = li.parentElement
-    const number = list instanceof HTMLOListElement ? list.start + [...list.children].indexOf(li) : null
-    let deep = ''
-    for (let up = list?.closest('li'); up; up = up.parentElement?.closest('li')) deep += '  '
-    return { mark: `${deep}${number === null ? '-' : `${number}.`} `, line: li.innerText.trimStart().split('\n')[0] }
-  })
-  return withMarks([...inside.querySelectorAll('table')].some(within) ? text.replace(/\t/g, ' | ') : text, entries)
-}
+const Context = createContext<((text: string) => void) | null>(null)
 
-/** Where the selection ends that somebody just made, on the screen. */
-function endOf(selection: Selection, range: Range, pointer: { x: number; y: number } | null): { x: number; top: number; bottom: number; up: boolean } {
-  const up = range.startContainer === selection.focusNode && range.startOffset === selection.focusOffset
-  const caret = document.createRange()
-  caret.setStart(selection.focusNode!, selection.focusOffset)
-  const at = caret.getClientRects()[0]
-  // three clicks select up to the start of the next paragraph, which isn't where anybody looks
-  if (at?.height && (!pointer || Math.abs(at.top + at.height / 2 - pointer.y) < 40)) return { x: at.left, top: at.top, bottom: at.bottom, up }
-  if (pointer) return { x: pointer.x, top: pointer.y - 10, bottom: pointer.y + 10, up }
-  const all = range.getBoundingClientRect()
-  return { x: up ? all.left : all.right, top: all.top, bottom: all.bottom, up }
-}
+/** Puts something said into the next message as a quote; null where there is no message to write. */
+export const useReply = () => useContext(Context)
 
 /** Around a chat with a message box: what somebody selects in it can go into their next message as a quote. */
 export function ReplyTo({ children }: { children: ReactNode }) {
@@ -55,15 +33,16 @@ export function ReplyTo({ children }: { children: ReactNode }) {
     if (!box) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let pressed = false
+    /** a click for a menu, where some browsers select a word: nobody chose that */
+    let other = false
     /** where a mouse let go; with fingers and keys there is no such place */
     let pointer: { x: number; y: number } | null = null
     let touch = matchMedia('(pointer: coarse)').matches
     const look = () => {
       const selection = document.getSelection()
       const inside = root.current
-      if (!inside || !selection || selection.isCollapsed || selection.rangeCount === 0 || !selection.focusNode) return setPlace(null)
-      const range = selection.getRangeAt(0)
-      if (!selection.toString().trim() || !inside.contains(range.startContainer) || !(inside.contains(range.endContainer) || range.endOffset === 0)) return setPlace(null)
+      const range = inside && selectedIn(inside)
+      if (!range || !selection?.focusNode) return setPlace(null)
       const end = endOf(selection, range, pointer)
       const [frame, seen] = [inside.getBoundingClientRect(), chat?.current?.getBoundingClientRect() ?? inside.getBoundingClientRect()]
       const below = touch ? TOUCH_GAP : GAP
@@ -71,7 +50,8 @@ export function ReplyTo({ children }: { children: ReactNode }) {
       setPlace({
         text: textOf(selection, range, inside),
         left: Math.max(0, Math.min(end.x - frame.left - (end.up ? 0 : WIDTH / 2), frame.width - WIDTH)),
-        top: (above ? end.top - GAP - HEIGHT : end.bottom + below) - frame.top,
+        // the end of a long paragraph can be further down than the screen
+        top: Math.max(seen.top, Math.min(above ? end.top - GAP - HEIGHT : end.bottom + below, seen.bottom - HEIGHT)) - frame.top,
       })
     }
     const soon = (ms: number) => {
@@ -79,14 +59,15 @@ export function ReplyTo({ children }: { children: ReactNode }) {
       timer = setTimeout(look, ms)
     }
     const changed = () => {
-      if (pressed) return
+      if (pressed || other) return
       const gone = document.getSelection()?.isCollapsed !== false
       soon(gone ? (touch ? TAP_MS : 0) : REST_MS)
     }
     const down = (e: PointerEvent) => {
       if ((e.target as Element | null)?.closest?.('[data-reply]')) return
       touch = e.pointerType !== 'mouse'
-      pressed = !touch
+      other = forMenu(e)
+      pressed = !touch && !other
       pointer = null
       clearTimeout(timer)
       if (!touch) setPlace(null)
@@ -99,6 +80,7 @@ export function ReplyTo({ children }: { children: ReactNode }) {
     }
     const key = () => {
       pointer = null
+      other = false
     }
     document.addEventListener('selectionchange', changed)
     document.addEventListener('pointerdown', down, true)
@@ -117,7 +99,7 @@ export function ReplyTo({ children }: { children: ReactNode }) {
 
   return (
     <div ref={root} className="relative">
-      {children}
+      <Context value={box?.quote ?? null}>{children}</Context>
       {box && place && (
         <button
           type="button"
