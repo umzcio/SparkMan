@@ -54,10 +54,10 @@ test('two conversations side by side, each with its own message', async ({ page 
   await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${c}`))
   await expect(boxOf(page, 0)).toHaveValue(/^half written/)
 
-  // a reload brings both back, and the first one gets the keyboard
+  // a reload brings both back, and the one used last gets the keyboard
   await page.reload()
   await expect(panes(page)).toHaveCount(2)
-  await expect(boxOf(page, 0)).toBeFocused()
+  await expect(boxOf(page, 1)).toBeFocused()
   await expect(paneAt(page, 1).getByTestId('user-message')).toHaveText('third disks almost full')
 
   // the left one closes: the right one stays as it is

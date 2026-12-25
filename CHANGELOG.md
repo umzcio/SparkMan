@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: a **half-written message stays** when you go to another page of SparkMan, reload, or close the window by
+  accident. Each conversation has its own, also for the ones side by side, and it is gone once you send it. Attached files stay
+  while you go from page to page, but not after a reload. The text is only in your browser, for 30 days or until you sign out.
+- Claude and Codex: the menu leads back to **what was open**: the same conversations, side by side as you left them, with the
+  one you were in. On a phone the arrow at the top still leads to the list.
 - Claude and Codex: a new **list of sessions**. It goes by what the sessions do, wherever they run: on top those that need
   you, then those at work, then the rest. Below each name stands what it asks, what it does right now, or how its last answer
   begins. A green dot and a bold name mean there is an answer you haven't seen yet. A field on top finds sessions by name,
@@ -305,6 +310,7 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Claude and Codex: on a phone or tablet the **keyboard stays away** when a conversation opens, until you tap the message box.
 - Claude and Codex: the top of the page says who **needs you**, and a click goes there, instead of counting the sessions in
   SparkMan and in terminals. On a phone, a dot on the way back to the list says that another session needs you.
 - Claude and Codex: what the agent did between two things it said is **one gray line** now, such as “Edited 2 files, ran 4

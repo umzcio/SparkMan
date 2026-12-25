@@ -1,15 +1,18 @@
 import { ArrowUp, CornerDownRight, FileText, Paperclip, Plus, Square, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
+import { changeDraft, putBack } from '@/host-sessions/drafts'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { asQuote } from '@/host-sessions/quotes'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format'
+import { useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import { useMessageBox } from './message-box'
 import { useProvider } from './providers'
 import { SmallBox } from './split-view'
 import type { Attachments } from './use-attachments'
+import { useDraft } from './use-draft'
 
 export interface MenuCommand extends SlashCommandInfo {
   skill: boolean
@@ -54,8 +57,9 @@ const NONE: string[] = []
 export const TakesKeyboard = createContext(true)
 
 export function Composer({
-  running, commands, suggestion, attachments, placeholder, blocked, bar, earlier = NONE, onTakeBack, onSend, onStop,
+  sessionId, running, commands, suggestion, attachments, placeholder, blocked, bar, earlier = NONE, onTakeBack, onSend, onStop,
 }: {
+  sessionId: string
   running: boolean
   commands: MenuCommand[]
   suggestion: string | null
@@ -74,14 +78,18 @@ export function Composer({
   onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
 }) {
-  const first = useContext(TakesKeyboard)
+  const inFront = useContext(TakesKeyboard)
+  // on a touch screen the keyboard would cover half of what somebody came to read
+  const touch = useCoarsePointer()
+  const first = inFront && !touch
   const small = useContext(SmallBox)
   const { name, accent } = useProvider()
-  const [text, setText] = useState('')
+  const { text } = useDraft(sessionId)
+  const setText = (next: string) => changeDraft(sessionId, () => ({ text: next }))
   const { items } = attachments
   /** the one somebody went to in the list; until then it is the first */
   const [active, setActive] = useState<number | null>(null)
-  const [menuDismissed, setMenuDismissed] = useState(false)
+  const [menuDismissed, setMenuDismissed] = useState(text !== '')
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -89,7 +97,7 @@ export function Composer({
   const [recalled, setRecalled] = useState<number | null>(null)
 
   /** where the cursor goes along with a text that wasn't typed */
-  const [placed, setPlaced] = useState<{ caret: number } | null>(null)
+  const [placed, setPlaced] = useState(() => (first && text ? { caret: text.length } : null))
   // together with the text: a frame later, it would jump back in what somebody typed meanwhile
   useLayoutEffect(() => {
     const el = box.current
@@ -170,13 +178,9 @@ export function Composer({
   const submit = () => {
     const t = text.trim()
     if ((!t && items.length === 0) || blocked) return
-    setText('')
-    attachments.clear()
-    onSend(t, items).catch(() => {
-      // the reason is on screen already; what was typed in the meantime stays below it
-      setText((now) => [t, now].filter((x) => x.trim()).join('\n'))
-      attachments.putBack(items)
-    })
+    changeDraft(sessionId, () => ({ text: '', items: [] }))
+    // the reason is on screen already; what was typed in the meantime stays below it
+    onSend(t, items).catch(() => putBack(sessionId, { text: t, items }))
   }
 
   const pick = (c: MenuCommand) => {

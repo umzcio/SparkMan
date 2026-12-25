@@ -138,6 +138,7 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
       {open && <TerminalQuestion screen={open} place={place} asks={session.state === 'waiting'} busy={answer.isPending} onAnswer={(body) => answer.mutate(body)} />}
       <div className="shrink-0">
         <Composer
+          sessionId={session.id}
           running={working}
           commands={commands.data ?? NO_COMMANDS}
           suggestion={null}
@@ -343,7 +344,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
   )
   const { sending, send, sent } = useOutbox(sessionId, view, post)
   const fileUrl = useCallback((name: string) => api.fileUrl(sessionId, name), [api, sessionId])
-  const attachments = useAttachments()
+  const attachments = useAttachments(sessionId)
   const takeBack = useTakeBack(sessionId, attachments, () => api.takeBackInTerminal(sessionId))
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)

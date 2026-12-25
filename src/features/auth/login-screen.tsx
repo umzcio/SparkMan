@@ -3,6 +3,8 @@ import { BrandFigure } from '@/components/brand-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { forgetDrafts } from '@/host-sessions/drafts'
+import { forgetViews } from '@/host-sessions/last-view'
 
 /** Shown instead of the app when the host has sign-in on and there is no session. */
 export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
@@ -80,5 +82,7 @@ export async function getSession(): Promise<SessionInfo> {
 
 export async function signOut(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => undefined)
+  forgetDrafts(Infinity)
+  forgetViews()
   window.location.reload()
 }

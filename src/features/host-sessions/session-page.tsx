@@ -5,9 +5,11 @@ import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { modelLabel, type CreateSessionBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import { toRows, type Row } from '@/host-sessions/arrange'
+import { forgetDrafts } from '@/host-sessions/drafts'
+import { comeBack, keepView, type View } from '@/host-sessions/last-view'
 import { show } from '@/host-sessions/on-screen'
 import { sentTexts } from '@/host-sessions/reduce-events'
-import { besides, follow, look, MOST, NOWHERE, replace, seen, without, type Open } from '@/host-sessions/split'
+import { besides, follow, look, MOST, replace, seen, without, type Open } from '@/host-sessions/split'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { EmptyState } from '@/components/query-state'
@@ -70,7 +72,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
     // not across logins: the account and its models are another one's
     placeholderData: (previous, query) => (query?.queryKey[3] === profile ? previous : undefined),
   })
-  const attachments = useAttachments()
+  const attachments = useAttachments(sessionId)
   const agents = useSubagents(sessionId)
   const [agentId, setAgentId] = useState<string | null>(null)
   const send = useMutation({
@@ -200,6 +202,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
           </ChatFiles>
         </ChatScroll>
         <Composer
+          sessionId={sessionId}
           running={running}
           commands={commands}
           suggestion={view.suggestion}
@@ -312,7 +315,8 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
   const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
   const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 2500, enabled: health.isSuccess })
   const { terminals, known } = useTerminals()
-  const [kept, setPlaces] = useState(() => follow(NOWHERE, open))
+  const [start] = useState(() => comeBack(id, open))
+  const [kept, setPlaces] = useState(start.places)
   const places = follow(kept, open)
   if (places !== kept) setPlaces(places)
   const { shown } = places
@@ -323,9 +327,13 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
   /** so many have room */
   const room = !wide ? 1 : tall ? MOST : 2
   /** one of several has it all */
-  const [big, setBig] = useState(false)
+  const [big, setBig] = useState(start.big)
   const visible = seen(places, big ? 1 : room)
   const split = wide && shown.length > 1
+  const idAt = (key: number) => shown.find((p) => p.key === key)?.id
+  const view = JSON.stringify({ open, active: idAt(places.active), last: idAt(places.last), big } satisfies View)
+  useEffect(() => keepView(id, view), [id, view])
+  useEffect(() => forgetDrafts(), [])
   /** the active one whose box stays at one line: somebody pressed in the conversation, which must not move under the pointer */
   const [held, setHeld] = useState<number | null>(null)
   const pressed = useRef(false)

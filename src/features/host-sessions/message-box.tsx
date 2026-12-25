@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
+import { putBack } from '@/host-sessions/drafts'
 import type { TakenBack } from '@/host-sessions/protocol'
 import { useProvider } from './providers'
 import type { Attachments } from './use-attachments'
@@ -38,9 +39,7 @@ export function useTakeBack(sessionId: string, attachments: Attachments, take: (
     mutationFn: async () => {
       const { text, files } = await take()
       // first of all what somebody wrote: from here on it is nowhere else
-      if (!box?.putBack(text) && text) {
-        toast('Taken back after you had left the session', { description: text, duration: Infinity, closeButton: true, action: { label: 'Copy', onClick: () => void navigator.clipboard.writeText(text) } })
-      }
+      if (!box?.putBack(text)) putBack(sessionId, { text, items: [] })
       const lost: string[] = []
       const got = await Promise.all(
         files.map(async (name) => {
