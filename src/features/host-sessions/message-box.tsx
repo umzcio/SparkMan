@@ -10,6 +10,8 @@ export interface MessageBox {
   text: () => string
   /** where the cursor is */
   insert: (text: string) => void
+  /** below what stands there by now, with room for an answer */
+  quote: (text: string) => void
   /** before what stands there by now; false when the box is gone */
   putBack: (text: string) => boolean
 }

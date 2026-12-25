@@ -19,6 +19,9 @@ const nothing = () => {}
 /** Call it when the reader opens something in the chat: it then grows downward, instead of away from under the pointer. */
 export const useHold = (): (() => void) => useContext(ScrollBox)?.hold ?? nothing
 
+/** The element a chat scrolls in. */
+export const useChatBox = (): RefObject<HTMLDivElement | null> | undefined => useContext(ScrollBox)?.box
+
 /** The part of a chat that scrolls: it stays at the end for as long as the reader does, and otherwise stays where they are. */
 export function ChatScroll({ latest, sent = 0, children }: { /** changes with everything new at the end */ latest: string; /** changes when the reader sends something: that brings them back to the end */ sent?: number; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)

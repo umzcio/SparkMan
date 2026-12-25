@@ -13,6 +13,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: **reply to a part of the conversation.** Select text in the chat, and a Reply button next to it puts that
+  into your message as a quote, below what is there already, with room for your answer. One message can quote several
+  passages. Numbers of lists come along, and in the chat a quote looks like one. Works in terminals in tmux, too.
 - Claude and Codex: **files open from the chat.** The name of a file on this host is a link, in what Claude says and in steps
   like "Read notes.md", and opens it on top of the page: Markdown as a document, code with line numbers and at the line
   that was named, and PDFs, pictures and HTML pages as they look. From there you can copy it, copy its path, or download it.

@@ -19,6 +19,7 @@ import { Composer, SessionBar, type MenuCommand } from './composer'
 import { useTakeBack } from './message-box'
 import { ModePicker } from './mode-picker'
 import { useProvider } from './providers'
+import { ReplyTo } from './reply-to'
 import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
 import { PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalQuestion } from './terminal-question'
@@ -358,7 +359,9 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
           {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
           {load.status === 'ready' && (
             <ChatFiles key={sessionId} sessionId={sessionId}>
-              <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} />
+              <ReplyTo>
+                <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} />
+              </ReplyTo>
             </ChatFiles>
           )}
         </ChatScroll>

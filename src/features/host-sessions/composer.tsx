@@ -2,6 +2,7 @@ import { ArrowUp, CornerDownRight, FileText, Plus, Square, X } from 'lucide-reac
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
+import { asQuote } from '@/host-sessions/quotes'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -114,6 +115,11 @@ export function Composer({
         const before = all.slice(0, from)
         const start = before && !/\s$/.test(before) ? `${before} ${added}` : before + added
         put(start + all.slice(to), start.length)
+      },
+      quote: (said) => {
+        const { text: all, write: put } = now.current
+        // an empty line on both sides: without one, the answer would be part of the quote
+        put(`${all.trim() ? `${all.trimEnd()}\n\n` : ''}${asQuote(said)}\n\n`)
       },
       putBack: (back) => {
         if (!box.current) return false

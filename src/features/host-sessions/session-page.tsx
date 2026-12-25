@@ -27,6 +27,7 @@ import { PastList, PastPanel, usePast } from './past-panel'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { Prompts } from './prompts'
 import { ProviderProvider, useProvider, type AgentProvider } from './providers'
+import { ReplyTo } from './reply-to'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
 import { SessionPanel } from './session-panel'
@@ -280,20 +281,22 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
         <SubagentStrip agents={agents} asks={asks} doing={doing} onOpen={setAgentId} />
         <ChatScroll latest={`${view.lastSeq}`} sent={sent}>
           <ChatFiles sessionId={sessionId}>
-            <Transcript
-              view={view}
-              sending={sending}
-              deciding={decide.isPending}
-              agents={agents}
-              fileUrl={fileUrl}
-              onDecide={onDecide}
-              onRewind={setRewindUuid}
-              onFork={fork.mutate}
-              onOpenAgent={setAgentId}
-              onBackground={features.tasks ? toBackground : undefined}
-              onTakeBack={takeBack.mutate}
-              takingBack={takeBack.isPending}
-            />
+            <ReplyTo>
+              <Transcript
+                view={view}
+                sending={sending}
+                deciding={decide.isPending}
+                agents={agents}
+                fileUrl={fileUrl}
+                onDecide={onDecide}
+                onRewind={setRewindUuid}
+                onFork={fork.mutate}
+                onOpenAgent={setAgentId}
+                onBackground={features.tasks ? toBackground : undefined}
+                onTakeBack={takeBack.mutate}
+                takingBack={takeBack.isPending}
+              />
+            </ReplyTo>
           </ChatFiles>
         </ChatScroll>
         <Composer

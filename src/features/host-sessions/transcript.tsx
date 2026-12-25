@@ -2,6 +2,7 @@ import { ArrowUp, CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, Penc
 import { Fragment, memo, useMemo, useRef, useState } from 'react'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
+import { quotesIn } from '@/host-sessions/quotes'
 import { toBlocks, type Block } from '@/host-sessions/steps'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -63,6 +64,23 @@ function SentPictures({ names, fileUrl }: { names: string[]; fileUrl: (name: str
   )
 }
 
+/** What somebody wrote, with what they quoted set apart. */
+function Written({ text }: { text: string }) {
+  const parts = quotesIn(text)
+  if (parts.length === 1 && !parts[0].quoted) return <WithPaths text={text} />
+  return parts.map((p, i) =>
+    p.quoted ? (
+      <blockquote key={i} className="my-1.5 border-l-2 border-foreground/25 pl-2.5 text-muted-foreground first:mt-0.5 last:mb-0.5">
+        <WithPaths text={p.text} />
+      </blockquote>
+    ) : (
+      <div key={i}>
+        <WithPaths text={p.text} />
+      </div>
+    ),
+  )
+}
+
 /** What the agent said. The button is beside its end, and in a long answer as far down as the screen shows of it. */
 function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assistant' }>; fresh: boolean }) {
   const { Mark } = useProvider()
@@ -116,7 +134,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
                 <span className="shrink-0">{formatBytes(f.size)}</span>
               </span>
             ))}
-            <WithPaths text={item.text} />
+            <Written text={item.text} />
           </div>
         </div>
       )
@@ -315,7 +333,9 @@ export function Transcript({
             <Clock className="size-3" />
             Waits until {name} gets to it
           </span>
-          <span className="line-clamp-4 whitespace-pre-wrap">{text}</span>
+          <div className="line-clamp-4 whitespace-pre-wrap">
+            <Written text={text} />
+          </div>
         </div>
       ))}
       {view.state === 'running' && view.queued.length > 0 && onTakeBack && (
@@ -333,7 +353,7 @@ export function Transcript({
               <span className="truncate">{a.name}</span>
             </span>
           ))}
-          {o.text}
+          <Written text={o.text} />
         </div>
       ))}
       {working ? (
