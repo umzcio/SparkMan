@@ -13,6 +13,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: **copy buttons** in the chat, for a whole message, a table, a box, and what a command was and said. They
+  show when you point at one of them; on a phone they are always there. A table and an answer keep their looks in Excel,
+  Word or Mail, and are Markdown wherever only text goes.
 - **Notifications.** SparkMan calls you when Claude or Codex has answered your message (and once more when everything it
   started for that is done), when one needs you, when one stops with an error, and when a critical incident opens; several
   that open within two minutes ring once. That covers sessions in terminals, too. Nothing rings for what you are looking at,
@@ -360,6 +363,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude and Codex: long lines of plain text in a box go on below instead of running out of it; code and columns keep their
+  lines. The first line of a box without a language no longer sits one character too far right.
 - Launchers: when the engine key can't be written on a Spark, the start says which folder is in the way and whose it is,
   instead of only "exit 1". Docker leaves such a folder behind when a container mounts a key file that isn't there, for
   example on the second Spark of a launcher: SparkMan writes the key on the first one only.

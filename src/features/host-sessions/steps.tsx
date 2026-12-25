@@ -3,6 +3,7 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
 import { labelOf, shortTime, sumUp, timeOf, type Step, type ToolItem } from '@/host-sessions/steps'
 import { cn } from '@/lib/utils'
 import { useHold } from './chat-scroll'
+import { WithCopy } from './copy-action'
 import { DiffView, fileEdits } from './diff-view'
 import { Markdown } from './markdown'
 import { usePicturePopup } from './picture-popup'
@@ -87,11 +88,23 @@ function Pictures({ names, fileUrl }: { names: string[]; fileUrl: (name: string)
 function Detail({ step }: { step: ToolItem }) {
   const { name, input, result } = step
   const edits = fileEdits(name, input)
-  const command = str(input.command)
+  const asked = str(input.command) ?? JSON.stringify(input, null, 2)
   return (
     <div className="space-y-2 pt-1 pb-2" data-testid="step-detail">
-      {edits ? <DiffView path={edits.path} lines={edits.lines} /> : <pre className={cn(box, 'max-h-80 whitespace-pre-wrap wrap-anywhere')}>{command ?? JSON.stringify(input, null, 2)}</pre>}
-      {result && (result.content || !result.pictures) && <pre className={cn(box, 'max-h-80', result.isError && 'text-level-error')}>{result.content || '(no output)'}</pre>}
+      {edits ? (
+        <DiffView path={edits.path} lines={edits.lines} />
+      ) : (
+        <WithCopy label="Copy" what={() => ({ text: asked })}>
+          <pre className={cn(box, 'max-h-80 whitespace-pre-wrap wrap-anywhere')}>{asked}</pre>
+        </WithCopy>
+      )}
+      {result?.content ? (
+        <WithCopy label="Copy output" what={() => ({ text: result.content })}>
+          <pre className={cn(box, 'max-h-80', result.isError && 'text-level-error')}>{result.content}</pre>
+        </WithCopy>
+      ) : (
+        result && !result.pictures && <pre className={cn(box, 'max-h-80', result.isError && 'text-level-error')}>(no output)</pre>
+      )}
     </div>
   )
 }

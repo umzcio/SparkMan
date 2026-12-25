@@ -1,5 +1,5 @@
 import { ArrowUp, CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, Pencil, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
-import { Fragment, memo, useMemo, useState } from 'react'
+import { Fragment, memo, useMemo, useRef, useState } from 'react'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { toBlocks, type Block } from '@/host-sessions/steps'
@@ -8,6 +8,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { formatBytes, formatCompact, formatDuration, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useWindow } from './chat-scroll'
+import { CopyAction } from './copy-action'
+import { plainHtml } from './copying'
 import { Markdown } from './markdown'
 import { PermissionCard } from './permission-card'
 import { usePicturePopup } from './picture-popup'
@@ -60,9 +62,29 @@ function SentPictures({ names, fileUrl }: { names: string[]; fileUrl: (name: str
   )
 }
 
+/** What the agent said. The button is beside its end, and in a long answer as far down as the screen shows of it. */
+function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assistant' }>; fresh: boolean }) {
+  const { Mark } = useProvider()
+  const said = useRef<HTMLDivElement>(null)
+  return (
+    <div className={cn('group/answer relative flex max-w-[92%] gap-3', fresh && 'enter-fade')} data-testid="assistant-message">
+      <Mark className="mt-0.5 size-4" label={null} />
+      <div className="min-w-0 flex-1" ref={said}>
+        <Markdown text={item.text} />
+        {item.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 rounded-full bg-claude motion-safe:animate-pulse" aria-hidden />}
+      </div>
+      {!item.streaming && (
+        <div className="pointer-events-none absolute inset-y-0 left-full flex flex-col justify-end pl-1">
+          <CopyAction label="Copy message" what={() => ({ text: item.text, html: said.current ? plainHtml(said.current) : undefined })} className="pointer-events-auto sticky bottom-2 group-hover/answer:opacity-100" />
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** One thing in the chat. A long chat has hundreds, and only the ones that change are drawn again. */
 const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileUrl, onDecide, onRewind, onFork }: ItemProps) {
-  const { Mark, features } = useProvider()
+  const { features } = useProvider()
   switch (item.type) {
     case 'user':
       return (
@@ -74,6 +96,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
               </IconAction>
             </span>
           )}
+          {item.text && <CopyAction label="Copy message" what={() => ({ text: item.text })} className="mt-1 group-hover:opacity-100" />}
           <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-testid="user-message">
             {item.pictures && fileUrl ? (
               <SentPictures names={item.pictures} fileUrl={fileUrl} />
@@ -101,15 +124,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
         </div>
       )
     case 'assistant':
-      return (
-        <div className={cn('flex max-w-[92%] gap-3', fresh && 'enter-fade')} data-testid="assistant-message">
-          <Mark className="mt-0.5 size-4" label={null} />
-          <div className="min-w-0 flex-1">
-            <Markdown text={item.text} />
-            {item.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 rounded-full bg-claude motion-safe:animate-pulse" aria-hidden />}
-          </div>
-        </div>
-      )
+      return <Answer item={item} fresh={fresh} />
     // all other steps are drawn together, by Steps
     case 'thinking':
       return null
@@ -173,10 +188,11 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
     }
     case 'command':
       return (
-        <div className={cn('ml-7 rounded-lg border bg-card', fresh && 'enter-fade-up')} data-testid="command-output">
+        <div className={cn('group/output ml-7 rounded-lg border bg-card', fresh && 'enter-fade-up')} data-testid="command-output">
           <div className="flex items-center gap-1.5 border-b px-3 py-1.5 text-xs text-muted-foreground">
             <SquareTerminal className="size-3.5" />
             Command output
+            <CopyAction label="Copy" what={() => ({ text: item.text })} className="-my-1 ml-auto group-hover/output:opacity-100" />
           </div>
           <pre className="max-h-80 overflow-auto px-3 py-2 font-mono text-xs whitespace-pre-wrap">{item.text}</pre>
         </div>

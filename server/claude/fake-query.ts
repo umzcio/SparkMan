@@ -144,6 +144,21 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       yield* say(`msg_${t}c`, 'spark-1 is the warmest at 78 °C, and its logs show no errors.')
     }
 
+    /** an answer worth copying: a table, a prompt for somebody else, a command and its output */
+    async function* tableTurn(t: number): AsyncGenerator<SDKMessage> {
+      const box = (language: string, ...lines: string[]) => ['```' + language, ...lines, '```'].join('\n')
+      const parts = [
+        'Two Sparks are **almost full**:',
+        '| Spark | Disk | Free |\n|---|---|---:|\n| `spark-1` | **89%** | 0.4 TB |\n| spark-2 | 86% | 0.5 TB |',
+        'Give this to whoever looks after them:',
+        box('', 'Free some space on spark-1 and spark-2.', '', '1. List the largest folders first, and say what each of them is for before anything is moved, renamed or deleted, because some belong to runs that are still going on.', '2. Ask before you delete anything.'),
+        'This lists them:',
+        box('bash', 'du -xh --max-depth=2 ~/models 2>/dev/null | sort -rh | head -20 | awk \'{ printf "%-8s %s\\n", $1, $2 }\' | tee ~/largest-folders-on-this-spark.txt'),
+        box('', 'SIZE     FOLDER', '1.1T     ~/models/llm', '412G     ~/models/checkpoints'),
+      ]
+      yield* say(`msg_${t}`, parts.join('\n\n'))
+    }
+
     /** a command in the sandbox that wants a website */
     async function* websiteTurn(t: number): AsyncGenerator<SDKMessage> {
       const toolUseId = `toolu_site_${t}`
@@ -269,6 +284,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       if (lower.includes('ask me')) yield* askQuestion(t)
       else if (lower.includes('sign in')) yield* formTurn(t)
       else if (lower.includes('website')) yield* websiteTurn(t)
+      else if (lower.includes('almost full')) yield* tableTurn(t)
       else if (lower.includes('hottest') || lower.startsWith('explain: ')) yield* fleetTurn(t)
       else if (lower.includes('build')) {
         yield* buildTurn(t)
