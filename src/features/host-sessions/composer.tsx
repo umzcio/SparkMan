@@ -1,5 +1,5 @@
 import { ArrowUp, CornerDownRight, FileText, Plus, Square, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { asQuote } from '@/host-sessions/quotes'
@@ -41,13 +41,16 @@ const showActive = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'near
 /** The row below the message box: what the session runs as, and with. */
 export function SessionBar({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center gap-0.5 px-0.5 pt-1 md:gap-1 md:px-1" data-testid="session-bar">
+    <div className="flex items-center gap-0.5 px-0.5 pt-1 @roomy:gap-1 @roomy:px-1" data-testid="session-bar">
       {children}
     </div>
   )
 }
 
 const NONE: string[] = []
+
+/** Whether a box that comes on screen gets the keyboard: not the one beside the conversation somebody is in. */
+export const TakesKeyboard = createContext(true)
 
 export function Composer({
   running, commands, suggestion, attachments, placeholder, blocked, bar, earlier = NONE, onTakeBack, onSend, onStop,
@@ -70,6 +73,7 @@ export function Composer({
   onSend: (text: string, attached: Attachment[]) => Promise<unknown>
   onStop: () => void
 }) {
+  const first = useContext(TakesKeyboard)
   const { name, accent } = useProvider()
   const [text, setText] = useState('')
   const { items } = attachments
@@ -322,7 +326,7 @@ export function Composer({
           aria-controls={menuOpen ? 'slash-menu' : undefined}
           aria-activedescendant={menuOpen ? `slash-${matches[activeIdx].name}` : undefined}
           aria-autocomplete="list"
-          autoFocus
+          autoFocus={first}
           rows={1}
           className="field-sizing-content block max-h-52 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:min-h-14 md:text-[15px]"
         />

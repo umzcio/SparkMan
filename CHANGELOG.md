@@ -13,6 +13,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: **two conversations side by side.** Point at a session in the list and click the button on it, or
+  right-click it and pick Open beside. Each side has its own message box and closes with its X; the one used last is marked,
+  and the list, the prompts and the bell are about that one. Drag the line between them to change the widths. The address
+  has both, so a reload or a bookmark brings them back. In a window narrower than 1280 pixels one of them shows at a time.
+- Claude and Codex: a button next to the page's name hides the **list of sessions**, for more room.
 - Claude and Codex: a **right click** in the chat offers what can be done there. On a message: Reply, Copy message and Save as
   prompt; on selected text: Reply and Copy; on the name of a file: Open, Download and Copy path. A reply to a long message
   quotes its beginning. The message box, web links and the rest of the page keep the browser's own menu, and Shift with a
@@ -376,6 +381,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude and Codex: in a narrow window, the facts next to the page's name no longer run out of their row; those that don't fit
+  are left out.
 - Claude and Codex: long lines of plain text in a box go on below instead of running out of it; code and columns keep their
   lines. The first line of a box without a language no longer sits one character too far right.
 - Launchers: when the engine key can't be written on a Spark, the start says which folder is in the way and whose it is,

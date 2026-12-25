@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { useProvider } from './providers'
+import { SessionRow, useRowLook } from './split-view'
 import { PastSubagents, SubagentPanel, useSubagents } from './subagents'
 import { Transcript } from './transcript'
 
@@ -26,25 +27,28 @@ const FEW = 5
 export function PastList({ sessions, selected, onSelect }: { sessions: PastSession[]; selected: string | null; onSelect: (id: string) => void }) {
   const [all, setAll] = useState(false)
   const now = Date.now()
-  const shown = all ? sessions : sessions.filter((s, i) => i < FEW || s.id === selected)
+  const look = useRowLook()
+  const shown = all ? sessions : sessions.filter((s, i) => i < FEW || look(s.id))
   return (
     <>
       <ul className="flex flex-col gap-1">
         {shown.map((s) => (
           <li key={s.id}>
-            <button
-              type="button"
-              onClick={() => onSelect(s.id)}
-              aria-current={s.id === selected}
-              data-testid="past-item"
-              title={s.cwd}
-              className={cn('w-full rounded-lg px-2.5 py-1.5 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', s.id === selected && 'bg-secondary')}
-            >
-              <div className="truncate text-sm">{s.title}</div>
-              <div className="truncate text-xs text-muted-foreground">
-                {formatRelative(s.updatedAt, now)} · {s.cwd}
-              </div>
-            </button>
+            <SessionRow id={s.id} title={s.title}>
+              <button
+                type="button"
+                onClick={() => onSelect(s.id)}
+                aria-current={s.id === selected}
+                data-testid="past-item"
+                title={s.cwd}
+                className={cn('w-full rounded-lg px-2.5 py-1.5 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', look(s.id))}
+              >
+                <div className="truncate text-sm">{s.title}</div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {formatRelative(s.updatedAt, now)} · {s.cwd}
+                </div>
+              </button>
+            </SessionRow>
           </li>
         ))}
       </ul>

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { TakenBack } from '@/host-sessions/protocol'
 import { useProvider } from './providers'
@@ -18,8 +18,13 @@ export interface MessageBox {
 
 const Context = createContext<{ box: MessageBox | null; register: (box: MessageBox | null) => void }>({ box: null, register: () => undefined })
 
-export function MessageBoxProvider({ children }: { children: ReactNode }) {
+/** Around one conversation; `onBox` tells the page about its box. */
+export function MessageBoxProvider({ onBox, children }: { onBox?: (box: MessageBox | null) => void; children: ReactNode }) {
   const [box, register] = useState<MessageBox | null>(null)
+  useEffect(() => {
+    onBox?.(box)
+    return () => onBox?.(null)
+  }, [onBox, box])
   return <Context.Provider value={useMemo(() => ({ box, register }), [box])}>{children}</Context.Provider>
 }
 

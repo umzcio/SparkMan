@@ -217,10 +217,10 @@ function Place({ session: { tmux, profile, cwd } }: { session: TerminalSession }
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className={cn(barButton, 'sm:shrink')} aria-label="Where it runs">
+        <button type="button" className={cn(barButton, '@roomy:shrink')} aria-label="Where it runs">
           {tmux ? <SquareTerminal className="size-4 shrink-0" /> : <Eye className="size-4 shrink-0" />}
-          <span className="hidden truncate text-foreground sm:inline">{tmux ? `tmux ${tmux.session}` : 'Watching a terminal'}</span>
-          <ChevronDown className="hidden size-3.5 shrink-0 sm:block" />
+          <span className="hidden truncate text-foreground @roomy:inline">{tmux ? `tmux ${tmux.session}` : 'Watching a terminal'}</span>
+          <ChevronDown className="hidden size-3.5 shrink-0 @roomy:block" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" collisionPadding={12} className="w-80 max-w-[calc(100vw-1.5rem)]">
@@ -263,7 +263,7 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
   return (
     <>
       <Place session={session} />
-      <span className="hidden min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground md:flex" title="Profile">
+      <span className="hidden min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground @roomy:flex" title="Profile">
         <UserRound className="size-4 shrink-0" />
         <span className="truncate">{session.profile}</span>
       </span>
@@ -277,12 +277,12 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
           onChange={change.mode.on}
         />
       ) : (
-        <span className="truncate px-1.5 text-[13px] text-muted-foreground sm:px-2" title="Permission mode">
+        <span className="truncate px-1.5 text-[13px] text-muted-foreground @roomy:px-2" title="Permission mode">
           {MODES.find((m) => m.value === shown)?.label ?? shown}
         </span>
       )}
       {past}
-      <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 md:gap-1">
+      <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 @roomy:gap-1">
         {pick ? (
           <ModelMenu
             label={label}

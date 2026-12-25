@@ -52,7 +52,7 @@ function Finished({ agents, inBar, onOpen }: { agents: SubagentInfo[]; /** one o
         <button type="button" className={inBar ? cn(barButton, 'gap-1') : 'shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted/50'}>
           {inBar && <Bot className="size-4 shrink-0" />}
           {agents.length}
-          <span className={cn(inBar && 'sr-only lg:not-sr-only')}> finished</span>
+          <span className={cn(inBar && 'sr-only @roomy:not-sr-only')}> finished</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="max-h-80 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-1">

@@ -22,11 +22,11 @@ export function ModePicker({ mode, modes: only, title, disabled, allowBypass, on
           else onChange(v as HostMode)
         }}
       >
-        <SelectTrigger size="sm" className={cn(barSelect, 'min-w-0 shrink max-sm:px-1.5 max-sm:[&>svg:last-child]:hidden')} aria-label="Permission mode" title={title}>
+        <SelectTrigger size="sm" className={cn(barSelect, 'min-w-0 shrink @max-roomy:px-1.5 @max-roomy:[&>svg:last-child]:hidden')} aria-label="Permission mode" title={title}>
           <SelectValue>
             <span className="truncate">
               {label.replace(/ mode$/, '')}
-              {label.endsWith(' mode') && <span className="hidden sm:inline"> mode</span>}
+              {label.endsWith(' mode') && <span className="hidden @roomy:inline"> mode</span>}
             </span>
           </SelectValue>
         </SelectTrigger>

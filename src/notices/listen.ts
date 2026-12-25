@@ -1,3 +1,4 @@
+import { onScreen } from '@/host-sessions/on-screen'
 import type { Notice } from './protocol'
 
 const NAME = 'sparkman-notices'
@@ -13,14 +14,16 @@ function heard(): string | null {
   return id && Date.now() - Number(at) < CATCH_UP_MS ? id : null
 }
 
-/** Whether a page shows what a notice leads to. */
-export function shows(at: { pathname: string; search: string }, path: string): boolean {
-  const to = new URL(path, 'http://x')
+/** Whether this page shows what a notice leads to. */
+function shows(path: string): boolean {
+  const to = new URL(path, window.location.origin)
   const session = to.searchParams.get('session')
-  return to.pathname === at.pathname && (session === null || session === new URLSearchParams(at.search).get('session'))
+  if (to.pathname !== window.location.pathname) return false
+  const page = onScreen()
+  return session === null || (page?.page === to.pathname && page.seen.includes(session))
 }
 
-const looking = (path: string) => document.visibilityState === 'visible' && document.hasFocus() && shows(window.location, path)
+const looking = (path: string) => document.visibilityState === 'visible' && document.hasFocus() && shows(path)
 
 type Word = { ask: number; path: string } | { yes: number }
 

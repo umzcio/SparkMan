@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, ChevronLeft, GitBranch, PanelRight, Paperclip, Plus, Search } from 'lucide-react'
+import { Bot, ChevronLeft, GitBranch, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Search } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { modelLabel, type CreateSessionBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
+import { show } from '@/host-sessions/on-screen'
 import { sentTexts } from '@/host-sessions/reduce-events'
+import { besides, follow, look, NOWHERE, replace, without, type Open } from '@/host-sessions/split'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { StatusLine } from '@/components/status-line'
@@ -15,11 +17,12 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatRelative, formatUsd } from '@/lib/format'
+import { useMedia } from '@/lib/use-media'
 import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
-import { Composer, type MenuCommand } from './composer'
-import { MessageBoxProvider, useTakeBack } from './message-box'
+import { Composer, TakesKeyboard, type MenuCommand } from './composer'
+import { MessageBoxProvider, useTakeBack, type MessageBox } from './message-box'
 import { ModePicker } from './mode-picker'
 import { MuteButton } from './mute-button'
 import { NewSessionDialog } from './new-session-dialog'
@@ -31,6 +34,7 @@ import { ReplyTo } from './reply-to'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
 import { SessionPanel } from './session-panel'
+import { Divider, PaneTitle, SessionRow, SessionsMenu, ShownSessions, useRowLook, WIDE } from './split-view'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
 import { Transcript } from './transcript'
@@ -60,28 +64,31 @@ const howLong = (since: number, now: number) => {
 
 function TerminalList({ sessions, selected, onSelect }: { sessions: TerminalSession[]; selected: string | null; onSelect: (id: string) => void }) {
   const { Mark } = useProvider()
+  const look = useRowLook()
   const now = Date.now()
   if (sessions.length === 0) return <p className="px-2.5 py-2 text-xs text-muted-foreground">None right now.</p>
   return (
     <ul className="flex flex-col gap-1">
       {sessions.map((s) => (
         <li key={s.id}>
-          <button
-            type="button"
-            onClick={() => onSelect(s.id)}
-            aria-current={s.id === selected}
-            data-testid="terminal-item"
-            className={cn('w-full rounded-lg px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', s.id === selected && 'bg-secondary')}
-          >
-            <div className="flex items-center gap-2">
-              {s.state === 'working' ? <Mark className="spin-slow size-3" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
-              <span className="truncate text-sm">{s.title}</span>
-              <AtWork count={s.subagents} asks={s.state === 'waiting'} />
-            </div>
-            <div className="mt-0.5 truncate pl-3.5 text-xs text-muted-foreground">
-              {STATE[s.state]} {howLong(s.since, now)} · {s.profile}
-            </div>
-          </button>
+          <SessionRow id={s.id} title={s.title}>
+            <button
+              type="button"
+              onClick={() => onSelect(s.id)}
+              aria-current={s.id === selected}
+              data-testid="terminal-item"
+              className={cn('w-full rounded-lg px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', look(s.id))}
+            >
+              <div className="flex items-center gap-2">
+                {s.state === 'working' ? <Mark className="spin-slow size-3" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
+                <span className="truncate text-sm">{s.title}</span>
+                <AtWork count={s.subagents} asks={s.state === 'waiting'} />
+              </div>
+              <div className="mt-0.5 truncate pl-3.5 text-xs text-muted-foreground">
+                {STATE[s.state]} {howLong(s.since, now)} · {s.profile}
+              </div>
+            </button>
+          </SessionRow>
         </li>
       ))}
     </ul>
@@ -103,6 +110,7 @@ function Group({ title, count, children }: { title: string; count: number; child
 function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummary[]; selected: string | null; onSelect: (id: string) => void }) {
   const { Mark } = useProvider()
   const profiles = useProfiles()
+  const look = useRowLook()
   const now = Date.now()
   const reduce = useReducedMotion()
   if (sessions.length === 0) return <p className="enter-fade px-2 py-6 text-center text-sm text-muted-foreground">No sessions yet.</p>
@@ -117,27 +125,29 @@ function SessionList({ sessions, selected, onSelect }: { sessions: SessionSummar
           animate={{ opacity: 1, transform: 'translateY(0px)' }}
           transition={{ type: 'spring', duration: 0.35, bounce: 0 }}
         >
-          <button
-            type="button"
-            onClick={() => onSelect(s.id)}
-            aria-current={s.id === selected}
-            data-testid="session-item"
-            className={cn('w-full rounded-lg px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', s.id === selected && 'bg-secondary')}
-          >
-            <div className="flex items-center gap-2">
-              {s.state === 'running' ? <Mark className="spin-slow size-3" label="running" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
-              <span className="truncate text-sm">{s.title}</span>
-              {s.forkedFrom && <GitBranch className="ml-auto size-3 shrink-0 text-muted-foreground" aria-label="fork" />}
-              <AtWork count={s.subagents ?? 0} asks={s.asks} />
-            </div>
-            <div className="mt-0.5 flex justify-between gap-2 pl-3.5 text-xs text-muted-foreground">
-              <span className="truncate">
-                {formatRelative(s.updatedAt, now)}
-                {profiles.length > 1 && ` · ${s.profile ?? profiles[0].name}`}
-              </span>
-              <span className="font-mono tabular-nums">{s.costUsd > 0 ? formatUsd(s.costUsd) : ''}</span>
-            </div>
-          </button>
+          <SessionRow id={s.id} title={s.title}>
+            <button
+              type="button"
+              onClick={() => onSelect(s.id)}
+              aria-current={s.id === selected}
+              data-testid="session-item"
+              className={cn('w-full rounded-lg px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted/50 active:scale-[0.99]', look(s.id))}
+            >
+              <div className="flex items-center gap-2">
+                {s.state === 'running' ? <Mark className="spin-slow size-3" label="running" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
+                <span className="truncate text-sm">{s.title}</span>
+                {s.forkedFrom && <GitBranch className="ml-auto size-3 shrink-0 text-muted-foreground" aria-label="fork" />}
+                <AtWork count={s.subagents ?? 0} asks={s.asks} />
+              </div>
+              <div className="mt-0.5 flex justify-between gap-2 pl-3.5 text-xs text-muted-foreground">
+                <span className="truncate">
+                  {formatRelative(s.updatedAt, now)}
+                  {profiles.length > 1 && ` · ${s.profile ?? profiles[0].name}`}
+                </span>
+                <span className="font-mono tabular-nums">{s.costUsd > 0 ? formatUsd(s.costUsd) : ''}</span>
+              </div>
+            </button>
+          </SessionRow>
         </motion.li>
       ))}
       </AnimatePresence>
@@ -319,7 +329,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
                 <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
               )}
               <PastSubagents agents={agents} onOpen={setAgentId} />
-              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 md:gap-1">
+              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 @roomy:gap-1">
                 <ModelMenu
                   label={model?.displayName ?? (view.model ? modelLabel(view.model) : 'Model')}
                   effort={view.effort}
@@ -347,26 +357,31 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
 }
 
 /** The chat page for one host agent (Claude Code or Codex). */
-export function SessionPage({ provider, sessionId, onSelect }: { provider: AgentProvider; sessionId: string | null; onSelect: (id: string | null) => void }) {
+export function SessionPage({ provider, ...rest }: { provider: AgentProvider; open: Open; onOpen: (open: Open) => void }) {
   return (
     <ProviderProvider value={provider}>
-      <MessageBoxProvider>
-        <SessionPageBody sessionId={sessionId} onSelect={onSelect} />
-      </MessageBoxProvider>
+      <SessionPageBody {...rest} />
     </ProviderProvider>
   )
 }
 
-function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; onSelect: (id: string | null) => void }) {
-  const { api, id, name, Mark, features, setupHint } = useProvider()
-  const qc = useQueryClient()
-  const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
-  const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 4000, enabled: health.isSuccess })
-  const { terminals, known } = useTerminals()
+/** What one conversation needs from the page. */
+interface PaneProps {
+  sessionId: string
+  terminals: TerminalSession[]
+  /** the host has said which there are */
+  known: boolean
+  own: SessionSummary | undefined
+  past: ReturnType<typeof usePast>
+  allowBypass: boolean
+  /** goes on with another one in its place */
+  onSelect: (id: string) => void
+}
+
+/** One conversation, wherever it runs. */
+function Pane({ sessionId, terminals, known, own, past, allowBypass, onSelect }: PaneProps) {
+  const { features } = useProvider()
   const listed = terminals.find((t) => t.id === sessionId)
-  // a session that left its terminal may be one of ours now
-  const inTerminals = terminals.map((t) => t.id).join()
-  useEffect(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }), [qc, id, inTerminals])
   // /clear and /resume go on with another conversation in the same tmux window: stay with the window
   const [seen, setSeen] = useState<{ id: string; pane?: string } | null>(null)
   if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane)) setSeen({ id: listed.id, pane: listed.tmux?.pane })
@@ -376,10 +391,68 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
     if (nextId) onSelect(nextId)
   }, [nextId, onSelect])
   const terminal = listed ?? next
+  if (terminal) return <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
+  // it may be one in a terminal
+  if (!known) return <Skeleton className="h-full w-full" />
+  const ended = own ? undefined : past.data?.find((s) => s.id === sessionId)
+  if (ended) return <PastPanel key={ended.id} session={ended} />
+  // or one that just ended
+  if (!own && features.terminals && (past.isPending || past.isPlaceholderData)) return <Skeleton className="h-full w-full" />
+  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={allowBypass} lookupOnly={own?.options.lookupOnly} tmux={own?.tmux} onOpenSession={onSelect} />
+}
+
+const LIST = 'sparkman.session-list'
+
+function Dot({ working }: { working: boolean }) {
+  const { Mark } = useProvider()
+  return working ? <Mark className="spin-slow size-3 shrink-0" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
+}
+
+/** The box of one place, where the page finds it. */
+function Boxed({ at, setBoxes, children }: { at: number; setBoxes: Dispatch<SetStateAction<Record<number, MessageBox | null>>>; children: ReactNode }) {
+  return <MessageBoxProvider onBox={useCallback((box: MessageBox | null) => setBoxes((all) => ({ ...all, [at]: box })), [at, setBoxes])}>{children}</MessageBoxProvider>
+}
+
+function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) => void }) {
+  const { api, id, name, Mark, features, setupHint } = useProvider()
+  const qc = useQueryClient()
+  const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
+  const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 4000, enabled: health.isSuccess })
+  const { terminals, known } = useTerminals()
+  const [kept, setPlaces] = useState(() => follow(NOWHERE, open))
+  const places = follow(kept, open)
+  if (places !== kept) setPlaces(places)
+  const { shown } = places
+  const active = shown.find((p) => p.key === places.active)
+  const sessionId = active?.id ?? null
+  const wide = useMedia(WIDE)
+  const split = shown.length > 1
+  const [listOn, setListOn] = useState(() => localStorage.getItem(LIST) !== 'off')
+  /** the message boxes by their place */
+  const [boxes, setBoxes] = useState<Record<number, MessageBox | null>>({})
+
+  const latest = useRef({ places, onOpen })
+  latest.current = { places, onOpen }
+  /** in the place of the active one, unless it is open already */
+  const onSelect = useCallback((id: string) => {
+    const { places: now, onOpen: go } = latest.current
+    const at = now.shown.find((p) => p.key === now.active)
+    if (now.shown.some((p) => p.id === id)) setPlaces((p) => look(p, id))
+    else go(at ? replace(now, at.id, id) : { session: id })
+  }, [])
+  const beside = useCallback((id: string) => {
+    setPlaces((p) => look(p, id))
+    latest.current.onOpen(besides(latest.current.places, id))
+  }, [])
+  const ids = shown.map((p) => p.id).join()
+  useEffect(() => {
+    const all = ids ? ids.split(',') : []
+    return show({ page: `/${id}`, open: all, seen: wide || !sessionId ? all : [sessionId], look: (s) => setPlaces((p) => look(p, s)) })
+  }, [id, ids, wide, sessionId])
+  // a session that left its terminal may be one of ours now
+  const inTerminals = terminals.map((t) => t.id).join()
+  useEffect(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }), [qc, id, inTerminals])
   const past = usePast(features.terminals && health.isSuccess && known, `${inTerminals};${sessions.data?.map((s) => s.id).sort().join()}`)
-  const ownSession = sessions.data?.find((s) => s.id === sessionId)
-  const ours = ownSession !== undefined
-  const ended = ours || terminal ? undefined : past.data?.find((s) => s.id === sessionId)
   const [newOpen, setNewOpen] = useState(false)
   const create = useMutation({
     mutationFn: (body: CreateSessionBody) => api.createSession(body),
@@ -391,8 +464,10 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
     onError,
   })
 
+  const titleOf = (s: string) => [...terminals, ...(sessions.data ?? []), ...(past.data ?? [])].find((x) => x.id === s)?.title ?? 'Session'
   /** of the session on screen, which takes the whole page on a phone */
-  const openTitle = sessionId ? (terminal?.title ?? sessions.data?.find((s) => s.id === sessionId)?.title ?? ended?.title ?? 'Session') : null
+  const openTitle = sessionId ? titleOf(sessionId) : null
+  const isWorking = (s: string) => terminals.some((t) => t.id === s && t.state === 'working') || (sessions.data ?? []).some((x) => x.id === s && x.state === 'running')
   const working = (sessions.data?.filter((x) => x.state === 'running').length ?? 0) + terminals.filter((t) => t.state === 'working').length
   const header = (
     <PageHeader
@@ -402,8 +477,23 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
       title={
         <span className="flex min-w-0 items-center gap-2.5">
           {openTitle && (
-            <Button variant="ghost" size="icon" className="-ml-2 lg:hidden" onClick={() => onSelect(null)} aria-label="Sessions" data-testid="back-to-sessions">
+            <Button variant="ghost" size="icon" className="-ml-2 lg:hidden" onClick={() => onOpen({})} aria-label="Sessions" data-testid="back-to-sessions">
               <ChevronLeft />
+            </Button>
+          )}
+          {openTitle && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-ml-2 hidden text-muted-foreground lg:inline-flex"
+              onClick={() => {
+                setListOn(!listOn)
+                localStorage.setItem(LIST, listOn ? 'off' : 'on')
+              }}
+              aria-label={listOn ? 'Hide the list of sessions' : 'Show the list of sessions'}
+              title={listOn ? 'Hide the list of sessions' : 'Show the list of sessions'}
+            >
+              {listOn ? <PanelLeftClose /> : <PanelLeftOpen />}
             </Button>
           )}
           <Mark className={cn('size-5 shrink-0', openTitle && 'hidden lg:block')} label={null} />
@@ -413,6 +503,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
       }
       description={
         <StatusLine
+          oneLine
           items={
             health.isError
               ? [{ text: 'Not available on this host', tone: 'muted' }]
@@ -433,7 +524,7 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
           <>
             {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
             {sessionId && <MuteButton sessionId={sessionId} className="hidden sm:inline-flex" />}
-            <Prompts />
+            <Prompts box={active ? (boxes[active.key] ?? null) : null} />
             <Button size="sm" onClick={() => setNewOpen(true)} aria-label="New session">
               <Plus />
               <span className={cn(openTitle && 'hidden sm:inline')}>New session</span>
@@ -477,42 +568,70 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
       {header}
       <PageBody className="p-3 md:p-4">
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
-        <div className="grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-          <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && 'hidden lg:flex')}>
-            {!sessions.data || !known ? (
-              <Skeleton className="h-40" />
-            ) : features.terminals ? (
-              <>
-                <Group title="In a terminal" count={terminals.length}>
-                  <TerminalList sessions={terminals} selected={sessionId} onSelect={onSelect} />
-                </Group>
-                <Group title="In SparkMan" count={sessions.data.length}>
+        <div className={cn('grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4', (listOn || !sessionId) && 'lg:grid-cols-[17rem_minmax(0,1fr)]')}>
+          <ShownSessions value={{ active: sessionId, open: shown.map((p) => p.id), beside: wide && sessionId ? beside : null }}>
+            <Card className={cn('min-h-0 gap-0 overflow-y-auto p-2', sessionId && (listOn ? 'hidden lg:flex' : 'hidden'))}>
+              <SessionsMenu onSelect={onSelect}>
+                {!sessions.data || !known ? (
+                  <Skeleton className="h-40" />
+                ) : features.terminals ? (
+                  <>
+                    <Group title="In a terminal" count={terminals.length}>
+                      <TerminalList sessions={terminals} selected={sessionId} onSelect={onSelect} />
+                    </Group>
+                    <Group title="In SparkMan" count={sessions.data.length}>
+                      <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
+                    </Group>
+                    {past.data && past.data.length > 0 && (
+                      <Group title="Earlier" count={past.data.length}>
+                        <PastList sessions={past.data} selected={sessionId} onSelect={onSelect} />
+                      </Group>
+                    )}
+                  </>
+                ) : (
                   <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
-                </Group>
-                {past.data && past.data.length > 0 && (
-                  <Group title="Earlier" count={past.data.length}>
-                    <PastList sessions={past.data} selected={sessionId} onSelect={onSelect} />
-                  </Group>
                 )}
-              </>
-            ) : (
-              <SessionList sessions={sessions.data} selected={sessionId} onSelect={onSelect} />
-            )}
-          </Card>
-          <Card className={cn('min-h-0 gap-0 overflow-hidden py-0', !sessionId && 'hidden lg:flex')}>
-            {terminal ? (
-              <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
-            ) : sessionId && !known ? (
-              // it may be one in a terminal
-              <Skeleton className="h-full w-full" />
-            ) : ended ? (
-              <PastPanel key={ended.id} session={ended} />
-            ) : sessionId && !ours && features.terminals && (past.isPending || past.isPlaceholderData) ? (
-              // or one that just ended
-              <Skeleton className="h-full w-full" />
-            ) : sessionId ? (
-              <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health.data.allowBypass} lookupOnly={ownSession?.options.lookupOnly} tmux={ownSession?.tmux} onOpenSession={onSelect} />
-            ) : (
+              </SessionsMenu>
+            </Card>
+          </ShownSessions>
+          {shown.length > 0 ? (
+            <div className="flex min-h-0 min-w-0">
+              {shown.map((p, i) => (
+                <Fragment key={p.key}>
+                  {i > 0 && <Divider />}
+                  <Card
+                    className={cn(
+                      '@container min-h-0 min-w-0 flex-1 basis-0 gap-0 overflow-hidden py-0 transition-shadow duration-150',
+                      split && (i === 0 ? 'xl:grow-(--split)' : 'xl:grow-[calc(1-var(--split))]'),
+                      split && (p.key === places.active ? 'xl:ring-foreground/30' : 'max-xl:hidden'),
+                    )}
+                    data-testid="pane"
+                    data-active={p.key === places.active}
+                    onPointerDownCapture={() => setPlaces((now) => look(now, p.id))}
+                    onFocusCapture={() => setPlaces((now) => look(now, p.id))}
+                  >
+                    {split && <PaneTitle title={titleOf(p.id)} active={p.key === places.active} state={<Dot working={isWorking(p.id)} />} onClose={() => onOpen(without(places, p.id))} />}
+                    <div className="min-h-0 flex-1">
+                      <TakesKeyboard value={p.key === places.active}>
+                        <Boxed at={p.key} setBoxes={setBoxes}>
+                          <Pane
+                            sessionId={p.id}
+                            terminals={terminals}
+                            known={known}
+                            own={sessions.data?.find((s) => s.id === p.id)}
+                            past={past}
+                            allowBypass={health.data.allowBypass}
+                            onSelect={(to) => onOpen(replace(places, p.id, to))}
+                          />
+                        </Boxed>
+                      </TakesKeyboard>
+                    </div>
+                  </Card>
+                </Fragment>
+              ))}
+            </div>
+          ) : (
+            <Card className="hidden min-h-0 gap-0 overflow-hidden py-0 lg:flex">
               <div className="grid h-full place-items-center">
                 <EmptyState
                   title={`Start a ${id === 'codex' ? 'Codex' : 'Claude Code'} session`}
@@ -525,8 +644,8 @@ function SessionPageBody({ sessionId, onSelect }: { sessionId: string | null; on
                   }
                 />
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
         </div>
       </PageBody>
       <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending} onCreate={(b) => create.mutate(b)} />

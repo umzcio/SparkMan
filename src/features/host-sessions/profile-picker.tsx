@@ -65,7 +65,7 @@ export function ProfilePicker({ profile, profiles, started, disabled, onChange }
       <SelectTrigger size="sm" className={cn(barSelect, 'max-w-44')} aria-label="Profile">
         <UserRound className="size-4" />
         <SelectValue placeholder={name}>
-          <span className="hidden truncate sm:inline">{name}</span>
+          <span className="hidden truncate @roomy:inline">{name}</span>
         </SelectValue>
       </SelectTrigger>
       <SelectContent position="popper" side="top" align="start" collisionPadding={12}>

@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { useMessageBox } from './message-box'
+import type { MessageBox } from './message-box'
 
 const KEYS = 9
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -128,9 +128,8 @@ export function NewPrompt({ text, onClose }: { text: string; onClose: () => void
 }
 
 /** Texts one writes often: a click, or a key, puts them into the message box. */
-export function Prompts() {
+export function Prompts({ box }: { box: MessageBox | null }) {
   const qc = useQueryClient()
-  const { box } = useMessageBox()
   const { data: all } = usePrompts()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)

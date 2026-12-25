@@ -118,3 +118,23 @@ test('the Mac app shows them itself, and can go to a page', async ({ page }) => 
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/alerts$/)
 })
+
+test('of two conversations side by side, neither calls somebody who looks at them', async ({ page, context }) => {
+  await pretend(context)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/settings?section=notifications')
+  await page.getByRole('switch', { name: 'Notifications in this browser' }).click()
+  await expect(page.getByRole('switch', { name: 'Notifications in this browser' })).toBeChecked()
+  const [a, b] = [await newSession(page), await newSession(page)]
+  await page.goto(`/claude?session=${a}&beside=${b}`)
+  await expect(page.getByTestId('pane')).toHaveCount(2)
+  await say(page, b, 'which disks are almost full?')
+  await expect(page.getByTestId('pane').nth(1).getByTestId('turn-end')).toHaveCount(1)
+  await page.waitForTimeout(500)
+  expect(await shownFor(page, b)).toEqual([])
+  // a narrow window shows only the other one
+  await page.setViewportSize({ width: 1100, height: 900 })
+  await expect(page.getByTestId('pane').nth(1)).toBeHidden()
+  await say(page, b, 'and now, almost full?')
+  await expect.poll(() => shownFor(page, b)).toHaveLength(1)
+})

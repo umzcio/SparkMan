@@ -47,6 +47,8 @@ test('no-match and malformed queries show the empty state without crashing', asy
 
 test('slash focuses search, visualize groups by pattern, lines around narrows the window', async ({ page }) => {
   await page.goto('/logs?live=false&range=15m')
+  // the page listens for the key only once the box is there
+  await expect(page.getByRole('combobox', { name: 'Log query' })).toBeVisible()
   await page.locator('body').press('/')
   await expect(page.getByRole('combobox', { name: 'Log query' })).toBeFocused()
   await page.getByRole('radio', { name: 'Visualize' }).click()

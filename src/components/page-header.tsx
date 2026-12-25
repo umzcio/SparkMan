@@ -33,9 +33,9 @@ export function PageHeader({
   if (compact) {
     return (
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 md:px-6">
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
           <h1 className="min-w-0 text-lg font-semibold tracking-tight">{title}</h1>
-          {description && <div className="hidden truncate text-sm text-muted-foreground md:block">{description}</div>}
+          {description && <div className="hidden min-w-0 flex-1 basis-0 text-sm text-muted-foreground md:block">{description}</div>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </header>
