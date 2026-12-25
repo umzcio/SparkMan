@@ -15,7 +15,7 @@ function heard(): string | null {
 }
 
 /** Whether this page shows what a notice leads to. */
-function shows(path: string): boolean {
+export function shows(path: string): boolean {
   const to = new URL(path, window.location.origin)
   const session = to.searchParams.get('session')
   if (to.pathname !== window.location.pathname) return false

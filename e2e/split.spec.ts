@@ -299,3 +299,19 @@ test('one that ended is down to a line, too', async ({ page }) => {
   await paneAt(page, 2).getByRole('button', { name: /^Ended/ }).click()
   await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toBeVisible()
 })
+
+test('the Mac app can ask what is on screen: not what a window hides', async ({ page }) => {
+  const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map((n) => session(page, `asked ${n} almost full`)))
+  const shown = () =>
+    page.evaluate((paths) => paths.map((path) => (window as unknown as { sparkman: { shows: (path: string) => boolean } }).sparkman.shows(path)), [...[a, b, c, d, 'other'].map((id) => `/claude?session=${id}`), `/codex?session=${a}`, '/alerts?incident=3'])
+  await page.goto(`/claude?session=${a}&beside=${b}.${c}.${d}`)
+  await expect(panes(page)).toHaveCount(4)
+  expect(await shown()).toEqual([true, true, true, true, false, false, false])
+  await paneAt(page, 2).getByRole('button', { name: /^Enlarge / }).click()
+  await expect.poll(shown).toEqual([false, false, true, false, false, false, false])
+  await page.setViewportSize({ width: 1100, height: 900 })
+  await expect.poll(shown).toEqual([false, false, true, false, false, false, false])
+  await page.goto('/alerts')
+  await page.waitForFunction(() => 'sparkman' in window)
+  await expect.poll(shown).toEqual([false, false, false, false, false, false, true])
+})

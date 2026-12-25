@@ -2,7 +2,7 @@ import { useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { onScreen } from '@/host-sessions/on-screen'
 import { useNoticesHere } from './here'
-import { listen } from './listen'
+import { listen, shows } from './listen'
 
 /** Lets SparkMan call somebody who isn't looking: through this browser, or through the Mac app the page is in. */
 export function useNotices(): void {
@@ -17,7 +17,7 @@ export function useNotices(): void {
       if (session && page?.page === to.pathname) page.go(session)
       else void router.navigate({ href: path })
     }
-    window.sparkman = { open }
+    window.sparkman = { open, shows }
     if (here === 'on') return listen(open)
   }, [router, here])
 }

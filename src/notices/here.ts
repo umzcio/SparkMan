@@ -4,8 +4,8 @@ declare global {
   interface Window {
     /** put there by the Mac app; `notices`: it shows them itself */
     sparkmanApp?: { notices?: boolean }
-    /** for the Mac app: goes to a page without loading it anew */
-    sparkman?: { open: (path: string) => void }
+    /** for the Mac app: `open` goes to a page without loading it anew, `shows` says whether what a notice leads to is on screen */
+    sparkman?: { open: (path: string) => void; shows: (path: string) => boolean }
   }
 }
 

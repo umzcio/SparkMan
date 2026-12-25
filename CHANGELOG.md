@@ -19,6 +19,8 @@ match, and the commit is tagged `v<version>`.
   down to one line until you click in them. Each has a button that gives it all the room and back, and an X. Drag the lines
   between them to change widths and heights. The address has all of them, so a reload or a bookmark brings them back. A low
   window shows two of them at a time, and one narrower than 1280 pixels shows one.
+- The page tells the Mac app which conversations are on screen, so that an app that asks doesn't notify you about one you
+  are looking at, however many are open.
 - Claude and Codex: every message says **when it was sent**, in your time zone; point at the time for the date and the
   seconds. A line shows where another day begins. On a phone, the end of each answer has the time instead.
 - Claude and Codex: a button next to the page's name hides the **list of sessions**, for more room.
