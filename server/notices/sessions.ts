@@ -121,7 +121,7 @@ export function watchTerminals(terminals: Pick<Terminals, 'states' | 'transcript
 }
 
 /** The same for the sessions that run in SparkMan, which say themselves what happens. */
-export function ownSessions(page: '/claude' | '/codex', notices: Notices, tasks: (id: string) => number, opts: { asksAfterMs?: number } = {}): (s: SessionSummary, env: EventEnvelope) => void {
+export function ownSessions(page: '/claude' | '/codex' | '/omp', notices: Notices, tasks: (id: string) => number, opts: { asksAfterMs?: number } = {}): (s: SessionSummary, env: EventEnvelope) => void {
   const all = new Map<string, { turns: Turns; pending: Map<string, ReturnType<typeof setTimeout> | null> }>()
   return (s, { event: e }) => {
     let w = all.get(s.id)

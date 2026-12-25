@@ -92,6 +92,7 @@ export class SessionStore {
     const summary: SessionSummary = {
       ...this.blank(randomUUID(), body.cwd?.trim() || this.opts.defaultCwd, now),
       ...(body.mode ? { mode: body.mode } : {}),
+      ...(body.model ? { model: body.model } : {}),
       options: body.options ?? {},
       ...(profile ? { profile } : {}),
     }

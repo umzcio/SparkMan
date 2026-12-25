@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { EFFORTS, FALLBACK_MODELS, MIN_TOKEN_BUDGET, type CreateSessionBody, type Effort, type FallbackModel, type HostMode, type SessionOptions } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
@@ -9,6 +10,17 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
+
+/** The models served here, with the one to start with: what somebody picked, or else the one used last. */
+function useLocalModels(open: boolean) {
+  const { api, id, features } = useProvider()
+  const { data: models } = useQuery({ queryKey: [id, 'models'], queryFn: api.models, enabled: open && features.localModels, retry: false })
+  const { data: sessions } = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, enabled: open && features.localModels, retry: false })
+  const [picked, setModel] = useState<string | null>(null)
+  const served = (m: string | null | undefined) => models?.some((x) => x.value === m)
+  const model = served(picked) ? picked : (sessions?.find((s) => served(s.model))?.model ?? models?.[0]?.value ?? null)
+  return { models, model, setModel }
+}
 
 export function NewSessionDialog({
   open, onOpenChange, defaultCwd, sandboxOff, sandboxNote, creating, onCreate,
@@ -29,6 +41,7 @@ export function NewSessionDialog({
   const profiles = useProfiles()
   const [picked, setPicked] = useState<string | null>(null)
   const profile = picked ?? profiles[0]?.name
+  const { models, model, setModel } = useLocalModels(open)
   const [effort, setEffort] = useState<Effort | 'auto'>('auto')
   const [budget, setBudget] = useState('')
   const [tokens, setTokens] = useState('')
@@ -39,9 +52,11 @@ export function NewSessionDialog({
     if (open) setCwd(defaultCwd)
   }, [open, defaultCwd])
 
+  const efforts = provider.features.localModels ? (models?.find((m) => m.value === model)?.supportedEffortLevels ?? []) : EFFORTS
+
   const options = (): SessionOptions | undefined => {
     const o: SessionOptions = {}
-    if (effort !== 'auto') o.effort = effort
+    if (effort !== 'auto' && efforts.includes(effort)) o.effort = effort
     const b = Number(budget)
     if (budget.trim() && b > 0) o.maxBudgetUsd = b
     if (tokens.trim() && Number(tokens) > 0) o.tokenBudget = Math.round(Number(tokens) * 1000)
@@ -60,14 +75,16 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            onCreate({ cwd: cwd.trim() || undefined, mode, options: options(), ...(profile ? { profile } : {}) })
+            onCreate({ cwd: cwd.trim() || undefined, mode, options: options(), ...(profile ? { profile } : {}), ...(model ? { model } : {}) })
           }}
         >
           <DialogHeader>
-            <DialogTitle>New {provider.id === 'codex' ? 'Codex' : 'Claude Code'} session</DialogTitle>
+            <DialogTitle>New {provider.program} session</DialogTitle>
             <DialogDescription>
               {provider.id === 'codex'
                 ? 'Runs on this SparkMan host with its Codex login, config.toml and AGENTS.md files.'
+                : provider.id === 'omp'
+                ? 'Runs on this SparkMan host with one of your own models, and the project’s AGENTS.md files.'
                 : profiles.length > 1
                   ? 'Runs on this SparkMan host with the login you pick, its settings and CLAUDE.md files.'
                   : 'Runs on this SparkMan host with its Claude Code login, settings and CLAUDE.md files.'}
@@ -77,6 +94,28 @@ export function NewSessionDialog({
             <div className="flex flex-col gap-2">
               <Label htmlFor="session-profile">Profile</Label>
               <ProfileField id="session-profile" profiles={profiles} value={profile} onChange={setPicked} />
+            </div>
+          )}
+          {provider.features.localModels && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="session-model">Model</Label>
+              <Select value={model ?? ''} onValueChange={setModel} disabled={!models?.length}>
+                <SelectTrigger id="session-model" className="w-full">
+                  <SelectValue placeholder={models ? 'No model is being served right now' : 'Looking up the models…'}>
+                    <span className="truncate">{models?.find((m) => m.value === model)?.displayName}</span>
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {models?.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      <span className="flex flex-col">
+                        <span>{m.displayName}</span>
+                        <span className="text-xs text-muted-foreground">{m.description}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
           <div className="flex flex-col gap-2">
@@ -98,7 +137,7 @@ export function NewSessionDialog({
               </SelectContent>
             </Select>
           </div>
-          <details className="group rounded-md border px-3 py-2 text-sm">
+          {(!provider.features.localModels || efforts.length > 0) && <details className="group rounded-md border px-3 py-2 text-sm">
             <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-3">
               Advanced — {provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
             </summary>
@@ -112,7 +151,7 @@ export function NewSessionDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="auto">Model default</SelectItem>
-                      {EFFORTS.map((e) => (
+                      {efforts.map((e) => (
                         <SelectItem key={e} value={e}>
                           {e}
                         </SelectItem>
@@ -171,12 +210,12 @@ export function NewSessionDialog({
                 </div>
               )}
             </div>
-          </details>
+          </details>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={creating}>
+            <Button type="submit" disabled={creating || (provider.features.localModels && !model)}>
               Start session
             </Button>
           </DialogFooter>

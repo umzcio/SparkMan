@@ -62,6 +62,7 @@ loginctl enable-linger "$USER" 2>/dev/null || warn "Run: sudo loginctl enable-li
 
 command -v claude >/dev/null || warn "Claude Code isn't on PATH — install it and run 'claude' once to log in, or the Claude page will error."
 command -v codex >/dev/null || warn "Codex CLI isn't on PATH — 'npm i -g @openai/codex' then 'codex login', or the Codex page stays hidden."
+command -v omp >/dev/null || echo "   omp isn't on PATH; without it the omp page (coding with your own models) can't start sessions. See https://omp.sh"
 
 say "SparkMan is running on http://127.0.0.1:${SPARKMAN_PORT:-4100}"
 echo "   Publish it on your tailnet:   sudo tailscale serve --bg ${SPARKMAN_PORT:-4100}"

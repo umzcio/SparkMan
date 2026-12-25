@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- **omp** (oh-my-pi) has a page next to Claude and Codex, for **your own models only**: those the gateway serves right now,
+  and those of an Ollama server (`SPARKMAN_OMP_OLLAMA`). Pick the model when you start a session and change it, or how hard it
+  thinks, at any time. Answers, commands, changes to files, plans, questions and pictures look and work as with the other two,
+  and so do the list, side by side, notifications and saved prompts. It asks before it does more than read, unless you choose
+  *Accept edits*; *Never ask* needs `SPARKMAN_ALLOW_BYPASS=1`. The page works once `omp` is installed on the host. API:
+  `/api/omp`, with the models under `GET /api/omp/models`.
 - Claude and Codex: a **half-written message stays** when you go to another page of SparkMan, reload, or close the window by
   accident. Each conversation has its own, also for the ones side by side, and it is gone once you send it. Attached files stay
   while you go from page to page, but not after a reload. The text is only in your browser, for 30 days or until you sign out.

@@ -19,6 +19,7 @@ import { Route as GatewayRouteImport } from './routes/gateway'
 import { Route as KeysRouteImport } from './routes/keys'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as NetworkRouteImport } from './routes/network'
+import { Route as OmpRouteImport } from './routes/omp'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StorageRouteImport } from './routes/storage'
 import { Route as UpdatesRouteImport } from './routes/updates'
@@ -78,6 +79,11 @@ const LogsRoute = LogsRouteImport.update({
 const NetworkRoute = NetworkRouteImport.update({
   id: '/network',
   path: '/network',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OmpRoute = OmpRouteImport.update({
+  id: '/omp',
+  path: '/omp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -142,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
+  '/omp': typeof OmpRoute
   '/settings': typeof SettingsRoute
   '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
@@ -164,6 +171,7 @@ export interface FileRoutesByTo {
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
+  '/omp': typeof OmpRoute
   '/settings': typeof SettingsRoute
   '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   '/keys': typeof KeysRoute
   '/logs': typeof LogsRoute
   '/network': typeof NetworkRoute
+  '/omp': typeof OmpRoute
   '/settings': typeof SettingsRoute
   '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
@@ -211,6 +220,7 @@ export interface FileRouteTypes {
     | '/keys'
     | '/logs'
     | '/network'
+    | '/omp'
     | '/settings'
     | '/storage'
     | '/updates'
@@ -233,6 +243,7 @@ export interface FileRouteTypes {
     | '/keys'
     | '/logs'
     | '/network'
+    | '/omp'
     | '/settings'
     | '/storage'
     | '/updates'
@@ -255,6 +266,7 @@ export interface FileRouteTypes {
     | '/keys'
     | '/logs'
     | '/network'
+    | '/omp'
     | '/settings'
     | '/storage'
     | '/updates'
@@ -278,6 +290,7 @@ export interface RootRouteChildren {
   KeysRoute: typeof KeysRoute
   LogsRoute: typeof LogsRoute
   NetworkRoute: typeof NetworkRoute
+  OmpRoute: typeof OmpRoute
   SettingsRoute: typeof SettingsRoute
   StorageRoute: typeof StorageRoute
   UpdatesRoute: typeof UpdatesRoute
@@ -360,6 +373,13 @@ declare module '@tanstack/react-router' {
       path: '/network'
       fullPath: '/network'
       preLoaderRoute: typeof NetworkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/omp': {
+      id: '/omp'
+      path: '/omp'
+      fullPath: '/omp'
+      preLoaderRoute: typeof OmpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -446,6 +466,7 @@ const rootRouteChildren: RootRouteChildren = {
   KeysRoute: KeysRoute,
   LogsRoute: LogsRoute,
   NetworkRoute: NetworkRoute,
+  OmpRoute: OmpRoute,
   SettingsRoute: SettingsRoute,
   StorageRoute: StorageRoute,
   UpdatesRoute: UpdatesRoute,

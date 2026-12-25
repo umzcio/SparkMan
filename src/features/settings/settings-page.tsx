@@ -3,12 +3,13 @@ import { Link } from '@tanstack/react-router'
 import { Bell, FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Sun, type LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
-import { claudeApi, codexApi } from '@/host-sessions/session-api'
+import { claudeApi, codexApi, ompApi } from '@/host-sessions/session-api'
 import type { HealthResponse } from '@/host-sessions/protocol'
 import { useFailures, useFleetConfig, useGatewayInfo, useNodes, useSetFailures } from '@/api/hooks'
 import { BrandFigure } from '@/components/brand-mark'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
+import { OmpMark } from '@/components/omp-mark'
 import { CopyButton } from '@/components/copy-button'
 import { Faceplate } from '@/components/faceplate'
 import { NodeStatusDot } from '@/components/node-status-dot'
@@ -33,7 +34,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'notifications', label: 'Notifications', icon: Bell, blurb: 'When SparkMan calls you while you’re doing something else.' },
   { id: 'fleet', label: 'Fleet connection', icon: Network, blurb: 'How SparkMan reaches the Sparks: agentless, over SSH, reading the DGX Spark manageability tools’ JSON.' },
   { id: 'gateway', label: 'Gateway', icon: Plug, blurb: 'Defaults for the OpenAI-compatible endpoint your coding agents point at.' },
-  { id: 'claude-codex', label: 'Claude & Codex', icon: KeyRound, blurb: 'Claude Code and Codex running on this SparkMan host, and who may use them.' },
+  { id: 'claude-codex', label: 'Coding agents', icon: KeyRound, blurb: 'Claude Code, Codex and omp running on this SparkMan host, and who may use them.' },
   { id: 'simulator', label: 'Simulator', icon: FlaskConical, blurb: 'Inject failures to exercise offline, error and incident states. Resets on page reload.' },
   { id: 'about', label: 'About', icon: Info, blurb: 'Where this console’s data comes from.' },
 ] as const satisfies readonly { id: string; label: string; icon: LucideIcon; blurb: string }[]
@@ -167,7 +168,7 @@ function Gateway() {
   )
 }
 
-function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof ClaudeMark; health: UseQueryResult<HealthResponse>; to: '/claude' | '/codex' }) {
+function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof ClaudeMark; health: UseQueryResult<HealthResponse>; to: '/claude' | '/codex' | '/omp' }) {
   return (
     <Row
       label={name}
@@ -176,7 +177,7 @@ function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof Cl
           <>Not available on this host — {health.error.message}</>
         ) : health.data ? (
           <>
-            Signed-in sessions start in <Mono>{health.data.defaultCwd}</Mono>
+            Sessions start in <Mono>{health.data.defaultCwd}</Mono>
             {health.data.fake && ' · simulated'}
           </>
         ) : (
@@ -201,21 +202,23 @@ function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof Cl
   )
 }
 
-function ClaudeAndCodex() {
+function Agents() {
   const claude = useQuery({ queryKey: ['claude', 'health'], queryFn: claudeApi.health, retry: false })
   const codex = useQuery({ queryKey: ['codex', 'health'], queryFn: codexApi.health, retry: false })
+  const omp = useQuery({ queryKey: ['omp', 'health'], queryFn: ompApi.health, retry: false })
   const h = claude.data ?? codex.data
   return (
     <>
       <Group title="Sessions">
         <AgentStatus name="Claude Code" Mark={ClaudeMark} health={claude} to="/claude" />
         <AgentStatus name="Codex" Mark={CodexMark} health={codex} to="/codex" />
+        <AgentStatus name="omp" Mark={OmpMark} health={omp} to="/omp" />
       </Group>
       <Group title="Access">
         <Row label="You are" hint="Your Tailscale login, or “local” when you’re on the host itself.">
           <Mono>{h?.user ?? 'local'}</Mono>
         </Row>
-        <Row label="No-guardrails modes" hint="Claude’s Bypass and Codex’s Full access run anything without asking.">
+        <Row label="No-guardrails modes" hint="Claude’s Bypass, Codex’s Full access and omp’s Never ask run what they want without asking.">
           {h ? (
             <Badge variant="outline" className={h.allowBypass ? 'text-level-warn' : 'text-muted-foreground'}>
               {h.allowBypass ? 'enabled' : 'disabled'}
@@ -308,7 +311,7 @@ function About() {
           {source}
         </Badge>
       </Row>
-      <Row label="Claude &amp; Codex" hint="The Claude and Codex pages are real: they run on this host.">
+      <Row label="Coding agents" hint="The Claude, Codex and omp pages are real: they run on this host.">
         <Badge variant="outline" className="border-brand/40 text-brand">live</Badge>
       </Row>
       <Row label="Source" hint="Private repository.">
@@ -326,7 +329,7 @@ const BODY: Record<SettingsSection, () => ReactNode> = {
   notifications: Notifications,
   fleet: Fleet,
   gateway: Gateway,
-  'claude-codex': ClaudeAndCodex,
+  'claude-codex': Agents,
   simulator: Simulator,
   about: About,
 }

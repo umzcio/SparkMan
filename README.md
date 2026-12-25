@@ -46,7 +46,7 @@
 | **Benchmarks** | Decode (any temperature, thinking on or off), prefill, quality (GSM8K, MMLU, …) and tool-calling benches after [sparkDash](https://github.com/MiaAI-Lab/sparkDash). Benches a node, a tensor-parallel group through its head, or every copy of a model through the gateway with a per-copy breakdown. Quality runs with the same questions and scoring compare with a McNemar test. |
 | **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules whose limits you set, and incidents with timelines; **Jobs**, the long commands started on the host (engine builds, bench runs, quality suites): how far each is, how long it has left, its log as it is written, and a searchable history. |
 | **Maintain** | DGX OS, apt and firmware updates rolled out ring by ring with approval; settings. |
-| **Claude & Codex** | Claude Code (Agent SDK) and OpenAI Codex (`codex app-server`) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, attachments, rewind and fork. Claude Code sessions in terminals can be watched and taken over, and subagents read along with. |
+| **Claude, Codex & omp** | Claude Code (Agent SDK), OpenAI Codex (`codex app-server`) and omp (with the models you serve yourself) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, attachments, rewind and fork. Claude Code sessions in terminals can be watched and taken over, and subagents read along with. |
 
 Every page's subtitle is a live status line — open incidents, the hottest node, errors in the last hour, nodes needing updates — instead of a description.
 
@@ -157,7 +157,7 @@ More in [`docs/screenshots`](docs/screenshots) (every page, light and dark).
 simulator.
 Areas without a backend show **Not connected yet** rather than simulated data.
 
-The **Claude** and **Codex** pages drive the agents installed on the SparkMan host.
+The **Claude**, **Codex** and **omp** pages drive the agents installed on the SparkMan host.
 
 ## Run locally
 
@@ -166,7 +166,7 @@ Node 22+ and pnpm 10.
 ```bash
 pnpm install
 pnpm dev          # UI on http://localhost:5173
-pnpm server       # host agents (Claude + Codex) on 127.0.0.1:4100 — Vite proxies /api/claude, /api/codex and /api/prompts
+pnpm server       # host agents (Claude, Codex, omp) on 127.0.0.1:4100 — Vite proxies /api/claude, /api/codex, /api/omp and /api/prompts
 pnpm server:fake  # scripted agents for UI work, no tokens spent
 ```
 
@@ -295,6 +295,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 - **Attachments** (Claude and Codex): pictures go to the model as pictures, other files are saved in `files/<session>` of the data folder and the agent gets the path. Up to 10 per message, 25 MB each. Nothing deletes them.
 - **Several Claude logins.** Claude Code keeps one login per config folder: `~/.claude`, and any `~/.claude-<name>` you signed in to with `CLAUDE_CONFIG_DIR=~/.claude-<name> claude`. The page finds them, shows the plan and organization of each, and lets you pick one for a new session. An open session can move to another login and keep its conversation when both use the same history (their `projects` folders are the same one, e.g. a symlink).
 - **Codex** drives `codex app-server` (the protocol the IDE extensions use): live approvals for commands and patches ("always allow this session" too), questions, plans, reasoning summaries, models, MCP status, skills, plan limits and Codex **plugins** (browse, install, remove). Modes: Read only, Auto (default), Ask every time, Full access. On a ChatGPT plan Codex reports tokens, not dollars.
+- **omp** ([oh-my-pi](https://omp.sh)) works with the models served here and no others: those of SparkMan's gateway, and those of an Ollama server if `SPARKMAN_OMP_OLLAMA` names one. Only models that can call tools are offered. SparkMan runs `omp --mode rpc`, one process per session, which ends after 10 minutes without work and comes back with the next message. It has a folder of its own (`omp/agent` in the data folder), so the omp in your terminal keeps its settings, and it gets no cloud keys from SparkMan's environment. The gateway key it uses is made with the first session and shows as *omp in SparkMan* under API Keys. Modes: Ask first (default; reading is free, except in folders with keys and logins), Accept edits, Never ask. What the list of sessions, side by side, replying, files, prompts and notifications do for Codex they do here, too. Not there yet: omp sessions in terminals, reading along with its helpers, and SparkMan's own lookups.
 
 ### Security model
 
@@ -302,7 +303,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 - Every request must come from a loopback socket with a `Host`/`Origin` of `localhost`, `127.0.0.1`, `[::1]`, a `*.ts.net` name or one of `SPARKMAN_ALLOWED_HOSTS` — this blocks DNS-rebinding pages.
 - State-changing requests must be JSON, so there are no cross-site form posts.
 - Tailscale Serve requests must carry an allowed `Tailscale-User-Login`; requests without one are accepted only directly from the host.
-- **Bypass (Claude) and Full access (Codex) are off** unless `SPARKMAN_ALLOW_BYPASS=1`, and sessions saved in those modes fall back when the host doesn't allow them.
+- **Bypass (Claude), Full access (Codex) and Never ask (omp) are off** unless `SPARKMAN_ALLOW_BYPASS=1`, and sessions saved in those modes fall back when the host doesn't allow them.
 - Use plain `tailscale serve <port>` (HTTP proxy). The `--tcp` / `--tls-terminated-tcp` modes add no identity headers and must not be used.
 - Sessions skip Claude Code's folder-trust prompt: a repo's project settings and hooks apply as soon as you open a session in it.
 
@@ -312,17 +313,20 @@ a fixed capability suite per model) and how two results are compared item by ite
 |---|---|---|
 | `SPARKMAN_ALLOWED_USERS` | (empty) | Comma-separated Tailscale logins allowed in |
 | `SPARKMAN_ALLOWED_HOSTS` | (empty) | Extra Host names to accept (loopback names and `*.ts.net` always are) |
-| `SPARKMAN_ALLOW_BYPASS` | (off) | `1` offers Claude's Bypass and Codex's Full access |
+| `SPARKMAN_ALLOW_BYPASS` | (off) | `1` offers Claude's Bypass, Codex's Full access and omp's Never ask |
 | `SPARKMAN_PORT` / `SPARKMAN_HOST` | `4100` / `127.0.0.1` | Listen address (loopback only) |
-| `SPARKMAN_SESSION_CWD` | home dir | Default working directory for new Claude and Codex sessions |
+| `SPARKMAN_SESSION_CWD` | home dir | Default working directory for new Claude, Codex and omp sessions |
 | `SPARKMAN_CLAUDE_MODE` | `default` | Default Claude permission mode |
 | `SPARKMAN_CLAUDE_MODEL` | Claude Code's default | Claude model override |
 | `SPARKMAN_CLAUDE_BIN` | `claude` on PATH | Claude Code to run; without one, the copy inside the Agent SDK, which may not know the newest models |
 | `SPARKMAN_CLAUDE_TOOLS` | (on) | `0` keeps Claude sessions, also those in terminals, from looking up the fleet in SparkMan |
-| `SPARKMAN_DATA_DIR` | `~/.sparkman/host-sessions` | Session index and event logs (Codex sessions in `codex/` inside it) |
+| `SPARKMAN_DATA_DIR` | `~/.sparkman/host-sessions` | Session index and event logs (Codex sessions in `codex/`, omp's in `omp/` inside it) |
 | `SPARKMAN_CODEX_BIN` | `codex` on PATH | Codex CLI to run as `codex app-server` |
 | `SPARKMAN_CODEX_MODEL` | Codex's default | Model for new Codex threads |
 | `SPARKMAN_CODEX` | (on) | `0` hides the Codex page |
+| `SPARKMAN_OMP_BIN` | `omp` on PATH | omp to run as `omp --mode rpc` |
+| `SPARKMAN_OMP_OLLAMA` | (empty) | Address of an Ollama server whose models omp may use, such as `http://127.0.0.1:11434` |
+| `SPARKMAN_OMP` | (on) | `0` turns omp off |
 | `SPARKMAN_FLEET_CONFIG` | `/etc/sparkman/fleet.json` | Site config; without it the console uses the simulator |
 | `SPARKMAN_FLEET` | (on) | `0` ignores the site config |
 | `SPARKMAN_FLEET_DB_DIR` | `~/.sparkman` | Fleet, logs and gateway SQLite files |
@@ -340,7 +344,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 
 ## Stack
 
-Vite · React 19 · TypeScript · Tailwind 4 · shadcn/ui · TanStack Router & Query · Recharts · Motion · Hono (host server) · Claude Agent SDK · Codex app-server · Vitest · Playwright.
+Vite · React 19 · TypeScript · Tailwind 4 · shadcn/ui · TanStack Router & Query · Recharts · Motion · Hono (host server) · Claude Agent SDK · Codex app-server · omp · Vitest · Playwright.
 
 ## Credits
 

@@ -1,13 +1,16 @@
 import { createContext, useContext, type ComponentType } from 'react'
-import { claudeApi, codexApi, type SessionApi } from '@/host-sessions/session-api'
-import { CLAUDE_MODES, CODEX_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
+import { claudeApi, codexApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
+import { CLAUDE_MODES, CODEX_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
+import { OmpMark } from '@/components/omp-mark'
 
 /** Everything that differs between the host agents the chat UI drives. */
 export interface AgentProvider {
-  id: 'claude' | 'codex'
+  id: 'claude' | 'codex' | 'omp'
   name: string
+  /** the program itself, by its whole name */
+  program: string
   description: string
   /** `mono` inherits currentColor (on a coloured button) */
   Mark: ComponentType<{ className?: string; label?: string | null; mono?: boolean }>
@@ -27,6 +30,16 @@ export interface AgentProvider {
     fork: boolean
     plugins: boolean
     tasks: boolean
+    /** what it runs in the background can be stopped, and a command sent there */
+    manageTasks: boolean
+    /** its MCP servers are known */
+    mcp: boolean
+    /** it signs in somewhere */
+    account: boolean
+    /** its models are the ones served here: they come and go, and one is picked at the start */
+    localModels: boolean
+    /** it has commands to type after a `/` */
+    commands: boolean
     /** "Always allow" on approvals for the rest of the session */
     approveForSession: boolean
     /** per-session budget and extra directories at start */
@@ -50,6 +63,7 @@ export interface AgentProvider {
 export const CLAUDE: AgentProvider = {
   id: 'claude',
   name: 'Claude',
+  program: 'Claude Code',
   description: 'Claude Code running on this SparkMan host — not the Spark nodes',
   Mark: ClaudeMark,
   accent: 'bg-claude text-white hover:bg-claude/85 hover:text-white dark:hover:bg-claude/85',
@@ -62,13 +76,14 @@ export const CLAUDE: AgentProvider = {
     action: 'Enable bypass',
   },
   defaultMode: 'default',
-  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, planUsage: true },
+  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: true, localModels: false, commands: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, planUsage: true },
   setupHint: 'On the SparkMan host run pnpm server (or pnpm start), then reload.',
 }
 
 export const CODEX: AgentProvider = {
   id: 'codex',
   name: 'Codex',
+  program: 'Codex',
   description: 'OpenAI Codex CLI running on this SparkMan host — not the Spark nodes',
   Mark: CodexMark,
   accent: 'bg-foreground text-background hover:bg-foreground/85 hover:text-background dark:hover:bg-foreground/85',
@@ -81,8 +96,28 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
-  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false },
+  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, localModels: false, commands: false, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
+}
+
+export const OMP: AgentProvider = {
+  id: 'omp',
+  name: 'omp',
+  program: 'omp',
+  description: 'omp running on this SparkMan host, with the models your own machines serve',
+  Mark: OmpMark,
+  accent: 'bg-foreground text-background hover:bg-foreground/85 hover:text-background dark:hover:bg-foreground/85',
+  api: ompApi,
+  modes: OMP_MODES,
+  optInMode: 'never-ask',
+  optInConfirm: {
+    title: 'Never ask?',
+    body: 'omp will edit files and run commands on this host without asking, except in protected folders and for commands that can do serious damage. Only use this for work you would let it do unattended.',
+    action: 'Never ask',
+  },
+  defaultMode: 'ask',
+  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: false, localModels: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false },
+  setupHint: 'Install omp on the SparkMan host (omp.sh), then restart the SparkMan server. It needs no login: it uses the models the gateway serves.',
 }
 
 const ProviderContext = createContext<AgentProvider>(CLAUDE)

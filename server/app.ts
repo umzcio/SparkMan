@@ -20,6 +20,7 @@ import {
   MAX_TITLE,
   isClaudeMode,
   isCodexMode,
+  isOmpMode,
   type HostMode,
   type PluginActionBody,
   type PluginInfo,
@@ -99,6 +100,8 @@ export interface AppConfig {
   claudeModels?: ModelFacts
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
+  /** omp on the host (/api/omp), and the models it can use right now */
+  omp?: { store: SessionStore; models: () => Promise<ModelOption[]> }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -142,10 +145,13 @@ interface AgentRoutes {
   optInMode: HostMode
   optInLabel: string
   canFork: boolean
+  /** what a new session can start with, where that has to be picked */
+  models?: () => Promise<ModelOption[]>
 }
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: false }
+const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: false }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
@@ -396,6 +402,9 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     }
     const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
 
+    const { models } = agent
+    if (models) app.get(`${base}/models`, async (c) => c.json<ModelOption[]>(await models()))
+
     app.post(`${base}/marks/:id`, async (c) => {
       const body: unknown = await c.req.json().catch(() => null)
       const wrong = marksError(body)
@@ -452,6 +461,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         if (!isDirectory(body.cwd.trim())) return c.json({ error: `No such directory: ${body.cwd.trim()}` }, 400)
       }
       if (body.profile !== undefined && !profiles?.list().some((p) => p.name === body.profile)) return c.json({ error: 'No such profile on this host' }, 400)
+      if (body.model !== undefined && !(await agent.models?.())?.some((m) => m.value === body.model)) return c.json({ error: 'This model isn’t being served right now.' }, 400)
       const optionsError = validateOptions(body.options)
       if (optionsError) return c.json({ error: optionsError }, 400)
       const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
@@ -624,7 +634,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       `${base}/sessions/:id/model`,
       withSession(async (c, session) => {
         const body = await readBody<SetModelBody>(c)
-        if (typeof body.model !== 'string' || !/^[\w.:[\]-]{1,100}$/.test(body.model)) return c.json({ error: 'Unknown model' }, 400)
+        // one served here may be called anything, and the session looks whether it is there
+        if (typeof body.model !== 'string' || !(agent.models ? /^\S{1,300}$/ : /^[\w.:[\]-]{1,100}$/).test(body.model)) return c.json({ error: 'Unknown model' }, 400)
         await session.setModel(body.model)
         return c.json(session.summary)
       }),
@@ -948,6 +959,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
+  if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

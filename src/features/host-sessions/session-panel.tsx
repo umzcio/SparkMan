@@ -35,8 +35,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionView; caps?: Capabilities }) {
-  const { api, id } = useProvider()
-  const usage = useQuery({ queryKey: [id, sessionId, 'usage', view.profile], queryFn: () => api.usage(sessionId), retry: false, staleTime: 60_000 })
+  const { api, id, program, features } = useProvider()
+  const usage = useQuery({ queryKey: [id, sessionId, 'usage', view.profile], queryFn: () => api.usage(sessionId), enabled: features.account, retry: false, staleTime: 60_000 })
   return (
     <div className="space-y-5">
       <section>
@@ -47,10 +47,10 @@ function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionV
         <Row label="Model">
           <span className="font-mono text-xs">{view.model ?? '—'}</span>
         </Row>
-        {view.version && <Row label="Claude Code">{view.version}</Row>}
+        {view.version && <Row label={program}>{view.version}</Row>}
         {caps?.outputStyle && <Row label="Output style">{caps.outputStyle}</Row>}
       </section>
-      <section>
+      {features.account && <><section>
         <h3 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Account</h3>
         {caps ? (
           caps.account ? (
@@ -92,7 +92,7 @@ function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionV
         ) : (
           <Skeleton className="h-16" />
         )}
-      </section>
+      </section></>}
     </div>
   )
 }
@@ -224,7 +224,7 @@ function TasksTab({ sessionId, view }: { sessionId: string; view: SessionView })
                   <Bot className="size-3.5 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate font-medium">{t.description}</span>
                   <span className={cn('text-xs', TASK_CLS[t.status])}>{t.status}</span>
-                  {t.status === 'running' && (
+                  {features.manageTasks && t.status === 'running' && (
                     <Button size="sm" variant="outline" className="h-6" onClick={() => stop.mutate(t.taskId)} disabled={stop.isPending}>
                       <Square />
                       Stop
@@ -316,7 +316,7 @@ export function SessionPanel({ open, onOpenChange, sessionId, view, caps }: { op
         <Tabs defaultValue="overview" className="min-h-0 flex-1 px-4 pb-4">
           <TabsList className="w-full">
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="mcp">MCP</TabsTrigger>
+            {features.mcp && <TabsTrigger value="mcp">MCP</TabsTrigger>}
             <TabsTrigger value="skills">Skills</TabsTrigger>
             {features.plugins && <TabsTrigger value="plugins">Plugins</TabsTrigger>}
             <TabsTrigger value="tasks">
@@ -328,9 +328,11 @@ export function SessionPanel({ open, onOpenChange, sessionId, view, caps }: { op
             <TabsContent value="overview">
               <Overview sessionId={sessionId} view={view} caps={caps} />
             </TabsContent>
-            <TabsContent value="mcp">
-              <McpTab sessionId={sessionId} />
-            </TabsContent>
+            {features.mcp && (
+              <TabsContent value="mcp">
+                <McpTab sessionId={sessionId} />
+              </TabsContent>
+            )}
             <TabsContent value="skills">
               <AgentsSkillsTab sessionId={sessionId} caps={caps} />
             </TabsContent>

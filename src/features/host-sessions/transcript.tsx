@@ -287,7 +287,7 @@ export function Transcript({
           Ask {name} to do something on this host.
           <div className="mt-1 font-mono text-xs">{view.cwd}</div>
           <div className="mt-3 text-xs">
-            {features.cost ? (
+            {features.commands ? (
               <>
                 Type <kbd className="rounded border px-1 font-mono">/</kbd> for commands and skills · drop or paste files to attach them
               </>

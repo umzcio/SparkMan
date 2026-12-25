@@ -27,8 +27,19 @@ export const CODEX_MODES: { value: CodexMode; label: string; hint: string }[] = 
 
 export const isCodexMode = (v: unknown): v is CodexMode => CODEX_MODES.some((m) => m.value === v)
 
-/** Either agent's permission mode. */
-export type HostMode = ClaudeMode | CodexMode
+/** omp asks about everything but reading; these say what SparkMan answers by itself (server/omp). */
+export type OmpMode = 'ask' | 'edits' | 'never-ask'
+
+export const OMP_MODES: { value: OmpMode; label: string; hint: string }[] = [
+  { value: 'ask', label: 'Ask first', hint: 'Read files; ask before edits and commands' },
+  { value: 'edits', label: 'Accept edits', hint: 'Change files without asking; ask for commands' },
+  { value: 'never-ask', label: 'Never ask', hint: 'Only ask about protected folders and commands that can do serious damage' },
+]
+
+export const isOmpMode = (v: unknown): v is OmpMode => OMP_MODES.some((m) => m.value === v)
+
+/** An agent's permission mode. */
+export type HostMode = ClaudeMode | CodexMode | OmpMode
 
 export interface ModeOption {
   value: HostMode
@@ -231,7 +242,7 @@ export interface SessionSummary extends Listed {
   forkedFrom?: string
   /** set on forks until their first turn starts: the parent assistant message uuid to resume at */
   forkAt?: string
-  /** Codex: the app-server thread this session drives */
+  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in */
   threadId?: string
   /** Claude: the login it runs as (none on sessions from before there was a choice: the host's own) */
   profile?: string
@@ -378,6 +389,8 @@ export interface CreateSessionBody {
   options?: SessionOptions
   /** Claude: the login to run as */
   profile?: string
+  /** omp: the model to start with */
+  model?: string
 }
 
 export interface SendMessageBody {

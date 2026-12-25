@@ -69,6 +69,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
     enabled: view !== null,
     retry: false,
     staleTime: Infinity,
+    refetchInterval: features.localModels ? 30_000 : false,
     // not across logins: the account and its models are another one's
     placeholderData: (previous, query) => (query?.queryKey[3] === profile ? previous : undefined),
   })
@@ -194,7 +195,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
                 onRewind={setRewindUuid}
                 onFork={fork.mutate}
                 onOpenAgent={setAgentId}
-                onBackground={features.tasks ? toBackground : undefined}
+                onBackground={features.manageTasks ? toBackground : undefined}
                 onTakeBack={takeBack.mutate}
                 takingBack={takeBack.isPending}
               />
@@ -224,7 +225,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
               <PastSubagents agents={agents} onOpen={setAgentId} />
               <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 @roomy:gap-1">
                 <ModelMenu
-                  label={model?.displayName ?? (view.model ? modelLabel(view.model) : 'Model')}
+                  label={model?.displayName ?? (view.model ? (features.localModels ? view.model.replace(/^\w+\//, '') : modelLabel(view.model)) : 'Model')}
                   effort={view.effort}
                   models={caps.data?.models ?? (caps.isError ? [] : undefined)}
                   current={model}
@@ -249,7 +250,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
   )
 }
 
-/** The chat page for one host agent (Claude Code or Codex). */
+/** The chat page for one host agent (Claude Code, Codex or omp). */
 export function SessionPage({ provider, ...rest }: { provider: AgentProvider; open: Open; onOpen: (open: Open) => void }) {
   return (
     <ProviderProvider value={provider}>
@@ -310,7 +311,7 @@ function Boxed({ at, setBoxes, children }: { at: number; setBoxes: Dispatch<SetS
 }
 
 function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) => void }) {
-  const { api, id, name, Mark, features, setupHint } = useProvider()
+  const { api, id, name, program, Mark, features, setupHint } = useProvider()
   const qc = useQueryClient()
   const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
   const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 2500, enabled: health.isSuccess })
@@ -548,7 +549,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
             <Card className="hidden min-h-0 gap-0 overflow-hidden py-0 lg:flex">
               <div className="grid h-full place-items-center">
                 <EmptyState
-                  title={`Start a ${id === 'codex' ? 'Codex' : 'Claude Code'} session`}
+                  title={`Start a ${program} session`}
                   description="Pick a working directory and a permission mode. You can switch modes any time, just like in the terminal."
                   action={
                     <Button onClick={() => setNewOpen(true)}>

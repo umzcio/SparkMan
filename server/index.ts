@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, mkdtempSync, realpathSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
@@ -33,6 +33,10 @@ import { createFakeAppServer } from './codex/fake-app-server.ts'
 import { CodexHost } from './codex/host.ts'
 import { spawnAppServer } from './codex/rpc.ts'
 import { CodexSession } from './codex/session.ts'
+import { createFakeOmp } from './omp/fake-omp.ts'
+import { createOmpHost, gatewayKey } from './omp/host.ts'
+import { toOption } from './omp/models.ts'
+import { OmpSession } from './omp/session.ts'
 
 const env = process.env
 const fake = env.SPARKMAN_FAKE === '1'
@@ -165,8 +169,40 @@ const sandboxState = () => {
 
 // the same for Claude Code in the terminals of this host, once `pnpm claude:tools on` told it where
 const fleetMcp = fleet && !fake ? new FleetMcp({ dir: dataDir, port, make: () => (claudeTools() ? fleetServer(fleetView(fleet), { terminal: true }) : null) }) : undefined
+// omp on the host, for the models served here: what the gateway routes to, and an Ollama server's
+const ompDir = path.join(dataDir, 'omp')
+const ompBin = fake || env.SPARKMAN_OMP === '0' ? null : findBinary(env.SPARKMAN_OMP_BIN ?? 'omp')
+const ompAgentDir = path.join(ompDir, 'agent')
+if (ompBin) mkdirSync(ompAgentDir, { recursive: true, mode: 0o700 })
+const ompHost = fake
+  ? createFakeOmp({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) })
+  : ompBin
+    ? await createOmpHost({
+        bin: ompBin,
+        dir: ompAgentDir,
+        sources: {
+          gateway: gatewayDb ? { routes: () => gatewayDb.routes(), url: `http://127.0.0.1:${env.SPARKMAN_GATEWAY_PORT ?? 4200}/v1`, key: gatewayKey(gatewayDb, path.join(ompAgentDir, 'gateway-key.json')) } : null,
+          ollama: env.SPARKMAN_OMP_OLLAMA || null,
+        },
+        restricted: [fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p)),
+      }).catch((err: unknown) => {
+        console.warn(`  omp can’t be used: ${err instanceof Error ? err.message : String(err)}`)
+        return null
+      })
+    : null
+const ompStore: SessionStore | null = ompHost
+  ? new SessionStore({
+      dir: ompDir,
+      onEvent: ownSessions('/omp', notices, (id) => ompStore?.activity(id).tasks ?? 0),
+      defaultCwd,
+      defaultMode: 'ask',
+      allowBypass,
+      factory: (summary, events, hooks) => new OmpSession(summary, events, { ...hooks, host: ompHost, allowBypass, filesDir: path.join(ompDir, 'files', summary.id) }),
+    })
+  : null
+const omp = ompHost && ompStore ? { store: ompStore, models: async () => (await ompHost.models()).map(toOption) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(omp ? { omp } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -174,6 +210,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`  claude profiles: ${claudeProfiles.list().map((p) => p.name).join(', ')}`)
   if (!fake) console.log(`  claude: ${claudeBin() ?? 'the one inside the SDK (no claude on PATH; set SPARKMAN_CLAUDE_BIN)'}`)
   console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}`)
+  console.log(`  omp: ${ompHost ? `${ompHost.version} (${ompBin ?? 'fake'})` : ompBin ? 'can’t be used' : 'not found (set SPARKMAN_OMP_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)
   if (allowedUsers.length === 0) console.warn('  SPARKMAN_ALLOWED_USERS is empty: tailnet requests will be rejected (local access only).')
@@ -192,6 +229,7 @@ function shutdown() {
   store.closeAll()
   fleet?.stop()
   codexStore?.closeAll()
+  ompStore?.closeAll()
   codexHost?.close()
   server.close(() => process.exit(0))
   setTimeout(() => process.exit(0), 2000).unref()
