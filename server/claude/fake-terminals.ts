@@ -289,6 +289,24 @@ export class FakeTerminals extends Terminals {
     return pane === undefined ? undefined : this.windows.get(pane)?.claude
   }
 
+  /** A new session: one whose name says "new" is in a folder Claude Code hasn't seen before. */
+  private begun(id: string, line: string, w: { session: string; cwd: string; claude?: FakePane }, target: string): void {
+    const name = /--name '([^']+)'/.exec(line)?.[1] ?? path.basename(w.cwd)
+    const profile = /\.(claude[\w-]*)' claude/.exec(line)?.[1] ?? 'claude'
+    const up = () => {
+      w.claude = undefined
+      this.run({ id, name, profile, cwd: w.cwd, tmux: w.session, status: 'idle', sinceMs: 0 }, target)
+      const mode = { acceptEdits: 'accept edits', auto: 'auto mode' }[/--permission-mode (\w+)/.exec(line)?.[1] ?? '']
+      if (mode && w.claude) (w.claude as FakePane).mode = mode
+    }
+    const later = (fn: () => void) => void setTimeout(() => this.closed || fn(), 400).unref()
+    if (!/\bnew\b/.test(name)) return later(up)
+    later(() => {
+      w.claude = new FakePane({ send: () => undefined, stop: () => undefined })
+      w.claude.ask({ bare: true, lines: ['Trust this folder?', '', w.cwd, '', 'Files here can run code without asking.'], options: ['No, exit', 'Yes, I trust this folder'], done: (a) => (a?.[0].startsWith('Yes') ? later(up) : (w.claude = undefined)) })
+    })
+  }
+
   private fakeTmux(args: string[], input = ''): string {
     const target = args[args.indexOf('-t') + 1]
     const claude = this.windows.get(target)?.claude
@@ -303,15 +321,20 @@ export class FakeTerminals extends Terminals {
     if (args[0] === 'list-sessions') return [...new Set([...this.windows.values()].map((w) => w.session))].join('\n')
     if (args[0] === 'display-message') {
       const w = this.windows.get(target)
-      if (args.at(-1) === '#{pane_current_command}') return w ? 'bash' : ''
+      if (args.at(-1) === '#{pane_current_command}') return w ? (w.claude ? 'claude' : 'bash') : ''
       if (args.at(-1)?.startsWith('#{pane_tty}')) return '/dev/pts/1\n0'
       return w ? `${w.session}\nbash\n${w.cwd}` : ''
     }
     if (args[0] === 'new-session') {
-      const pane = `%${this.windows.size}`
+      // numbers of windows never come back
+      const pane = `%${100 + this.windows.size}`
       this.windows.set(pane, { session: args[args.indexOf('-s') + 1], cwd: args[args.indexOf('-c') + 1] })
       return pane
     }
+    const line = args.at(-1) ?? ''
+    const begun = /--session-id ([0-9a-f-]{36})/.exec(line)?.[1]
+    const here = this.windows.get(target)
+    if (begun && here) this.begun(begun, line, here, target)
     const resumed = /--resume ([0-9a-f-]{36})/.exec(args.at(-1) ?? '')?.[1]
     const w = this.windows.get(target)
     if (resumed && w) {

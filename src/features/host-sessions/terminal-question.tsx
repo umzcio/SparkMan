@@ -31,7 +31,7 @@ export function TerminalQuestion({ screen, place, asks, busy, onAnswer }: { scre
         <div className="mt-2 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
           {screen.options.map((o) => (
             <Button key={o.key} size="sm" variant={o.key === 'next' ? 'default' : 'outline'} className="h-auto min-h-8 max-w-full justify-start py-1.5 text-left whitespace-normal" disabled={busy} aria-pressed={o.checked} onClick={() => (o.words ? setWriting(o) : press(o.key))}>
-              {o.key === 'next' ? null : o.checked === undefined ? <kbd className="font-mono text-xs text-muted-foreground">{o.key}</kbd> : o.checked ? <SquareCheck /> : <Square />}
+              {o.key === 'next' || o.key.startsWith('row:') ? null : o.checked === undefined ? <kbd className="font-mono text-xs text-muted-foreground">{o.key}</kbd> : o.checked ? <SquareCheck /> : <Square />}
               <span className="min-w-0">
                 {o.label}
                 {o.hint && <span className="block text-xs font-normal text-muted-foreground">{o.hint}</span>}

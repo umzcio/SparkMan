@@ -51,6 +51,7 @@ import {
   type SlashCommandInfo,
   type SetModeBody,
   type ClaudeMode,
+  type StartInTmuxBody,
   type SetEffortBody,
   type SetModelBody,
   type SetProfileBody,
@@ -452,18 +453,23 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       )
     })
 
+    /** What is wrong with where and how a new session should run; null when nothing is. */
+    const cannotStart = ({ mode, cwd, profile, options }: CreateSessionBody): string | null => {
+      if (mode !== undefined && !agent.isMode(mode)) return 'Unknown permission mode'
+      if (mode !== undefined && !modeAllowed(mode)) return BYPASS_OFF
+      if (cwd !== undefined) {
+        if (typeof cwd !== 'string' || !path.isAbsolute(cwd.trim())) return 'Working directory must be an absolute path'
+        if (!isDirectory(cwd.trim())) return `No such directory: ${cwd.trim()}`
+      }
+      if (profile !== undefined && !profiles?.list().some((p) => p.name === profile)) return 'No such profile on this host'
+      return validateOptions(options)
+    }
+
     app.post(`${base}/sessions`, async (c) => {
       const body = (await c.req.json().catch(() => ({}))) as CreateSessionBody
-      if (body.mode !== undefined && !agent.isMode(body.mode)) return c.json({ error: 'Unknown permission mode' }, 400)
-      if (body.mode !== undefined && !modeAllowed(body.mode)) return c.json({ error: BYPASS_OFF }, 400)
-      if (body.cwd !== undefined) {
-        if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd.trim())) return c.json({ error: 'Working directory must be an absolute path' }, 400)
-        if (!isDirectory(body.cwd.trim())) return c.json({ error: `No such directory: ${body.cwd.trim()}` }, 400)
-      }
-      if (body.profile !== undefined && !profiles?.list().some((p) => p.name === body.profile)) return c.json({ error: 'No such profile on this host' }, 400)
+      const wrong = cannotStart(body)
+      if (wrong) return c.json({ error: wrong }, 400)
       if (body.model !== undefined && !(await agent.models?.())?.some((m) => m.value === body.model)) return c.json({ error: 'This model isn’t being served right now.' }, 400)
-      const optionsError = validateOptions(body.options)
-      if (optionsError) return c.json({ error: optionsError }, 400)
       const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
       if (noSandbox) return c.json({ error: `The sandbox isn’t available: ${noSandbox}` }, 400)
       if (body.options?.lookupOnly && !lookups()) return c.json({ error: 'Nothing can be looked up in SparkMan here.' }, 400)
@@ -662,6 +668,19 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         }
       }
       app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list().map(inTerminal)))
+      app.post(`${base}/terminals`, (c) =>
+        attempt(c, async () => {
+          const { cwd, mode, profile, options, name } = await readBody<StartInTmuxBody>(c)
+          const wrong = cannotStart({ cwd, mode, profile, options })
+          if (wrong) return c.json({ error: wrong }, 400)
+          if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > MAX_TITLE || /\p{Cc}/u.test(name))) return c.json({ error: `A name has 1 to ${MAX_TITLE} characters` }, 400)
+          const login = profile ?? profiles?.list()[0]?.name
+          if (!login) return c.json({ error: 'Nobody is signed in to Claude Code on this host.' }, 400)
+          const { effort, fallbackModel, additionalDirectories } = options ?? {}
+          const session = await terminals.begin({ cwd: cwd?.trim() ?? cfg.defaultCwd, mode: (mode ?? 'default') as ClaudeMode, profile: login, options: { effort, fallbackModel, additionalDirectories }, ...(name ? { name: name.trim() } : {}) })
+          return c.json<TerminalSession>(inTerminal(session), 201)
+        }),
+      )
       // write to one in tmux, and answer what it asks, where it runs
       app.post(`${base}/terminals/:id/messages`, messageLimit, (c) =>
         attempt(c, async () => {
@@ -670,7 +689,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           if (typeof m === 'string') return c.json({ error: m }, 400)
           if (m.text.length > MAX_TYPED) return c.json({ error: `That is too long to type into a terminal: ${MAX_TYPED.toLocaleString('en-US')} characters at most. Attach it as a file instead.` }, 400)
           // nothing is saved for a window that can't take it
-          const { ready, blocked } = await terminals.screen(id)
+          const { ready, blocked } = await terminals.up(id)
           if (!ready) throw new BusyError(blocked ?? 'Something is open in that window. Answer or close it first, then send your message.')
           const dir = store.filesDir(id)
           const saved = saveAttachments(dir, m.images, m.files)

@@ -26,6 +26,7 @@ import type {
   SessionDetail,
   SessionSummary,
   SlashCommandInfo,
+  StartInTmuxBody,
   SubagentInfo,
   TakenBack,
   TerminalAnswerBody,
@@ -76,6 +77,7 @@ export function createSessionApi(base: string) {
     rawFileUrl: (id: string, ref: FileRef, agent?: string, download?: boolean) => `${base}/sessions/${id}/file/raw?${fileQuery(ref, agent, download)}`,
     // Claude only: sessions in terminals on the host; those in tmux can be written to and answered where they are
     terminals: () => call<TerminalSession[]>('/terminals'),
+    startInTmux: (body: StartInTmuxBody) => post<TerminalSession>('/terminals', body),
     sendToTerminal: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
       post<{ ok: true }>(`/terminals/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
     screen: (id: string) => call<TerminalScreen>(`/terminals/${id}/screen`),

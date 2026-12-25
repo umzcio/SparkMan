@@ -111,7 +111,9 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
   })
   const commands = useQuery({ queryKey: [id, 'terminal-commands', session.id], queryFn: () => api.terminalCommands(session.id), select: toMenu, retry: false, staleTime: 60_000 })
   const stop = useMutation({ mutationFn: () => api.stopTerminal(session.id), onSuccess: refresh, onError })
-  const blocked = screen.data?.blocked ?? (screen.isError ? screen.error.message : undefined)
+  // a message for one that is starting waits on the server until it is up
+  const starting = session.starting === true && screen.data?.blocked !== undefined
+  const blocked = starting ? undefined : screen.data?.blocked ?? (screen.isError ? screen.error.message : undefined)
   const pick = useMutation({ mutationFn: (body: PickModelBody) => api.pickModel(session.id, body), onSettled: refresh, onError })
   const mode = useMutation({
     mutationFn: (to: HostMode) => api.setTerminalMode(session.id, to),
@@ -122,7 +124,7 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
     },
   })
   // the list it is picked from is on screen for a moment: that isn't a question
-  const open = screen.data && !screen.data.ready && !blocked && !pick.isPending ? screen.data : null
+  const open = screen.data && !screen.data.ready && !blocked && !starting && !pick.isPending ? screen.data : null
   const working = session.state === 'working'
   const wait = blocked ?? (open ? (session.state === 'waiting' ? 'Answer the question first' : `Close what is open in ${place} first`) : undefined)
   return (
@@ -139,12 +141,13 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
       <div className="shrink-0">
         <Composer
           sessionId={session.id}
-          running={working}
+          running={working && !starting}
+          placeholder={starting ? 'Claude Code is starting. Messages wait.' : undefined}
           commands={commands.data ?? NO_COMMANDS}
           suggestion={null}
           attachments={attachments}
           blocked={wait}
-          bar={view && <TerminalBar session={session} view={view} past={past} change={{ not: wait, pick: { now: pick.isPending ? pick.variables : null, on: pick.mutate }, mode: { now: mode.isPending ? mode.variables : null, on: mode.mutate } }} />}
+          bar={view && <TerminalBar session={session} view={view} past={past} change={{ not: wait ?? (starting ? 'Claude Code is starting' : undefined), pick: { now: pick.isPending ? pick.variables : null, on: pick.mutate }, mode: { now: mode.isPending ? mode.variables : null, on: mode.mutate } }} />}
           earlier={earlier}
           onTakeBack={working && !wait && view && view.queued.length > 0 ? onTakeBack : undefined}
           onSend={onSend}

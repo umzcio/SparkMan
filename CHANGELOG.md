@@ -13,6 +13,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude: a **new session can start in tmux**. *New session* asks where it runs, SparkMan or tmux, with a name for the tmux
+  session. It opens on the page at once, can be used there and in a terminal on the host at the same time, and goes on when
+  SparkMan restarts. What Claude Code asks before it is up, such as whether to trust the folder, stands on the page with its
+  answers as buttons. tmux has to be running already. API: `POST /api/claude/terminals`.
 - **omp** (oh-my-pi) has a page next to Claude and Codex, for **your own models only**: those the gateway serves right now,
   and those of an Ollama server (`SPARKMAN_OMP_OLLAMA`). Pick the model when you start a session and change it, or how hard it
   thinks, at any time. Answers, commands, changes to files, plans, questions and pictures look and work as with the other two,
@@ -411,6 +415,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Claude: *To tmux* keeps the permission mode *Default*. The session went on there in the mode of the user's own Claude Code
+  settings, which can be one that asks less.
+- Claude, Codex and omp: a numbered list in an answer that doesn't begin with 1 keeps its numbers. An answer such as "57."
+  stood there as "1.".
 - Launchers: the check of the model files before a start no longer leaves them in the Spark's memory. The GPU shares that
   memory, and an engine started right after the check could find too little of it free and stop with an out-of-memory error.
   The engine now reads the files from the disk again, so a start can take longer than one that found them in memory.

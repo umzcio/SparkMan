@@ -255,6 +255,33 @@ describe('Pane', () => {
     })
   })
 
+  it('picks from a list without numbers with the arrow keys, and only presses Enter on what was picked', async () => {
+    const { window, pane, calls } = make()
+    const answers: unknown[] = []
+    const ask = () => window.ask({ bare: true, lines: ['Trust this folder?', '', '/srv/docs'], options: ['No, exit', 'Yes, I trust this folder'], done: (a) => answers.push(a) })
+    ask()
+    const s = await pane.screen()
+    expect(s).toMatchObject({ ready: false, asked: 4, options: [{ key: 'row:0', label: 'No, exit', here: true }, { key: 'row:1', label: 'Yes, I trust this folder' }] })
+    await pane.answer(s.id, 'row:1')
+    expect(answers).toEqual([['Yes, I trust this folder']])
+    // one that was only just drawn starts over at the first Enter
+    ask()
+    const key = window.key.bind(window)
+    window.key = (k) => {
+      if (k !== 'Enter') return key(k)
+      window.key = key
+      key('Up')
+    }
+    await pane.answer((await pane.screen()).id, 'row:1')
+    expect(answers).toEqual([['Yes, I trust this folder'], ['Yes, I trust this folder']])
+    ask()
+    // it doesn't take the key: Enter would pick the other one
+    window.key = () => undefined
+    calls.length = 0
+    await expect(pane.answer((await pane.screen()).id, 'row:1')).rejects.toThrow('didn’t react')
+    expect(calls.flat()).not.toContain('Enter')
+  })
+
   describe('picking a model', () => {
     const MODELS: FakeModel[] = [
       { label: 'Opus 5.6', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },

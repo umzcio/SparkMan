@@ -199,7 +199,7 @@ describe('sessions that move between a terminal and here', () => {
     expect(await send(id, 'meanwhile')).toBe(409)
     expect((await call(`/sessions/${id}/terminal`, {})).status).toBe(409)
     expect((await moving).status).toBe(200)
-    expect(typed).toEqual([`claude --resume ${id}`])
+    expect(typed).toEqual([`claude --resume ${id} --permission-mode manual`])
     expect(here).toHaveLength(1)
     expect(here[0].open).toBe(false)
   })

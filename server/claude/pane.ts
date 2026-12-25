@@ -71,6 +71,24 @@ export interface PaneScreen extends TerminalScreen {
 const NEXT = 'next'
 const GOES_ON = /^\s*(❯\s*)?((?:Next|Submit)\b.*)$/
 
+const ROW = 'row:'
+
+/**
+ * A list without numbers, as Claude Code has at its start (`❯ No, exit`): one line has the mark, the others stand below
+ * each other with it, and only the arrow keys and Enter pick one.
+ */
+function rowsOf(lines: string[]): { options: TerminalOption[]; asked?: number } {
+  const mark = lines.findLastIndex((l) => /^\s*❯ \S/.test(l))
+  if (mark < 0 || !lines.slice(mark + 1).some((l) => /^\s*enter to confirm\b/i.test(l))) return { options: [] }
+  const indent = lines[mark].indexOf('❯') + 2
+  const isRow = (l: string | undefined) => l !== undefined && l.length > indent && !l.slice(0, indent).trim() && l[indent] !== ' '
+  let first = mark
+  let last = mark
+  while (isRow(lines[first - 1])) first--
+  while (isRow(lines[last + 1])) last++
+  return { asked: first, options: lines.slice(first, last + 1).map((l, i) => ({ key: `${ROW}${i}`, label: l.slice(indent).trim(), ...(first + i === mark ? { here: true } : {}) })) }
+}
+
 /** The numbered options at the end; a plan above them can have numbers of its own. `width`: where the window breaks lines. */
 function optionsOf(lines: string[], width: number): { options: TerminalOption[]; asked?: number } {
   const found = lines.flatMap((l, i) => {
@@ -78,7 +96,7 @@ function optionsOf(lines: string[], width: number): { options: TerminalOption[];
     return m ? [{ i, key: m[1], checked: m[2], label: m[3] }] : []
   })
   const first = found.findLastIndex((o) => o.key === '1')
-  if (first < 0) return { options: [] }
+  if (first < 0) return rowsOf(lines)
   const listed = found.slice(first).filter((o, n) => o.key === String(n + 1))
   // some options come with a preview beside them
   const asked = lines.slice(listed[0].i).some((l) => /[│┌└]/.test(l)) ? {} : { asked: listed[0].i }
@@ -463,6 +481,7 @@ export class Pane {
     if (before.ready || before.id !== id) throw new BusyError(`${this.name} shows something else by now.`)
     const option = before.options.find((o) => o.key === key)
     if (!option && !(key in KEYS)) throw new BusyError('That isn’t one of the answers.')
+    if (option && key.startsWith(ROW)) return this.answerRow(before, option)
     const there = (s: PaneScreen) => s.options.some((o) => o.key === NEXT && o.here)
     await this.key(key === NEXT ? (there(before) ? 'Enter' : 'Tab') : option ? key : KEYS[key as TerminalKey])
     let after = (await this.until((s) => s.ready || s.id !== id, 10)).screen
@@ -482,6 +501,23 @@ export class Pane {
     if (!written.ok) throw new BusyError(`The answer didn’t get into ${this.name}. Look there first.`)
     await this.key('Enter')
     return (await this.until((s) => s.ready || s.id !== written.screen.id, 20)).screen
+  }
+
+  /** Goes to a line of a list without numbers, and presses Enter only when the mark is on it. A list that was only just drawn can lose a key or start over, so it goes there again. */
+  private async answerRow(before: PaneScreen, option: TerminalOption): Promise<PaneScreen> {
+    const labels = (s: PaneScreen) => s.options.map((o) => o.label).join('\n')
+    const wanted = before.options.indexOf(option)
+    const at = (s: PaneScreen) => s.options.findIndex((o) => o.here)
+    const over = (s: PaneScreen) => s.ready || labels(s) !== labels(before)
+    let screen = before
+    for (let presses = 0; presses < 4 * before.options.length; presses++) {
+      const from = at(screen)
+      if (from < 0 || over(screen)) throw new BusyError(`${this.name} shows something else by now.`)
+      await this.key(from === wanted ? 'Enter' : from < wanted ? 'Down' : 'Up')
+      screen = (await this.until((s) => over(s) || at(s) !== from, 20)).screen
+      if (from === wanted && over(screen)) return screen
+    }
+    throw new BusyError(`${this.name} didn’t react. Try it again.`)
   }
 
   async stop(): Promise<void> {

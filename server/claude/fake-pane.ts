@@ -5,6 +5,8 @@ export interface FakeQuestion {
   hints?: string[]
   /** several can be picked; Tab goes to the line that sends them */
   multi?: boolean
+  /** a list without numbers, as at the start: only the arrow keys and Enter pick */
+  bare?: boolean
   /** the picked options, or the words written into the last one; null when it was closed with Escape */
   done: (answer: string[] | null) => void
 }
@@ -114,6 +116,7 @@ export class FakePane {
       const box = this.box ? [`❯ ${first}${hint}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
       return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${this.past > 0 ? `─── History ${4 - this.past}/3 ${RULE}` : RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
     }
+    if (q.bare) return ['', RULE, ...q.lines.map((l) => ` ${l}`), '', ...q.options.map((o, i) => ` ${i === this.at ? '❯' : ' '} ${o}`), '', ' enter to confirm · esc to cancel', ''].join('\n')
     const last = q.options.length - 1
     const options = q.options.flatMap((o, i) => [` ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
     if (q.multi) options.push(`  ${this.at === q.options.length ? '❯' : ' '}    Submit`)
@@ -189,6 +192,6 @@ export class FakePane {
     else if (key === 'Enter' && this.at === n) answer([...this.picked].sort().map((i) => q.options[i]))
     else if (key === 'Enter' && this.words !== null) answer([this.words])
     else if (key === 'Enter' || key === 'Space') pick(this.at)
-    else if (/^\d$/.test(key) && Number(key) >= 1 && Number(key) <= n) pick(Number(key) - 1)
+    else if (!q.bare && /^\d$/.test(key) && Number(key) >= 1 && Number(key) <= n) pick(Number(key) - 1)
   }
 }

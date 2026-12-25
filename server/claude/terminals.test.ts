@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createProfiles } from './profiles.ts'
+import type { TerminalScreen } from '../../src/host-sessions/protocol.ts'
 import { Terminals, type TakenOver } from './terminals.ts'
 
 const ID = '11111111-2222-4333-8444-555555555555'
@@ -64,7 +65,7 @@ describe('Terminals', () => {
         },
         tmux: async (args) => {
           tmuxCalls.push(args)
-          if (args.at(-1) === 'Enter') session(99)
+          if (args.at(-1) === 'Enter' && !typed()?.includes('--session-id')) session(99)
           return tmuxAnswers[args[0]] ?? ''
         },
       },
@@ -188,8 +189,65 @@ describe('Terminals', () => {
     tmuxAnswers['list-sessions'] = 'docs\nother'
     tmuxAnswers['new-session'] = '%9'
     expect(await go({ ...back, profile: 'claude', mode: 'default' })).toEqual({ session: 'docs-2', pane: '%9' })
-    expect(typed()).toBe(`claude --resume ${ID}`)
+    expect(typed()).toBe(`claude --resume ${ID} --permission-mode manual`)
     expect(tmuxCalls.find((c) => c[0] === 'new-session')).toEqual(expect.arrayContaining(['-c', '/srv/docs']))
+  })
+
+  describe('a new session in tmux', () => {
+    const TRUST = ['─'.repeat(40), ' Trust this folder?', '', ' /srv/docs', '', ' ❯ No, exit', '   Yes, I trust this folder', '', ' enter to confirm · esc to cancel'].join('\n')
+    const begin = (more: object = {}) => t.begin({ cwd: '/srv/docs', mode: 'default', profile: 'claude', ...more })
+    beforeEach(() => {
+      tmuxAnswers = { 'list-sessions': 'docs', 'new-session': '%9', 'display-message': 'bash' }
+    })
+
+    it('says how it should run, whatever its name and folders are called', async () => {
+      const s = await begin({ mode: 'plan', profile: 'claude-work', name: "it's $(new)", options: { effort: 'high', fallbackModel: 'sonnet', additionalDirectories: ['/srv/a b', '/srv/c'] } })
+      expect(typed()).toBe(`CLAUDE_CONFIG_DIR='${path.join(home, '.claude-work')}' claude --session-id ${s.id} --name 'it'\\''s $(new)' --permission-mode plan --effort high --fallback-model sonnet --add-dir '/srv/a b' '/srv/c'`)
+      expect(tmuxCalls.find((c) => c[0] === 'new-session')).toEqual(expect.arrayContaining(['-s', 'it-s-new', '-c', '/srv/docs']))
+      expect(s).toMatchObject({ title: "it's $(new)", profile: 'claude-work', cwd: '/srv/docs', tmux: { session: 'it-s-new', pane: '%9' }, state: 'working', starting: true })
+    })
+
+    it('is in the list from the start, and shows what Claude Code asks before it is up', async () => {
+      const { id, title } = await begin()
+      expect(title).toBe('docs')
+      expect(await t.screen(id)).toMatchObject({ ready: false, options: [], blocked: 'Claude Code is starting in tmux docs-2.' })
+      expect(t.feed(id)).not.toBeNull()
+      Object.assign(tmuxAnswers, { 'display-message': 'claude', 'capture-pane': TRUST })
+      await expect.poll(() => t.list().find((s) => s.id === id)?.state).toBe('waiting')
+      expect(await t.screen(id)).toMatchObject({ ready: false, options: [{ key: 'row:0', label: 'No, exit', here: true }, { key: 'row:1', label: 'Yes, I trust this folder' }] })
+      session(5, { sessionId: id, tmux: 'docs-2:@1.%9' })
+      expect(t.list().filter((s) => s.id === id)).toMatchObject([{ state: 'idle', title: 'docs' }])
+      expect(t.list().find((s) => s.id === id)?.starting).toBeUndefined()
+    })
+
+    it('is gone from the list when it was told not to go on, but not while the shell takes its time', async () => {
+      const { id } = await begin()
+      await new Promise((r) => setTimeout(r, 60))
+      expect(t.list().some((s) => s.id === id)).toBe(true)
+      Object.assign(tmuxAnswers, { 'display-message': 'claude', 'capture-pane': TRUST })
+      await expect.poll(() => t.list().find((s) => s.id === id)?.state).toBe('waiting')
+      tmuxAnswers['display-message'] = 'bash'
+      await expect.poll(() => t.list().some((s) => s.id === id)).toBe(false)
+    })
+
+    it('gives a message the time until Claude Code is up, or asks something', async () => {
+      const { id } = await begin()
+      let now: TerminalScreen | undefined
+      const up = t.up(id).then((s) => (now = s))
+      await new Promise((r) => setTimeout(r, 40))
+      expect(now).toBeUndefined()
+      Object.assign(tmuxAnswers, { 'display-message': 'claude', 'capture-pane': TRUST })
+      expect(await up).toMatchObject({ ready: false, options: [{ label: 'No, exit' }, { label: 'Yes, I trust this folder' }] })
+      // told not to go on
+      tmuxAnswers['display-message'] = 'bash'
+      expect(await t.up(id)).toMatchObject({ ready: false, options: [] })
+    })
+
+    it('needs tmux to be there', async () => {
+      delete tmuxAnswers['list-sessions']
+      await expect(begin()).rejects.toThrow('tmux isn’t running')
+      expect(t.list()).toEqual([])
+    })
   })
 
   it('opens only transcripts of sessions and subagents, by their ids', () => {

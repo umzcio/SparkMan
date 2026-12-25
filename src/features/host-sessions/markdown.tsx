@@ -100,7 +100,8 @@ const components: Components = {
   a: Anchor,
   span: Path,
   ul: ({ children }) => <ul className="mt-2 list-disc space-y-1 pl-5">{children}</ul>,
-  ol: ({ children }) => <ol className="mt-2 list-decimal space-y-1 pl-5">{children}</ol>,
+  // an answer such as "57." is a list to Markdown: it has to keep its number, and room for it
+  ol: ({ children, start }) => <ol start={start} className={`mt-2 list-decimal space-y-1 ${(start ?? 1) > 9 ? 'pl-8' : 'pl-5'}`}>{children}</ol>,
   h1: ({ children }) => <h3 className="mt-4 text-base font-semibold">{children}</h3>,
   h2: ({ children }) => <h3 className="mt-4 text-base font-semibold">{children}</h3>,
   h3: ({ children }) => <h4 className="mt-3 font-semibold">{children}</h4>,

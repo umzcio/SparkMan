@@ -3,7 +3,7 @@ import { ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import { modelLabel, type CreateSessionBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
+import { modelLabel, type CreateSessionBody, type StartInTmuxBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import { toRows, type Row } from '@/host-sessions/arrange'
 import { forgetDrafts } from '@/host-sessions/drafts'
 import { comeBack, keepView, type View } from '@/host-sessions/last-view'
@@ -272,13 +272,23 @@ interface PaneProps {
   onSelect: (id: string) => void
 }
 
+/** Claude Code was told not to go on, or didn't run at all. */
+function NotStarted({ name }: { name: string }) {
+  return (
+    <div className="grid h-full place-items-center">
+      <EmptyState title="Claude Code didn’t start" description={`tmux ${name} is still there, with a shell in it. What it says there may tell why.`} />
+    </div>
+  )
+}
+
 /** One conversation, wherever it runs. */
 function Pane({ sessionId, terminals, known, own, past, allowBypass, onSelect }: PaneProps) {
   const { features } = useProvider()
   const listed = terminals.find((t) => t.id === sessionId)
   // /clear and /resume go on with another conversation in the same tmux window: stay with the window
-  const [seen, setSeen] = useState<{ id: string; pane?: string } | null>(null)
-  if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane)) setSeen({ id: listed.id, pane: listed.tmux?.pane })
+  const [seen, setSeen] = useState<{ id: string; pane?: string; /** the tmux session it was still starting in */ starting?: string } | null>(null)
+  const starting = listed?.starting ? listed.tmux?.session : undefined
+  if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane || starting !== seen.starting)) setSeen({ id: listed.id, pane: listed.tmux?.pane, starting })
   const next = !listed && seen?.pane && seen.id === sessionId ? terminals.find((t) => t.tmux?.pane === seen.pane) : undefined
   const nextId = next?.id
   useEffect(() => {
@@ -286,6 +296,7 @@ function Pane({ sessionId, terminals, known, own, past, allowBypass, onSelect }:
   }, [nextId, onSelect])
   const terminal = listed ?? next
   if (terminal) return <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
+  if (seen?.starting && seen.id === sessionId) return <NotStarted name={seen.starting} />
   // it may be one in a terminal
   if (!known) return <Skeleton className="h-full w-full" />
   const ended = own ? undefined : past.data?.find((s) => s.id === sessionId)
@@ -375,6 +386,16 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
     onSuccess: (s) => {
       setNewOpen(false)
       void qc.invalidateQueries({ queryKey: [id, 'sessions'] })
+      onSelect(s.id)
+    },
+    onError,
+  })
+
+  const createInTmux = useMutation({
+    mutationFn: ({ name, ...body }: StartInTmuxBody) => api.startInTmux({ ...body, ...(name ? { name } : {}) }),
+    onSuccess: (s) => {
+      setNewOpen(false)
+      qc.setQueryData([id, 'terminals'], (all: TerminalSession[] | undefined) => [...(all ?? []).filter((t) => t.id !== s.id), s])
       onSelect(s.id)
     },
     onError,
@@ -563,7 +584,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
           )}
         </div>
       </PageBody>
-      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending} onCreate={(b) => create.mutate(b)} />
+      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending || createInTmux.isPending} onCreate={(b, tmux) => (tmux ? createInTmux.mutate({ cwd: b.cwd, mode: b.mode, profile: b.profile, options: b.options, ...tmux }) : create.mutate(b))} />
     </>
   )
 }

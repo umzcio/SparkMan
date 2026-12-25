@@ -283,6 +283,8 @@ export interface TerminalSession extends Listed {
   subagents: number
   /** it moves here as soon as Claude is done */
   taking: boolean
+  /** started from here a moment ago: Claude Code isn't up yet, or asks something first, such as whether to trust the folder */
+  starting?: boolean
 }
 
 /** A Claude Code session that isn't running: what Claude Code's history on the host still has of it. */
@@ -301,7 +303,7 @@ export const TERMINAL_KEYS = ['Escape', 'Up', 'Down', 'Left', 'Right', 'Space', 
 export type TerminalKey = (typeof TERMINAL_KEYS)[number]
 
 export interface TerminalOption {
-  /** the number that picks it; `next` goes on from a list where several can be picked */
+  /** the number that picks it, or `row:<n>` in a list without numbers; `next` goes on from a list where several can be picked */
   key: string
   label: string
   /** what stands below it in the terminal */
@@ -391,6 +393,14 @@ export interface CreateSessionBody {
   profile?: string
   /** omp: the model to start with */
   model?: string
+}
+
+/** Claude: a new session in a tmux session of its own. */
+export interface StartInTmuxBody extends Pick<CreateSessionBody, 'cwd' | 'mode' | 'profile'> {
+  /** what a terminal's Claude Code can be started with */
+  options?: Pick<SessionOptions, 'effort' | 'fallbackModel' | 'additionalDirectories'>
+  /** of the tmux session and of the conversation; without one, the folder's */
+  name?: string
 }
 
 export interface SendMessageBody {

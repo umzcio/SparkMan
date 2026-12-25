@@ -669,6 +669,39 @@ test.describe('sessions in terminals', () => {
     await expect(page.getByTestId('notice').last()).toContainText('Interrupted')
   })
 
+  test('starts a new session in tmux, and answers what Claude asks before it is up', async ({ page }) => {
+    await page.goto('/claude')
+    const start = async (name: string) => {
+      await page.getByRole('button', { name: 'New session' }).first().click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('radio', { name: 'tmux' }).click()
+      await dialog.getByRole('textbox', { name: 'Name of the tmux session' }).fill(name)
+      await dialog.getByRole('button', { name: 'Start session' }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    await start('new notes')
+    const panel = page.getByTestId('terminal-panel')
+    const question = panel.getByTestId('terminal-question')
+    await expect(question).toContainText('Claude asks in tmux new-notes')
+    await expect(question).toContainText('Trust this folder?')
+    await question.getByRole('button', { name: 'Yes, I trust this folder' }).click()
+    await expect(question).toHaveCount(0)
+    await send(page, 'Hello there.')
+    await expect(panel.getByTestId('assistant-message')).toContainText('Done, in this terminal.')
+    // told not to go on
+    await start('new idea')
+    await expect(question).toContainText('Claude asks in tmux new-idea')
+    await question.getByRole('button', { name: 'No, exit' }).click()
+    await expect(page.getByTestId('pane')).toContainText('Claude Code didn’t start')
+    // the choice stays, and what only works in SparkMan isn't offered
+    await page.getByRole('button', { name: 'New session' }).first().click()
+    await expect(page.getByRole('dialog').getByRole('radio', { name: 'tmux' })).toBeChecked()
+    await page.getByRole('dialog').getByText(/^Advanced/).click()
+    await expect(page.getByLabel('Stop at (USD)')).toHaveCount(0)
+    await page.getByRole('dialog').getByRole('radio', { name: 'SparkMan' }).click()
+    await expect(page.getByLabel('Stop at (USD)')).toBeVisible()
+  })
+
   test('takes over a session outside tmux as soon as Claude is done, and moves it to tmux', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()

@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
@@ -22,6 +23,8 @@ function useLocalModels(open: boolean) {
   return { models, model, setModel }
 }
 
+const WHERE = 'sparkman.new-session-in'
+
 export function NewSessionDialog({
   open, onOpenChange, defaultCwd, sandboxOff, sandboxNote, creating, onCreate,
 }: {
@@ -33,7 +36,8 @@ export function NewSessionDialog({
   /** they can, but somebody should look at this */
   sandboxNote?: string
   creating: boolean
-  onCreate: (body: CreateSessionBody) => void
+  /** `tmux`: in a tmux session of its own, by that name if it has one */
+  onCreate: (body: CreateSessionBody, tmux?: { name?: string }) => void
 }) {
   const [cwd, setCwd] = useState(defaultCwd)
   const provider = useProvider()
@@ -48,8 +52,13 @@ export function NewSessionDialog({
   const [fallback, setFallback] = useState<FallbackModel | 'none'>('none')
   const [sandbox, setSandbox] = useState(false)
   const [dirs, setDirs] = useState('')
+  const [tmux, setTmux] = useState(() => provider.features.terminals && localStorage.getItem(WHERE) === 'tmux')
+  const [name, setName] = useState('')
+  const folder = cwd.trim().split('/').filter(Boolean).at(-1) ?? ''
   useEffect(() => {
-    if (open) setCwd(defaultCwd)
+    if (!open) return
+    setCwd(defaultCwd)
+    setName('')
   }, [open, defaultCwd])
 
   const efforts = provider.features.localModels ? (models?.find((m) => m.value === model)?.supportedEffortLevels ?? []) : EFFORTS
@@ -58,10 +67,10 @@ export function NewSessionDialog({
     const o: SessionOptions = {}
     if (effort !== 'auto' && efforts.includes(effort)) o.effort = effort
     const b = Number(budget)
-    if (budget.trim() && b > 0) o.maxBudgetUsd = b
-    if (tokens.trim() && Number(tokens) > 0) o.tokenBudget = Math.round(Number(tokens) * 1000)
+    if (!tmux && budget.trim() && b > 0) o.maxBudgetUsd = b
+    if (!tmux && tokens.trim() && Number(tokens) > 0) o.tokenBudget = Math.round(Number(tokens) * 1000)
     if (fallback !== 'none') o.fallbackModel = fallback
-    if (sandbox) o.sandbox = true
+    if (!tmux && sandbox) o.sandbox = true
     const extra = dirs.split('\n').map((d) => d.trim()).filter(Boolean)
     if (extra.length) o.additionalDirectories = extra
     return Object.keys(o).length ? o : undefined
@@ -75,7 +84,9 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            onCreate({ cwd: cwd.trim() || undefined, mode, options: options(), ...(profile ? { profile } : {}), ...(model ? { model } : {}) })
+            const body = { cwd: cwd.trim() || undefined, mode, options: options(), ...(profile ? { profile } : {}), ...(model ? { model } : {}) }
+            if (tmux) onCreate(body, name.trim() ? { name: name.trim() } : {})
+            else onCreate(body)
           }}
         >
           <DialogHeader>
@@ -122,6 +133,30 @@ export function NewSessionDialog({
             <Label htmlFor="session-cwd">Working directory</Label>
             <Input id="session-cwd" value={cwd} onChange={(e) => setCwd(e.target.value)} className="font-mono" spellCheck={false} />
           </div>
+          {provider.features.terminals && (
+            <div className="flex flex-col gap-2">
+              <Label id="session-where">Runs in</Label>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={tmux ? 'tmux' : 'here'}
+                onValueChange={(v) => {
+                  if (!v) return
+                  setTmux(v === 'tmux')
+                  localStorage.setItem(WHERE, v)
+                }}
+                aria-labelledby="session-where"
+                className="w-full"
+              >
+                <ToggleGroupItem value="here" className="flex-1 data-[state=on]:border-brand data-[state=on]:bg-brand/15 data-[state=on]:text-brand">SparkMan</ToggleGroupItem>
+                <ToggleGroupItem value="tmux" className="flex-1 data-[state=on]:border-brand data-[state=on]:bg-brand/15 data-[state=on]:text-brand">tmux</ToggleGroupItem>
+              </ToggleGroup>
+              {tmux && <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={folder || 'Name'} aria-label="Name of the tmux session" maxLength={40} spellCheck={false} />}
+              <p className="text-xs text-muted-foreground">
+                {tmux ? 'You can use it here and in a terminal on the host at the same time. It goes on when SparkMan restarts.' : 'You can move it to tmux later. A restart of SparkMan ends what it is doing.'}
+              </p>
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             <Label htmlFor="session-mode">Permission mode</Label>
             <Select value={mode} onValueChange={(v) => setMode(v as HostMode)}>
@@ -139,7 +174,7 @@ export function NewSessionDialog({
           </div>
           {(!provider.features.localModels || efforts.length > 0) && <details className="group rounded-md border px-3 py-2 text-sm">
             <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-3">
-              Advanced — {provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
+              Advanced — {tmux ? 'effort, fallback model, directories' : provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
             </summary>
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
@@ -159,13 +194,13 @@ export function NewSessionDialog({
                     </SelectContent>
                   </Select>
                 </div>
-                {provider.features.budget && (
+                {provider.features.budget && !tmux && (
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="session-budget">Stop at (USD)</Label>
                     <Input id="session-budget" type="number" min="0" step="0.5" inputMode="decimal" placeholder="no limit" value={budget} onChange={(e) => setBudget(e.target.value)} />
                   </div>
                 )}
-                {provider.features.tokenBudget && (
+                {provider.features.tokenBudget && !tmux && (
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="session-tokens">Token budget (thousands)</Label>
                     <Input id="session-tokens" type="number" min={MIN_TOKEN_BUDGET / 1000} step="any" inputMode="decimal" placeholder="no limit" value={tokens} onChange={(e) => setTokens(e.target.value)} />
@@ -190,8 +225,8 @@ export function NewSessionDialog({
                   </div>
                 )}
               </div>
-              {provider.features.tokenBudget && tokens.trim() !== '' && <p className="text-xs text-muted-foreground">A hint, not a limit: Claude sees how many tokens are left for this session and tries to get by with them. What it loads at the start counts too.</p>}
-              {provider.features.sandbox && (
+              {provider.features.tokenBudget && !tmux && tokens.trim() !== '' && <p className="text-xs text-muted-foreground">A hint, not a limit: Claude sees how many tokens are left for this session and tries to get by with them. What it loads at the start counts too.</p>}
+              {provider.features.sandbox && !tmux && (
                 <div className="flex items-start justify-between gap-3">
                   <Label htmlFor="session-sandbox" className="flex flex-col items-start gap-0.5">
                     Run commands in a sandbox
@@ -216,7 +251,7 @@ export function NewSessionDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={creating || (provider.features.localModels && !model)}>
-              Start session
+              {creating && tmux ? 'Starting…' : 'Start session'}
             </Button>
           </DialogFooter>
         </form>
