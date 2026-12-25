@@ -620,7 +620,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
                 return (
                   <Card
                     key={p.key}
-                    className={cn('min-h-0 min-w-0 gap-0 overflow-hidden py-0 transition-shadow duration-150 [container-type:size]', split && isActive && 'ring-foreground/30', at < 0 && 'hidden')}
+                    className={cn('group/pane min-h-0 min-w-0 gap-0 overflow-hidden py-0 transition-shadow duration-150 [container-type:size]', split && isActive && 'ring-foreground/30', at < 0 && 'hidden')}
                     style={areaFor(visible.length, at)}
                     data-testid="pane"
                     data-place={shown.indexOf(p)}

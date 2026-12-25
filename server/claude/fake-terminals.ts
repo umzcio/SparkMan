@@ -124,8 +124,8 @@ export class FakeTerminals extends Terminals {
     this.processes = processes
     this.windows = windows
     for (const p of PAST) {
-      this.write(p.id, p.cwd, [...p.lines, { type: 'custom-title', customTitle: p.title }].map((l) => ({ cwd: p.cwd, ...l })))
       const at = new Date(Date.now() - p.hoursAgo * 3_600_000)
+      this.write(p.id, p.cwd, [...p.lines, { type: 'custom-title', customTitle: p.title }].map((l) => ({ cwd: p.cwd, ...l })), at)
       utimesSync(`${this.base(p.id, p.cwd)}.jsonl`, at, at)
     }
     TERMINALS.forEach((t, i) => {
@@ -162,10 +162,10 @@ export class FakeTerminals extends Terminals {
   }
 
   /** Adds lines to a session's transcript. */
-  write(id: string, cwd: string, lines: Entry[]): void {
+  write(id: string, cwd: string, lines: Entry[], at = new Date()): void {
     const file = `${this.base(id, cwd)}.jsonl`
     mkdirSync(path.dirname(file), { recursive: true })
-    appendFileSync(file, lines.map((l) => `${JSON.stringify({ timestamp: new Date().toISOString(), sessionId: id, entrypoint: 'cli', ...l })}\n`).join(''))
+    appendFileSync(file, lines.map((l) => `${JSON.stringify({ timestamp: at.toISOString(), sessionId: id, entrypoint: 'cli', ...l })}\n`).join(''))
   }
 
   /** Writes a subagent's files, or adds to them. */

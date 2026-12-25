@@ -672,6 +672,21 @@ test.describe('sessions in terminals', () => {
   test('takes over a session outside tmux as soon as Claude is done, and moves it to tmux', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()
+    // beside two others, what says so is down to a line until somebody goes there
+    const size = page.viewportSize()!
+    await page.setViewportSize({ width: 1440, height: 900 })
+    for (const name of ['nightly-suite', 'docs']) {
+      const other = page.locator('[data-session]').filter({ has: page.getByTestId('terminal-item').filter({ hasText: name }) })
+      await other.hover()
+      await other.getByRole('button', { name: /beside$/ }).click()
+    }
+    await expect(page.getByTestId('pane')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'Take over' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'You’re watching.' }).click()
+    await expect(page.getByRole('button', { name: 'Take over' })).toBeVisible()
+    await page.goto('/claude')
+    await page.setViewportSize(size)
+    await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()
     await expect(page.getByTestId('session-bar')).toContainText('Accept edits')
     // only a session in tmux can be told from here
     await expect(page.getByTestId('model-text')).toHaveText('Opus 5.5High')

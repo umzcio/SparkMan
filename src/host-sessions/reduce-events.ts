@@ -1,12 +1,12 @@
 import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
 
 export type TranscriptItem =
-  | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean }
-  | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean }
+  | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean; at?: number }
+  | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean; /** when all of it was there, by the host's clock */ at?: number }
   | { type: 'thinking'; key: string; text: string }
   | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean; pictures?: string[] }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
   | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; always?: AlwaysAllow; resolution?: 'allow' | 'deny'; /** allowed for good */ remembered?: boolean }
-  | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number }
+  | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number; at?: number }
   | { type: 'error'; key: string; message: string }
   | { type: 'notice'; key: string; level: NoticeLevel; source: string; text: string }
   | { type: 'command'; key: string; text: string }
@@ -84,11 +84,12 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
   const v: SessionView = live ? { ...view } : { ...view, lastSeq: env.seq }
   const key = String(env.seq)
   const ev = env.event
+  const at = env.ts > 0 ? { at: env.ts } : {}
   switch (ev.kind) {
     case 'session':
       return { ...v, model: ev.model, mode: ev.mode, cwd: ev.cwd, version: ev.version }
     case 'user':
-      return { ...append(v, { type: 'user', key, text: ev.text, uuid: ev.uuid, images: ev.images, pictures: ev.pictures, files: ev.files }), suggestion: null }
+      return { ...append(v, { type: 'user', key, text: ev.text, uuid: ev.uuid, images: ev.images, pictures: ev.pictures, files: ev.files, ...at }), suggestion: null }
     case 'text_delta': {
       const idx = v.items.findIndex((i) => i.type === 'assistant' && i.messageId === ev.messageId && i.streaming)
       if (idx === -1) return append(v, { type: 'assistant', key: `d${key}-${ev.messageId}`, messageId: ev.messageId, text: ev.text, streaming: true })
@@ -99,7 +100,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
     }
     case 'assistant_text': {
       const idx = v.items.findIndex((i) => i.type === 'assistant' && i.messageId === ev.messageId && i.streaming)
-      const finalItem: TranscriptItem = { type: 'assistant', key: idx === -1 ? key : v.items[idx].key, messageId: ev.messageId, text: ev.text, streaming: false }
+      const finalItem: TranscriptItem = { type: 'assistant', key: idx === -1 ? key : v.items[idx].key, messageId: ev.messageId, text: ev.text, streaming: false, ...at }
       if (idx === -1) return append(v, finalItem)
       const items = [...v.items]
       items[idx] = finalItem
@@ -112,7 +113,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       if (v.items.some((i) => i.type === 'tool' && i.toolUseId === ev.toolUseId)) {
         return { ...v, items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, input: ev.input } : i)) }
       }
-      return append(v, { type: 'tool', key, toolUseId: ev.toolUseId, name: ev.name, input: ev.input, ...(env.ts > 0 ? { at: env.ts } : {}) })
+      return append(v, { type: 'tool', key, toolUseId: ev.toolUseId, name: ev.name, input: ev.input, ...at })
     case 'tool_progress':
       return { ...v, items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, elapsedSeconds: ev.elapsedSeconds } : i)) }
     case 'tool_result':
@@ -145,7 +146,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return { ...v, pendingCheckpoint: ev.assistantUuid }
     case 'turn_end':
       return {
-        ...append(v, { type: 'turn', key, costUsd: ev.costUsd, durationMs: ev.durationMs, isError: ev.isError, ...(ev.tokens !== undefined ? { tokens: ev.tokens } : {}), ...(v.pendingCheckpoint ? { checkpoint: v.pendingCheckpoint } : {}) }),
+        ...append(v, { type: 'turn', key, costUsd: ev.costUsd, durationMs: ev.durationMs, isError: ev.isError, ...at, ...(ev.tokens !== undefined ? { tokens: ev.tokens } : {}), ...(v.pendingCheckpoint ? { checkpoint: v.pendingCheckpoint } : {}) }),
         costUsd: ev.costUsd,
         pendingCheckpoint: null,
       }

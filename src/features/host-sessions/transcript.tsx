@@ -4,6 +4,7 @@ import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/proto
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { quotesIn } from '@/host-sessions/quotes'
 import { toBlocks, type Block } from '@/host-sessions/steps'
+import { newDays } from '@/host-sessions/when'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatBytes, formatCompact, formatDuration, formatUsd } from '@/lib/format'
@@ -20,6 +21,7 @@ import { useProvider } from './providers'
 import { Elapsed, Steps } from './steps'
 import { TodoList } from './tool-info'
 import type { Outgoing } from './use-outbox'
+import { DayLine, When } from './when'
 
 const NOTICE_ICON = { info: Info, warning: TriangleAlert, error: CircleAlert }
 const NOTICE_CLS = { info: 'text-muted-foreground', warning: 'text-level-warn', error: 'text-level-error' }
@@ -87,7 +89,7 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
   const { Mark } = useProvider()
   const said = useRef<HTMLDivElement>(null)
   return (
-    <div className={cn('group/answer relative flex max-w-[92%] gap-3', fresh && 'enter-fade')} data-message={item.streaming ? undefined : item.key} data-testid="assistant-message">
+    <div className={cn('group/answer relative flex max-w-[92%] gap-3 @md:max-w-[min(92%,calc(100%-2.75rem))]', fresh && 'enter-fade')} data-message={item.streaming ? undefined : item.key} data-testid="assistant-message">
       <Mark className="mt-0.5 size-4" label={null} />
       <div className="min-w-0 flex-1" ref={said} data-said>
         <NoFilesYet until={!item.streaming}>
@@ -96,8 +98,10 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
         {item.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 rounded-full bg-claude motion-safe:animate-pulse" aria-hidden />}
       </div>
       {!item.streaming && (
-        <div className="pointer-events-none absolute inset-y-0 left-full flex flex-col justify-end pl-1">
-          <CopyAction label="Copy message" what={() => ({ text: item.text, html: said.current ? plainHtml(said.current) : undefined })} className="pointer-events-auto sticky bottom-2 group-hover/answer:opacity-100" />
+        <div className="pointer-events-none absolute inset-y-0 left-full flex flex-col justify-end pl-1.5">
+          <CopyAction label="Copy message" what={() => ({ text: item.text, html: said.current ? plainHtml(said.current) : undefined })} className="pointer-events-auto sticky bottom-2 -ml-1 group-hover/answer:opacity-100" />
+          {/* a phone has no room for it: there, the line at the end of the turn says when */}
+          {item.at && <When at={item.at} className="pointer-events-auto mb-0.5 hidden text-[11px] leading-4 text-muted-foreground @md:block" />}
         </div>
       )}
     </div>
@@ -118,7 +122,11 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
               </IconAction>
             </span>
           )}
-          {item.text && <CopyAction label="Copy message" what={() => ({ text: item.text })} className="mt-1 group-hover:opacity-100" />}
+          {/* one above the other where the message needs the width */}
+          <span className="flex shrink-0 flex-col items-end justify-between self-stretch @md:flex-row @md:gap-1">
+            {item.text && <CopyAction label="Copy message" what={() => ({ text: item.text })} className="group-hover:opacity-100 @md:mt-1 @md:self-start" />}
+            {item.at && <When at={item.at} className="mr-1 text-[11px] leading-4 text-muted-foreground @md:mb-1" />}
+          </span>
           <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-message={item.key} data-testid="user-message">
             {item.pictures && fileUrl ? (
               <SentPictures names={item.pictures} fileUrl={fileUrl} />
@@ -175,6 +183,12 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             {item.isError ? 'stopped' : 'done'} · {formatDuration(item.durationMs)}
             {/* a terminal's transcript doesn't say what a turn cost */}
             {item.tokens !== undefined && !features.cost ? ` · ${formatCompact(item.tokens)} tokens` : item.costUsd > 0 ? ` · ${formatUsd(item.costUsd)} total` : ''}
+            {item.at && (
+              <span className="@md:hidden">
+                {' · '}
+                <When at={item.at} />
+              </span>
+            )}
           </span>
           {item.checkpoint && idle && features.fork && (
             <span className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
@@ -218,6 +232,12 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
 
 const NONE: Outgoing[] = []
 
+/** When it was said, or when the first of these steps began. */
+function saidAt(b: Block): number | undefined {
+  const it = b.type === 'steps' ? b.steps[0] : b.item
+  return 'at' in it ? it.at : undefined
+}
+
 export function Transcript({
   view, sending = NONE, since, readOnly = false, task = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack,
 }: {
@@ -247,6 +267,8 @@ export function Transcript({
   const blocks = useMemo(() => toBlocks(items, { showThinking }), [items, showThinking])
   const mine = useMemo(() => (task ? -1 : blocks.findLastIndex((b) => b.type !== 'steps' && b.item.type === 'user')), [blocks, task])
   const { from, top, mark, above, toMine } = useWindow(blocks.length, mine)
+  const drawn = blocks.slice(from)
+  const days = newDays(drawn.map(saidAt), Date.now())
   const agentOf = useMemo(() => new Map(agents?.flatMap((a) => (a.toolUseId ? [[a.toolUseId, a.id]] : []))), [agents])
   // what was there when it opened doesn't move in
   const [opened] = useState(items.at(-1)?.key)
@@ -309,7 +331,8 @@ export function Transcript({
   return (
     <ChatMenu items={items} className="flex flex-col gap-3" data-testid="transcript">
       {above && (
-        <div className="sticky top-0 z-10 -mb-3 flex h-0 justify-center low:justify-end">
+        // in a low one it would cover the times: there it comes for whoever points at the conversation
+        <div className="sticky top-0 z-10 -mb-3 flex h-0 justify-center transition-opacity duration-150 low:justify-end low:pointer-fine:not-focus-within:not-group-hover/pane:opacity-0">
           <button
             type="button"
             onClick={toMine}
@@ -324,8 +347,9 @@ export function Transcript({
         </div>
       )}
       {from > 0 && <div ref={top} className="h-px" data-testid="earlier" />}
-      {blocks.slice(from).map((b, i) => (
+      {drawn.map((b, i) => (
         <Fragment key={b.key}>
+          {days.has(i) && <DayLine at={saidAt(b)!} />}
           {from + i === mine && <div ref={mark} className="-mb-3 h-0" />}
           {draw(b, from + i === blocks.length - 1)}
         </Fragment>

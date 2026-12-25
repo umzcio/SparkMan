@@ -206,6 +206,12 @@ test('four conversations: the boxes beside the active one are down to a line, an
   await row(page, e).hover()
   await expect(page.getByRole('button', { name: /beside$/ })).toHaveCount(0)
 
+  // what leads to one's last message is only there for whoever points at that conversation
+  const up = paneAt(page, 0).getByTestId('to-mine').locator('..')
+  await expect(up).toHaveCSS('opacity', '0')
+  await paneAt(page, 0).hover({ position: { x: 60, y: 200 } })
+  await expect(up).toHaveCSS('opacity', '1')
+
   // pressing in a conversation doesn't move what is under the pointer
   const y = async () => (await said(0).boundingBox())!.y
   await said(0).scrollIntoViewIfNeeded()
@@ -281,24 +287,15 @@ test('the heights of four change, too, and a low window shows two', async ({ pag
   await expect(page.locator('[data-testid=pane]:visible')).toHaveCount(4)
 })
 
-test('one that can only be watched, and one that ended, are down to a line, too', async ({ page }) => {
+test('one that ended is down to a line, too', async ({ page }) => {
   const [a, b] = await Promise.all(['A', 'B'].map((n) => session(page, `line ${n} almost full`)))
-  await page.goto(`/claude?session=${a}`)
-  const beside = async (name: string) => {
-    const it = page.locator('[data-session]').filter({ hasText: name })
-    await it.hover()
-    await it.getByRole('button', { name: /beside$/ }).click()
-  }
-  await beside('log-rotation')
-  await beside('Clean up the backup script')
-  await row(page, b).hover()
-  await row(page, b).getByRole('button', { name: /beside$/ }).click()
-  await expect(panes(page)).toHaveCount(4)
-  await expect(paneAt(page, 1).getByRole('button', { name: 'Take over' })).toHaveCount(0)
-  await paneAt(page, 1).getByRole('button', { name: 'You’re watching.' }).click()
-  await expect(paneAt(page, 1).getByRole('button', { name: 'Take over' })).toBeVisible()
+  await page.goto(`/claude?session=${a}&beside=${b}`)
+  const ended = page.locator('[data-session]').filter({ hasText: 'Clean up the backup script' })
+  await ended.hover()
+  await ended.getByRole('button', { name: /beside$/ }).click()
+  await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toBeVisible()
+  await boxOf(page, 0).click()
   await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toHaveCount(0)
   await paneAt(page, 2).getByRole('button', { name: /^Ended/ }).click()
   await expect(paneAt(page, 2).getByRole('button', { name: 'Resume here' })).toBeVisible()
-  await expect(paneAt(page, 1).getByRole('button', { name: 'Take over' })).toHaveCount(0)
 })
