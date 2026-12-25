@@ -19,8 +19,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function makeApp(opts: { loopback?: boolean; allowedUsers?: string[]; allowBypass?: boolean; allowedHosts?: string[]; sandbox?: () => Promise<{ off?: string; note?: string }>; lookups?: () => boolean } = {}) {
-  const store = new SessionStore({ dir, queryFn: createFakeQuery(), defaultCwd: '/srv' })
+function makeApp(opts: { loopback?: boolean; allowedUsers?: string[]; allowBypass?: boolean; allowedHosts?: string[]; sandbox?: () => Promise<{ off?: string; note?: string }>; lookups?: () => boolean; files?: string } = {}) {
+  const store = new SessionStore({ dir, queryFn: createFakeQuery({ files: opts.files }), defaultCwd: '/srv' })
   stores.push(store)
   return createApp({ store, allowedUsers: opts.allowedUsers ?? ['admin@example.com'], allowedHosts: opts.allowedHosts, allowBypass: opts.allowBypass, sandbox: opts.sandbox, lookups: opts.lookups, defaultCwd: '/srv', fake: true, isLoopback: () => opts.loopback ?? true })
 }
@@ -221,6 +221,39 @@ describe('SDK feature routes', () => {
     expect([page.headers.get('content-type'), page.headers.get('x-content-type-options')]).toEqual(['application/octet-stream', 'nosniff'])
     expect(page.headers.get('content-disposition')).toMatch(/^attachment/)
     for (const name of ['..%2F..%2Fsessions.json', '%2Fetc%2Fpasswd', '..', 'nothing.png']) expect((await get(name)).status, name).toBe(404)
+  })
+
+  it('opens files that came up in a session, and no others', async () => {
+    const folder = path.join(dir, 'report')
+    const app = makeApp({ files: folder })
+    const { id } = await create(app)
+    const at = `/api/claude/sessions/${id}`
+    await app.request(`${at}/messages`, json({ text: 'Write the report', files: [{ name: 'token.txt', data: 'aGk=' }] }))
+    await vi.waitFor(async () => expect(((await (await app.request(at)).json()) as SessionDetail).events.some((e) => e.event.kind === 'turn_end')).toBe(true))
+
+    const find = async (names: unknown, session = id) => app.request(`/api/claude/sessions/${session}/files/find`, json({ names }))
+    // one that is there but never came up, one that is closed, one that isn't there
+    writeFileSync(path.join(folder, 'other.md'), 'x')
+    expect(await (await find(['report.md', 'measure.py', `${folder}/run.log`, 'other.md', '.env', 'summary.md'])).json()).toEqual({ 'report.md': `${folder}/report.md`, 'measure.py': `${folder}/measure.py`, [`${folder}/run.log`]: `${folder}/run.log` })
+    expect([(await find('report.md')).status, (await find([1])).status, (await find(Array(101).fill('a.md'))).status, (await find(['report.md'], 'nobody')).status]).toEqual([400, 400, 400, 404])
+
+    const get = (query: string, raw = '') => app.request(`${at}/file${raw}?${query}`)
+    expect(await (await get('name=report.md')).json()).toMatchObject({ path: `${folder}/report.md`, name: 'report.md', kind: 'markdown', text: expect.stringContaining('# Disk speed') })
+    expect(await (await get('attached=token.txt')).json()).toMatchObject({ name: 'token.txt', text: 'hi' })
+    const closed = await get('name=.env')
+    expect([closed.status, await closed.text()]).toEqual([403, expect.not.stringContaining('not-a-real-one')])
+    for (const query of ['name=other.md', 'name=summary.md', `name=${encodeURIComponent(`${folder}/other.md`)}`, 'attached=..%2Fsessions.json', 'attached=nothing.txt']) expect((await get(query)).status, query).toBe(404)
+    expect([(await get('')).status, (await get('name=a&attached=b')).status]).toEqual([400, 400])
+
+    // a page can do nothing here, and nothing is taken for a page that isn't one
+    const page = await get('name=report.html', '/raw')
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(page.headers.get('content-security-policy')).toMatch(/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'/)
+    const text = await get('name=report.md', '/raw')
+    expect([text.headers.get('content-type'), text.headers.get('x-content-type-options'), (await text.text()).length]).toEqual(['text/plain; charset=utf-8', 'nosniff', Number(text.headers.get('content-length'))])
+    const saved = await get('name=report.html&download=1', '/raw')
+    expect([saved.headers.get('content-type'), saved.headers.get('content-disposition')]).toEqual(['application/octet-stream', "attachment; filename*=UTF-8''report.html"])
+    expect((await get('name=.env&download=1', '/raw')).status).toBe(403)
   })
 
   it('serves capabilities, context, usage and MCP, and applies model / thinking / MCP changes', async () => {

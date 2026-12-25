@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Claude and Codex: **files open from the chat.** The name of a file on this host is a link, in what Claude says and in steps
+  like "Read notes.md", and opens it on top of the page: Markdown as a document, code with line numbers and at the line
+  that was named, and PDFs, pictures and HTML pages as they look. From there you can copy it, copy its path, or download it.
+  Files that came with a message open the same way. Only files that came up in that conversation can be opened, never places
+  for keys and logins, and nothing is changed. An HTML page runs in a frame that can't reach SparkMan or, but for Google's
+  fonts, the internet. API: `POST …/sessions/:id/files/find`, `GET …/sessions/:id/file` and `…/file/raw`.
 - Claude and Codex: **copy buttons** in the chat, for a whole message, a table, a box, and what a command was and said. They
   show when you point at one of them; on a phone they are always there. A table and an answer keep their looks in Excel,
   Word or Mail, and are Markdown wherever only text goes.

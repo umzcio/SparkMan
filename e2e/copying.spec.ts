@@ -4,9 +4,13 @@ import { expect, test } from './fixtures.ts'
 /** What was copied: as text, and for programs that show more than that. */
 const copied = (page: Page) =>
   page.evaluate(async () => {
-    const [item] = await navigator.clipboard.read()
-    const as = async (type: string) => (item.types.includes(type) ? (await item.getType(type)).text() : undefined)
-    return { text: await as('text/plain'), html: await as('text/html') }
+    const read = async () => {
+      const [item] = await navigator.clipboard.read()
+      const as = async (type: string) => (item.types.includes(type) ? (await item.getType(type)).text() : undefined)
+      return { text: await as('text/plain'), html: await as('text/html') }
+    }
+    // the next copy can come in between
+    return read().catch(read)
   })
 
 async function ask(page: Page, text: string) {

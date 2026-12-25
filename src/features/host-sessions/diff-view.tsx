@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { FileLink } from './chat-files'
 
 type Line = { kind: ' ' | '-' | '+'; text: string }
 
@@ -63,7 +64,9 @@ export function DiffView({ path, lines, className }: { path: string; lines: Line
   return (
     <div className={cn('overflow-hidden rounded-md border bg-surface-2 font-mono text-xs', className)} data-testid="diff-view">
       <div className="flex items-center gap-2 border-b px-2 py-1 text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">{path}</span>
+        <span className="min-w-0 flex-1 truncate">
+          <FileLink name={path}>{path}</FileLink>
+        </span>
         <span className="text-brand">+{added}</span>
         <span className="text-level-error">−{removed}</span>
       </div>

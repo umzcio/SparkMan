@@ -228,7 +228,8 @@ test('attaches pictures and other files, picked or dropped, and shows them in th
   await expect(message).toContainText('what is this?')
   await expect(waiting).toHaveCount(0)
   await expect(message.getByRole('img')).toHaveJSProperty('naturalWidth', 1)
-  const [download] = await Promise.all([page.waitForEvent('download'), message.getByRole('link', { name: 'rates.csv' }).click()])
+  await message.getByRole('link', { name: 'rates.csv' }).click()
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('file-viewer').getByRole('link', { name: 'Download' }).click()])
   expect(download.suggestedFilename()).toBe('rates.csv')
 })
 

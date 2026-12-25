@@ -68,7 +68,7 @@ const claudeProfiles = fakeHome ? createFakeProfiles(fakeHome) : createProfiles(
 const moves = { onTaking: (session: Omit<TakenOver, 'events'>) => store.expect(session), onTaken: (session: TakenOver) => void store.adopt(session), onStarted: (id: string) => store.started(id) }
 const fakeTerminals = fakeHome ? new FakeTerminals(fakeHome, { profiles: claudeProfiles, ...moves }) : null
 const terminals = fakeTerminals ?? new Terminals({ profiles: claudeProfiles, ...moves })
-const queryFn: QueryFn = fakeTerminals ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120), agents: fakeTerminals }) : (query as unknown as QueryFn)
+const queryFn: QueryFn = fakeTerminals ? createFakeQuery({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120), agents: fakeTerminals, files: path.join(dataDir, 'report') }) : (query as unknown as QueryFn)
 
 /** First executable named `bin` on PATH (or `bin` itself when it's a path). */
 function findBinary(bin: string): string | null {
@@ -165,7 +165,8 @@ const sandboxState = () => {
 
 // the same for Claude Code in the terminals of this host, once `pnpm claude:tools on` told it where
 const fleetMcp = fleet && !fake ? new FleetMcp({ dir: dataDir, port, make: () => (claudeTools() ? fleetServer(fleetView(fleet), { terminal: true }) : null) }) : undefined
-const app = createApp({ fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, claudeModels, ...(codexStore ? { codexStore } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

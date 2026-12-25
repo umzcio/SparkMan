@@ -9,6 +9,7 @@ import type { PastSession, SessionSummary } from '@/host-sessions/protocol'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { useProvider } from './providers'
 import { PastSubagents, SubagentPanel, useSubagents } from './subagents'
@@ -95,7 +96,11 @@ export function PastPanel({ session }: { session: PastSession }) {
         <ChatScroll latest={load.status === 'ready' ? `${load.view.lastSeq}` : ''} sent={0}>
           {load.status === 'error' && <EmptyState title="Couldn’t read this conversation" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />}
           {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
-          {load.status === 'ready' && <Transcript view={{ ...load.view, state: 'idle' }} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} />}
+          {load.status === 'ready' && (
+            <ChatFiles sessionId={session.id}>
+              <Transcript view={{ ...load.view, state: 'idle' }} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} />
+            </ChatFiles>
+          )}
         </ChatScroll>
         <div className="shrink-0 px-2 pb-2 md:px-4 md:pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">

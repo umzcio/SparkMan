@@ -18,6 +18,8 @@ const KEPT = new Set(['href', 'colspan', 'rowspan'])
 export function plainHtml(shown: HTMLElement): string {
   const copy = shown.cloneNode(true) as HTMLElement
   copy.querySelectorAll('button, svg').forEach((e) => e.remove())
+  // a link into this page leads nowhere from a letter
+  copy.querySelectorAll('a[data-file]').forEach((e) => e.replaceWith(...e.childNodes))
   for (const e of [copy, ...copy.querySelectorAll('*')]) {
     for (const name of e.getAttributeNames()) if (!KEPT.has(name)) e.removeAttribute(name)
     if (e.tagName !== 'TABLE') continue

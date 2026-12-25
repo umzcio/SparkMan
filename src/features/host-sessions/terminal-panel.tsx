@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { Composer, SessionBar, type MenuCommand } from './composer'
 import { useTakeBack } from './message-box'
@@ -355,7 +356,11 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
         <ChatScroll latest={view ? `${view.lastSeq}` : ''} sent={sent}>
           {load.status === 'error' && <EmptyState title="Couldn’t read this conversation" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />}
           {load.status === 'loading' && <Skeleton className="h-24 w-full" />}
-          {load.status === 'ready' && <Transcript key={sessionId} view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} />}
+          {load.status === 'ready' && (
+            <ChatFiles key={sessionId} sessionId={sessionId}>
+              <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} />
+            </ChatFiles>
+          )}
         </ChatScroll>
         {session.tmux ? <TmuxControls session={session} tmux={session.tmux} view={view} past={past} attachments={attachments} onTakeBack={takeBack.mutate} onSend={send} /> : <TakeOver session={session} view={view} past={past} subagents={agents.filter((a) => a.state === 'running').length} />}
       </div>

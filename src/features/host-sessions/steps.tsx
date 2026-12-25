@@ -1,7 +1,8 @@
 import { Brain, ChevronRight, CircleDashed, Loader } from 'lucide-react'
-import { memo, useEffect, useState, type ReactNode } from 'react'
-import { labelOf, shortTime, sumUp, timeOf, type Step, type ToolItem } from '@/host-sessions/steps'
+import { memo, useEffect, useId, useState, type ReactNode } from 'react'
+import { baseName, labelOf, shortTime, sumUp, timeOf, type Step, type ToolItem } from '@/host-sessions/steps'
 import { cn } from '@/lib/utils'
+import { FileLink } from './chat-files'
 import { useHold } from './chat-scroll'
 import { WithCopy } from './copy-action'
 import { DiffView, fileEdits } from './diff-view'
@@ -129,7 +130,18 @@ function Unfold({ open, children }: { open: boolean; children: () => ReactNode }
 
 function Words({ step }: { step: Step }) {
   if (step.type === 'thinking') return <>Thought about it</>
-  const { code, text } = labelOf(step)
+  const { code, text, file } = labelOf(step)
+  if (file && text) {
+    const name = baseName(file)
+    return (
+      <>
+        {text.slice(0, -name.length)}
+        <FileLink name={file} after={step.result !== undefined} className="relative">
+          {name}
+        </FileLink>
+      </>
+    )
+  }
   return (
     <>
       {code && <code className="font-mono text-[0.8em]">{code}</code>}
@@ -142,6 +154,7 @@ function Words({ step }: { step: Step }) {
 /** One step: its name, how long it took, and everything about it one click away. */
 function StepRow({ step, running = false, bare = false, onOpen, onBackground, onToggle }: { step: Step; running?: boolean; /** stands for a whole group: drawn like its line */ bare?: boolean; /** a subagent's step leads to what it says */ onOpen?: () => void; onBackground?: (toolUseId: string) => void; onToggle?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false)
+  const words = useId()
   const hold = useHold()
   const toggle = () => {
     hold()
@@ -155,12 +168,9 @@ function StepRow({ step, running = false, bare = false, onOpen, onBackground, on
   return (
     <div data-testid={tool ? 'step' : 'thinking'}>
       <div className="flex max-w-2xl items-center gap-1">
-      <button
-        type="button"
-        onClick={onOpen ?? toggle}
-        aria-expanded={onOpen ? undefined : open}
-        className={cn('flex min-w-0 flex-1 items-center py-1 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground', bare ? 'gap-1.5' : 'gap-2', open && 'text-foreground')}
-      >
+      {/* the button is under the words, so that the name of a file among them can be one of its own */}
+      <div className={cn('relative flex min-w-0 flex-1 items-center py-1 text-muted-foreground transition-colors duration-150 hover:text-foreground', bare ? 'gap-1.5' : 'gap-2', open && 'text-foreground')}>
+        <button type="button" onClick={onOpen ?? toggle} aria-expanded={onOpen ? undefined : open} aria-labelledby={words} className="absolute inset-0 rounded-sm" />
         {running ? (
           <Loader className="size-3.5 shrink-0 text-level-info motion-safe:animate-spin" aria-label="running" />
         ) : bare ? null : tool && !tool.result ? (
@@ -168,7 +178,7 @@ function StepRow({ step, running = false, bare = false, onOpen, onBackground, on
         ) : (
           <Icon className="size-3.5 shrink-0 opacity-70" />
         )}
-        <span className={cn('min-w-0 truncate', running && 'text-foreground/90')}>
+        <span id={words} className={cn('min-w-0 truncate', running && 'text-foreground/90')}>
           <Words step={step} />
         </span>
         {bare && time && <span className="shrink-0">· {time}</span>}
@@ -176,7 +186,7 @@ function StepRow({ step, running = false, bare = false, onOpen, onBackground, on
         {bare && <Chevron open={open} />}
         {onOpen && <span className="shrink-0 text-xs opacity-80">{tool?.result ? 'Open' : 'Read along'}</span>}
         {!bare && <span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums opacity-80">{running && tool?.at ? <Elapsed since={tool.at} className="text-inherit" /> : time}</span>}
-      </button>
+      </div>
       {running && tool && onBackground && canGoOn(tool) && <ToBackground since={tool.at} onClick={() => onBackground(tool.toolUseId)} />}
       </div>
       {!onOpen && (

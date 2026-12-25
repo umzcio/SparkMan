@@ -318,6 +318,20 @@ export interface SubagentInfo {
   toolUseId?: string
 }
 
+/** A file on this host that came up in a conversation, as far as it is shown. */
+export interface FileView {
+  path: string
+  name: string
+  size: number
+  /** when it was last changed */
+  modified: number
+  /** `page`: HTML; `other`: nothing a browser can show */
+  kind: 'markdown' | 'text' | 'page' | 'pdf' | 'picture' | 'other'
+  text?: string
+  /** `text` is only the start of it */
+  cut?: true
+}
+
 /** A conversation read from Claude Code's own transcript. */
 export interface TranscriptDetail {
   events: EventEnvelope[]

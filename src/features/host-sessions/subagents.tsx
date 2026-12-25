@@ -13,6 +13,7 @@ import { formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { PermissionCard } from './permission-card'
 import { useProvider } from './providers'
+import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { barButton } from './session-controls'
 import { Transcript } from './transcript'
@@ -157,7 +158,9 @@ export function SubagentPanel({
         {load.status === 'ready' && (
           <>
             {load.view.items[0]?.type === 'user' && <p className="mb-1.5 text-right text-xs text-muted-foreground">The task {name} gave it</p>}
-            <Transcript view={{ ...load.view, state: running && !permission ? 'running' : 'idle' }} readOnly task fileUrl={fileUrl} />
+            <ChatFiles sessionId={sessionId} agent={agent.id}>
+              <Transcript view={{ ...load.view, state: running && !permission ? 'running' : 'idle' }} readOnly task fileUrl={fileUrl} />
+            </ChatFiles>
           </>
         )}
         {permission && (

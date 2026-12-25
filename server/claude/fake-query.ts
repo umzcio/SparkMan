@@ -1,5 +1,6 @@
 import type { PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ClaudeMode } from '../../src/host-sessions/protocol.ts'
+import { writeFakeFiles } from './fake-files.ts'
 import type { FakeTerminals } from './fake-terminals.ts'
 import type { AgentQuery, QueryFn } from './types.ts'
 
@@ -49,7 +50,7 @@ const accountFor = (configDir = '') => (configDir.endsWith('claude-work') ? { em
  * "think" a thinking block · "build" a long command that can go on in the background · "sign in" an MCP server's form ·
  * "/compact" a summary that takes a moment.
  */
-export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerminals, 'subagent'> } = {}): QueryFn {
+export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerminals, 'subagent'>; /** a folder for files it can talk about */ files?: string } = {}): QueryFn {
   const delay = opts.delayMs ?? 0
   const sleep = (n = 1) => (delay > 0 ? new Promise((r) => setTimeout(r, delay * n)) : Promise.resolve())
 
@@ -157,6 +158,23 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
         box('', 'SIZE     FOLDER', '1.1T     ~/models/llm', '412G     ~/models/checkpoints'),
       ]
       yield* say(`msg_${t}`, parts.join('\n\n'))
+    }
+
+    /** a report with everything that belongs to it, as files */
+    async function* reportTurn(t: number, folder: string): AsyncGenerator<SDKMessage> {
+      writeFakeFiles(folder)
+      yield toolUse(`msg_${t}a`, `toolu_report_${t}a`, 'Read', { file_path: `${folder}/measure.py` })
+      yield toolResult(`toolu_report_${t}a`, 'import time')
+      yield toolUse(`msg_${t}b`, `toolu_report_${t}b`, 'Bash', { command: `cd ${folder} && python3 measure.py`, description: 'Measure both disks' })
+      yield toolResult(`toolu_report_${t}b`, '6.9 GB/s\n6.4 GB/s')
+      yield* say(
+        `msg_${t}c`,
+        [
+          'The report is done: `report.md`. It is also there as a page, `report.html`, and as `report.pdf`.',
+          `- The numbers come from \`measure.py:7\`, and [the chart](chart.png) shows them.\n- Everything it printed is in ${folder}/run.log.\n- The raw data is in \`runs.bin\`.`,
+          'The settings stay in `.env`. I didn’t write a `summary.md`, and `pnpm build` wasn’t needed.',
+        ].join('\n\n'),
+      )
     }
 
     /** a command in the sandbox that wants a website */
@@ -285,6 +303,7 @@ export function createFakeQuery(opts: { delayMs?: number; agents?: Pick<FakeTerm
       else if (lower.includes('sign in')) yield* formTurn(t)
       else if (lower.includes('website')) yield* websiteTurn(t)
       else if (lower.includes('almost full')) yield* tableTurn(t)
+      else if (lower.includes('report') && opts.files) yield* reportTurn(t, opts.files)
       else if (lower.includes('hottest') || lower.startsWith('explain: ')) yield* fleetTurn(t)
       else if (lower.includes('build')) {
         yield* buildTurn(t)

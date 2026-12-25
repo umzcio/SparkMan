@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { CHART } from './fake-files.ts'
 import { FakePane, type FakeModel } from './fake-pane.ts'
 import { Terminals, type TerminalsOptions } from './terminals.ts'
 import type { TranscriptFeed } from './transcript.ts'
@@ -20,8 +21,6 @@ const words = (text: string, model?: string) => block({ type: 'text', text }, 't
 const call = (id: string, name: string, input: Entry, model?: string) => block({ type: 'tool_use', id, name, input }, 'tool_use', model)
 const thought = (thinking: string) => block({ type: 'thinking', thinking, signature: 'x' }, null)
 const back = (id: string, content: string, failed = false): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }] } })
-/** a small bar chart */
-const CHART = 'iVBORw0KGgoAAAANSUhEUgAAAGAAAAA8AQMAAACjGi33AAAABlBMVEUYHBl2uQCnmFq8AAAAJElEQVR42mNgGKyA/z/tOSAGNTkgSA0OxFjqcWCQcg6COfw4AG9tzJ3VWDHgAAAAAElFTkSuQmCC'
 const seen = (id: string): Entry => ({ type: 'user', uuid: nextUuid(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: CHART } }] }] } })
 const turn = (durationMs: number): Entry => ({ type: 'system', subtype: 'turn_duration', uuid: nextUuid(), durationMs })
 

@@ -8,6 +8,7 @@ import type {
   Effort,
   HealthResponse,
   FileAttachment,
+  FileView,
   ImageAttachment,
   McpActionBody,
   McpServerInfo,
@@ -42,6 +43,12 @@ export async function request<T>(base: string, path: string, init?: RequestInit)
   return body as T
 }
 
+/** A file of a conversation: by what it was called there, or one that came with a message. */
+export type FileRef = { name: string; attached?: undefined } | { attached: string; name?: undefined }
+
+const fileQuery = (ref: FileRef, agent?: string, download = false) =>
+  new URLSearchParams({ ...(ref.attached === undefined ? { name: ref.name } : { attached: ref.attached }), ...(agent === undefined ? {} : { agent }), ...(download ? { download: '1' } : {}) })
+
 const transcriptPath = (id: string, agent?: string) => `/transcripts/${id}${agent === undefined ? '' : `/agents/${agent}`}`
 
 /** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex). */
@@ -59,6 +66,10 @@ export function createSessionApi(base: string) {
       post<{ ok: true }>(`/sessions/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
     /** a picture or file that came with a message, or a picture the agent (or its subagent `agent`) looked at */
     fileUrl: (id: string, name: string, agent?: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_'))}${agent === undefined ? '' : `?agent=${encodeURIComponent(agent)}`}`,
+    /** which of these names in a conversation are files on the host, and where */
+    findFiles: (id: string, names: string[], agent?: string) => post<Record<string, string>>(`/sessions/${id}/files/find`, { names, agent }),
+    viewFile: (id: string, ref: FileRef, agent?: string) => call<FileView>(`/sessions/${id}/file?${fileQuery(ref, agent)}`),
+    rawFileUrl: (id: string, ref: FileRef, agent?: string, download?: boolean) => `${base}/sessions/${id}/file/raw?${fileQuery(ref, agent, download)}`,
     // Claude only: sessions in terminals on the host; those in tmux can be written to and answered where they are
     terminals: () => call<TerminalSession[]>('/terminals'),
     sendToTerminal: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>

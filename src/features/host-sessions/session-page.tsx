@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatRelative, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { Composer, type MenuCommand } from './composer'
 import { MessageBoxProvider, useTakeBack } from './message-box'
@@ -278,20 +279,22 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
       <div className={cn('flex min-h-0 flex-1 flex-col', agent && 'hidden')}>
         <SubagentStrip agents={agents} asks={asks} doing={doing} onOpen={setAgentId} />
         <ChatScroll latest={`${view.lastSeq}`} sent={sent}>
-          <Transcript
-            view={view}
-            sending={sending}
-            deciding={decide.isPending}
-            agents={agents}
-            fileUrl={fileUrl}
-            onDecide={onDecide}
-            onRewind={setRewindUuid}
-            onFork={fork.mutate}
-            onOpenAgent={setAgentId}
-            onBackground={features.tasks ? toBackground : undefined}
-            onTakeBack={takeBack.mutate}
-            takingBack={takeBack.isPending}
-          />
+          <ChatFiles sessionId={sessionId}>
+            <Transcript
+              view={view}
+              sending={sending}
+              deciding={decide.isPending}
+              agents={agents}
+              fileUrl={fileUrl}
+              onDecide={onDecide}
+              onRewind={setRewindUuid}
+              onFork={fork.mutate}
+              onOpenAgent={setAgentId}
+              onBackground={features.tasks ? toBackground : undefined}
+              onTakeBack={takeBack.mutate}
+              takingBack={takeBack.isPending}
+            />
+          </ChatFiles>
         </ChatScroll>
         <Composer
           running={running}

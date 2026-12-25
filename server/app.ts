@@ -70,6 +70,7 @@ import { isPictureName } from './claude/pictures.ts'
 import type { Terminals } from './claude/terminals.ts'
 import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
+import { mountFiles } from './host-sessions/file-routes.ts'
 import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import type { Notices } from './notices/notices.ts'
@@ -98,6 +99,8 @@ export interface AppConfig {
   prompts?: PromptStore
   /** what somebody who isn't looking is told */
   notices?: Notices
+  /** SparkMan's own folders and files, which hold logins: only Markdown in them is shown to anybody */
+  ownPlaces?: string[]
   /** sessions that ended, from Claude Code's history */
   past?: PastSessions
   /** whether Claude can look things up in SparkMan */
@@ -525,6 +528,19 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         'content-security-policy': "default-src 'none'; sandbox",
         'cache-control': 'private, max-age=86400',
       })
+    })
+
+    mountFiles(app, base, {
+      own: cfg.ownPlaces ?? [],
+      filesDir: (id) => store.filesDir(id),
+      conversation: async (id, agent) => {
+        const own = agent === undefined && (terminals?.startedAt(id) ?? null) === null ? store.get(id) : null
+        if (own) return { events: own.allEvents(), cwd: own.summary.cwd }
+        const events = await terminals?.feed(id, agent)?.all()
+        if (!events) return null
+        const known = [terminals?.list(), store.list(), cfg.past?.list(() => false)].flatMap((list) => list?.find((s) => s.id === id) ?? [])
+        return { events, cwd: known[0]?.cwd ?? cfg.defaultCwd }
+      },
     })
 
     app.post(

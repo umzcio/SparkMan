@@ -123,6 +123,8 @@ export function shortTime(ms: number | undefined): string {
 export interface Label {
   code?: string
   text?: string
+  /** the file whose name `text` ends with */
+  file?: string
 }
 
 const PLAIN: Record<string, (input: Record<string, unknown>) => Label | undefined> = {
@@ -144,7 +146,7 @@ const PLAIN: Record<string, (input: Record<string, unknown>) => Label | undefine
   [own('logs')]: (i) => ({ text: i.show === 'incidents' ? 'Look at the incidents' : str(i.query) ? `Search the logs for ${str(i.query)}` : 'Read the logs' }),
   ApplyPatch: (i) => {
     const files = list(i.changes).flatMap((c) => str((c as { path?: unknown }).path) ?? [])
-    return files.length > 0 ? { text: `Edit ${nameSome(files)}` } : undefined
+    return files.length > 0 ? { text: `Edit ${nameSome(files)}`, ...(files.length === 1 ? { file: files[0] } : {}) } : undefined
   },
 }
 
@@ -160,7 +162,7 @@ export function labelOf({ name, input }: Pick<ToolItem, 'name' | 'input'>): Labe
   const plain = PLAIN[plainName(name)]?.(input)
   if (plain) return plain
   const file = str(input.file_path) ?? str(input.notebook_path)
-  if (file && VERB[name]) return { text: `${VERB[name]} ${baseName(file)}` }
+  if (file && VERB[name]) return { text: `${VERB[name]} ${baseName(file)}`, file }
   // Claude says in words what most commands are for
   if (str(input.description)) return { text: str(input.description) }
   if (str(input.command)) return commandLabel(str(input.command)!)

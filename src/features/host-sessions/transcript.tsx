@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatBytes, formatCompact, formatDuration, formatUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { AttachedLink, NoFilesYet, WithPaths } from './chat-files'
 import { useWindow } from './chat-scroll'
 import { CopyAction } from './copy-action'
 import { plainHtml } from './copying'
@@ -70,7 +71,9 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
     <div className={cn('group/answer relative flex max-w-[92%] gap-3', fresh && 'enter-fade')} data-testid="assistant-message">
       <Mark className="mt-0.5 size-4" label={null} />
       <div className="min-w-0 flex-1" ref={said}>
-        <Markdown text={item.text} />
+        <NoFilesYet until={!item.streaming}>
+          <Markdown text={item.text} />
+        </NoFilesYet>
         {item.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 rounded-full bg-claude motion-safe:animate-pulse" aria-hidden />}
       </div>
       {!item.streaming && (
@@ -109,17 +112,11 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             {item.files?.map((f) => (
               <span key={f.name} className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <FileText className="size-3.5 shrink-0" />
-                {fileUrl ? (
-                  <a href={fileUrl(f.name)} download={f.name} className="truncate underline-offset-2 hover:underline">
-                    {f.name}
-                  </a>
-                ) : (
-                  <span className="truncate">{f.name}</span>
-                )}
+                <AttachedLink name={f.name} className="truncate" />
                 <span className="shrink-0">{formatBytes(f.size)}</span>
               </span>
             ))}
-            {item.text}
+            <WithPaths text={item.text} />
           </div>
         </div>
       )
