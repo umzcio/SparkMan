@@ -330,9 +330,10 @@ describe('sessions that move between a terminal and here', () => {
     const r = await app.request(`/api/claude/sessions/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, duplex: 'half' } as RequestInit)
     expect(r.status).toBe(409)
     expect(here.map((p) => p.got)).toEqual([['first']])
-    // nor does one that was closed under somebody's hands
-    const old = store.get(id)!
-    store.leave(id)
+    // nor does one that was closed under somebody's hands; one no terminal has, or the regular look at them may close it first
+    const other = await begin()
+    const old = store.get(other)!
+    store.leave(other)
     expect(() => old.send('late')).toThrow('being moved')
   })
 
