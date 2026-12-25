@@ -17,6 +17,11 @@ match, and the commit is tagged `v<version>`.
   session. It opens on the page at once, can be used there and in a terminal on the host at the same time, and goes on when
   SparkMan restarts. What Claude Code asks before it is up, such as whether to trust the folder, stands on the page with its
   answers as buttons. tmux has to be running already. API: `POST /api/claude/terminals`.
+- Codex: a session can be **open in tmux and on the page at the same time**. *New session* asks for it, and **Open in tmux**
+  does it for a session that is there already. Both show the same conversation, and messages, approvals, the model and the
+  mode can come from either. For this Codex runs as a service of its own, `sparkman-codex`, which `deploy/install.sh` sets up
+  (`SPARKMAN_CODEX_SOCKET`). With it, **Codex goes on when SparkMan restarts**, and the page adds what it missed. Without
+  it, everything stays as it was. API: `tmux` in `POST /api/codex/sessions`, and `POST /api/codex/sessions/<id>/window`.
 - **omp** (oh-my-pi) has a page next to Claude and Codex, for **your own models only**: those the gateway serves right now,
   and those of an Ollama server (`SPARKMAN_OMP_OLLAMA`). Pick the model when you start a session and change it, or how hard it
   thinks, at any time. Answers, commands, changes to files, plans, questions and pictures look and work as with the other two,

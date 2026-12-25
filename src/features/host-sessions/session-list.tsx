@@ -38,8 +38,8 @@ function Meta({ row, now }: { row: Row; now: number }) {
         </span>
       )}
       {fork && <GitBranch className="size-3" aria-label="fork" />}
-      {where === 'terminal' && (
-        <span title={tmux ? `Runs in tmux ${tmux}` : 'Runs in a terminal'}>
+      {(where === 'terminal' || tmux) && (
+        <span title={where === 'here' ? `Also open in tmux ${tmux}` : tmux ? `Runs in tmux ${tmux}` : 'Runs in a terminal'}>
           <SquareTerminal className="size-3" aria-label="in a terminal" />
         </span>
       )}

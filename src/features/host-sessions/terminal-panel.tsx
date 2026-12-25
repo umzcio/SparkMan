@@ -213,11 +213,11 @@ interface Changing<T> {
 }
 
 /** Where a session runs: its window, login and folder. */
-function Place({ session: { tmux, profile, cwd } }: { session: TerminalSession }) {
+export function Place({ tmux, profile, cwd, also = false }: { tmux?: TmuxWindow; profile?: string; cwd: string; /** it runs here, and is open there as well */ also?: boolean }) {
   const attach = tmux && `tmux attach -t ${/^[\w-]+$/.test(tmux.session) ? tmux.session : `'${tmux.session.replaceAll("'", `'\\''`)}'`}`
   const facts = [
-    ['Runs in', tmux ? `tmux ${tmux.session}` : 'a terminal'],
-    ['Profile', profile],
+    [also ? 'Also open in' : 'Runs in', tmux ? `tmux ${tmux.session}` : 'a terminal'],
+    ...(profile ? [['Profile', profile]] : []),
     ['Folder', cwd],
   ]
   return (
@@ -268,7 +268,7 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
   const current = model ? list?.find((m) => m.displayName === model) : view.model ? currentModel(list ?? [], view.model) : undefined
   return (
     <>
-      <Place session={session} />
+      <Place tmux={session.tmux} profile={session.profile} cwd={session.cwd} />
       <span className="hidden min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground @roomy:flex" title="Profile">
         <UserRound className="size-4 shrink-0" />
         <span className="truncate">{session.profile}</span>
@@ -429,5 +429,25 @@ export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sess
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** Codex: opens the session in a tmux window as well. It stays here, and both show the same. */
+export function OpenInTmux({ sessionId }: { sessionId: string }) {
+  const { api, id } = useProvider()
+  const qc = useQueryClient()
+  const open = useMutation({
+    mutationFn: () => api.openWindow(sessionId),
+    onSuccess: async (to) => {
+      toast.success(`Open in tmux ${to.session} as well`)
+      await qc.invalidateQueries({ queryKey: [id, 'sessions'] })
+    },
+    onError,
+  })
+  return (
+    <Button size="sm" variant="outline" className="h-7" onClick={() => open.mutate()} disabled={open.isPending}>
+      <SquareTerminal />
+      {open.isPending ? 'Opening…' : 'Open in tmux'}
+    </Button>
   )
 }

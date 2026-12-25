@@ -106,7 +106,7 @@ export function normalizeCodex(method: string, params: Record<string, unknown>, 
       const turn = params.turn as Turn
       const out: AgentEvent[] = []
       if (turn.status === 'failed') out.push({ kind: 'error', message: turn.error?.message ?? 'Turn failed' })
-      out.push({ kind: 'turn_end', costUsd: 0, durationMs: turn.durationMs ?? 0, isError: turn.status !== 'completed', numTurns: 1, ...(turn.status === 'interrupted' ? { stopped: true } : {}), tokens: ctx.turnTokens })
+      out.push({ kind: 'turn_end', costUsd: 0, durationMs: turn.durationMs ?? 0, isError: turn.status !== 'completed', numTurns: 1, ...(turn.status === 'interrupted' ? { stopped: true } : {}), ...(ctx.turnTokens ? { tokens: ctx.turnTokens } : {}) })
       return out
     }
     case 'error': {

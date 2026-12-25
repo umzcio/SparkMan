@@ -10,15 +10,40 @@ export type SandboxPolicy =
 
 export type UserInput = { type: 'text'; text: string; text_elements: [] } | { type: 'image'; url: string }
 
+export type ThreadStatus = { type: 'notLoaded' | 'idle' | 'systemError' } | { type: 'active'; activeFlags: ('waitingOnApproval' | 'waitingOnUserInput')[] }
+
 export interface Thread {
   id: string
   model: string | null
+  status?: ThreadStatus
 }
 
 export interface ThreadStartResponse {
   thread: Thread
   model: string
   cwd: string
+}
+
+/** What a thread goes on with; `thread/settings/updated` has the policy as `sandboxPolicy`, a resumed thread as `sandbox`. */
+export interface ThreadSettings {
+  model: string
+  approvalPolicy: AskForApproval | Record<string, unknown>
+  sandboxPolicy: { type: string }
+  effort: string | null
+}
+
+export interface ThreadResumeResponse extends ThreadStartResponse {
+  approvalPolicy: ThreadSettings['approvalPolicy']
+  sandbox: { type: string }
+  reasoningEffort: string | null
+}
+
+/** One entry of `thread/items/list`. */
+export interface ListedItem {
+  turnId: string
+  item: ThreadItem
+  startedAtMs?: number | null
+  completedAtMs?: number | null
 }
 
 export type TurnStatus = 'completed' | 'interrupted' | 'failed' | 'inProgress'
@@ -28,6 +53,8 @@ export interface Turn {
   status: TurnStatus
   error: { message: string } | null
   durationMs: number | null
+  /** in seconds */
+  completedAt?: number | null
 }
 
 export interface FileUpdateChange {
@@ -37,7 +64,7 @@ export interface FileUpdateChange {
 }
 
 export type ThreadItem =
-  | { type: 'userMessage'; id: string }
+  | { type: 'userMessage'; id: string; /** what it was called by the program that sent it */ clientId?: string | null; content?: { type: string; text?: string }[] }
   | { type: 'agentMessage'; id: string; text: string }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
   | { type: 'plan'; id: string; text: string }

@@ -39,7 +39,7 @@ import { Activity, NeedsDot, SessionList } from './session-list'
 import { SessionPanel } from './session-panel'
 import { areaFor, Divider, gridFor, PaneTitle, ShownSessions, SmallBox, TALL, WIDE } from './split-view'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
-import { TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
+import { OpenInTmux, Place, TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
 import { Transcript } from './transcript'
 import { useAttachments } from './use-attachments'
 import { useSeen } from './use-marks'
@@ -47,7 +47,7 @@ import { useOutbox } from './use-outbox'
 
 const onError = (e: Error) => toast.error(e.message)
 
-function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; tmux?: TmuxWindow; onOpenSession: (id: string) => void }) {
+function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; tmux?: TmuxWindow; /** Codex: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
   const { api, id, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
@@ -157,6 +157,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
           {features.terminals && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
+          {window === null && <OpenInTmux sessionId={sessionId} />}
           <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
             {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
           </span>
@@ -211,6 +212,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, onOpenSes
           placeholder={turns === 0 && !running ? 'Describe a task or ask a question' : undefined}
           bar={
             <>
+              {window && <Place also tmux={window} cwd={view.cwd} />}
               {profiles.length > 1 && (
                 <ProfilePicker profile={profile} profiles={profiles} started={view.items.some((i) => i.type === 'user')} disabled={running || setProfile.isPending} onChange={(p) => setProfile.mutate(p)} />
               )}
@@ -268,6 +270,8 @@ interface PaneProps {
   own: SessionSummary | undefined
   past: ReturnType<typeof usePast>
   allowBypass: boolean
+  /** sessions can be open in tmux and here at the same time */
+  windows: boolean
   /** goes on with another one in its place */
   onSelect: (id: string) => void
 }
@@ -282,7 +286,7 @@ function NotStarted({ name }: { name: string }) {
 }
 
 /** One conversation, wherever it runs. */
-function Pane({ sessionId, terminals, known, own, past, allowBypass, onSelect }: PaneProps) {
+function Pane({ sessionId, terminals, known, own, past, allowBypass, windows, onSelect }: PaneProps) {
   const { features } = useProvider()
   const listed = terminals.find((t) => t.id === sessionId)
   // /clear and /resume go on with another conversation in the same tmux window: stay with the window
@@ -303,7 +307,7 @@ function Pane({ sessionId, terminals, known, own, past, allowBypass, onSelect }:
   if (ended) return <PastPanel key={ended.id} session={ended} />
   // or one that just ended
   if (!own && features.terminals && (past.isPending || past.isPlaceholderData)) return <Skeleton className="h-full w-full" />
-  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={allowBypass} lookupOnly={own?.options.lookupOnly} tmux={own?.tmux} onOpenSession={onSelect} />
+  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={allowBypass} lookupOnly={own?.options.lookupOnly} tmux={own?.tmux} window={windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
 }
 
 const LIST = 'sparkman.session-list'
@@ -554,6 +558,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
                               own={sessions.data?.find((s) => s.id === p.id)}
                               past={past}
                               allowBypass={health.data.allowBypass}
+                              windows={health.data.windows === true}
                               onSelect={(to) => onOpen(replace(places, p.id, to))}
                             />
                           </Boxed>
@@ -584,7 +589,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: (open: Open) =>
           )}
         </div>
       </PageBody>
-      <NewSessionDialog open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending || createInTmux.isPending} onCreate={(b, tmux) => (tmux ? createInTmux.mutate({ cwd: b.cwd, mode: b.mode, profile: b.profile, options: b.options, ...tmux }) : create.mutate(b))} />
+      <NewSessionDialog windows={health.data.windows} open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending || createInTmux.isPending} onCreate={(b, tmux) => (tmux && features.terminals ? createInTmux.mutate({ cwd: b.cwd, mode: b.mode, profile: b.profile, options: b.options, ...tmux }) : create.mutate({ ...b, ...(tmux ? { tmux } : {}) }))} />
     </>
   )
 }

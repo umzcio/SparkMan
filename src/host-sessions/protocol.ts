@@ -165,7 +165,7 @@ export type AgentEvent =
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
   | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean; /** names of the pictures in it, which are asked for like those of a message */ pictures?: string[] }
   | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string; /** what can be allowed for good along with it */ always?: AlwaysAllow }
-  | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny'; /** it won't be asked again */ always?: boolean }
+  | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny'; /** it won't be asked again */ always?: boolean; /** answered in another program, and what the answer was isn't known here */ elsewhere?: boolean }
   | { kind: 'mode'; mode: HostMode }
   | { kind: 'status'; state: SessionState }
   | { kind: 'turn_end'; costUsd: number; durationMs: number; isError: boolean; numTurns: number; /** somebody stopped it */ stopped?: boolean; /** Codex: tokens used by the thread so far (no dollar cost on a ChatGPT plan) */ tokens?: number }
@@ -248,6 +248,8 @@ export interface SessionSummary extends Listed {
   profile?: string
   /** Claude: the tmux window it was taken over from */
   tmux?: TmuxWindow
+  /** Codex: the tmux window it is open in as well (only in the list) */
+  window?: TmuxWindow
   /** Claude: its conversation went on in a terminal, so what is kept here is out of date */
   inTerminal?: boolean
   /** Claude: sent to tmux, and not seen running there yet */
@@ -393,6 +395,8 @@ export interface CreateSessionBody {
   profile?: string
   /** omp: the model to start with */
   model?: string
+  /** Codex: open it in a tmux session of its own as well, by this name or the folder's */
+  tmux?: { name?: string }
 }
 
 /** Claude: a new session in a tmux session of its own. */
@@ -581,6 +585,8 @@ export interface HealthResponse {
   allowBypass: boolean
   /** Claude: sessions can look things up in SparkMan */
   lookups?: boolean
+  /** Codex: sessions can be open in tmux and here at the same time */
+  windows?: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string
   /** Claude: they can, but the administrator should look at this */

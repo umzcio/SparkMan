@@ -71,6 +71,10 @@ export interface HostSession {
   pluginAction(id: string, action: PluginActionBody['action']): Promise<void>
   /** what the list shows of a session at work */
   readonly activity: { asks: boolean; /** when its process started; null without one */ since: number | null; /** what it runs in the background */ tasks: number }
+  /** gets the conversation ready to be opened in another program too, and says what it is called there; left out by an agent that can't */
+  share?(): Promise<string>
+  /** it has another title now */
+  renamed?(): void
   /** end its process (it must be idle), so that something else can go on with the conversation */
   release(): Promise<void>
   close(): void

@@ -1,0 +1,23 @@
+# systemd unit for Codex as a service of its own, which SparkMan's Codex page and Codex windows in tmux share
+# (deploy/install.sh installs it when it finds Codex: as a system unit when run as root, else as a user unit).
+# SparkMan can restart without ending what Codex is doing; restarting this one does end it.
+# %t is /run for a system unit and the user's runtime folder for a user unit; nobody else can open the socket.
+[Unit]
+Description=Codex for SparkMan (codex app-server)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=HOME=%h
+Environment=PATH=@PATH@
+RuntimeDirectory=sparkman-codex
+RuntimeDirectoryMode=0700
+ExecStart=@CODEX@ app-server --listen unix://%t/sparkman-codex/codex.sock
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=@WANTED@

@@ -23,14 +23,16 @@ function useLocalModels(open: boolean) {
   return { models, model, setModel }
 }
 
-const WHERE = 'sparkman.new-session-in'
+const WHERE = { claude: 'sparkman.new-session-in', codex: 'sparkman.new-session-in.codex', omp: 'sparkman.new-session-in.omp' }
 
 export function NewSessionDialog({
-  open, onOpenChange, defaultCwd, sandboxOff, sandboxNote, creating, onCreate,
+  open, onOpenChange, defaultCwd, windows = false, sandboxOff, sandboxNote, creating, onCreate,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   defaultCwd: string
+  /** Codex: it can be open in tmux and here at the same time */
+  windows?: boolean
   /** why commands can't run in a sandbox on the host */
   sandboxOff?: string
   /** they can, but somebody should look at this */
@@ -52,7 +54,9 @@ export function NewSessionDialog({
   const [fallback, setFallback] = useState<FallbackModel | 'none'>('none')
   const [sandbox, setSandbox] = useState(false)
   const [dirs, setDirs] = useState('')
-  const [tmux, setTmux] = useState(() => provider.features.terminals && localStorage.getItem(WHERE) === 'tmux')
+  const inTmux = provider.features.terminals || windows
+  const [picksTmux, setTmux] = useState(() => localStorage.getItem(WHERE[provider.id]) === 'tmux')
+  const tmux = inTmux && picksTmux
   const [name, setName] = useState('')
   const folder = cwd.trim().split('/').filter(Boolean).at(-1) ?? ''
   useEffect(() => {
@@ -133,7 +137,7 @@ export function NewSessionDialog({
             <Label htmlFor="session-cwd">Working directory</Label>
             <Input id="session-cwd" value={cwd} onChange={(e) => setCwd(e.target.value)} className="font-mono" spellCheck={false} />
           </div>
-          {provider.features.terminals && (
+          {inTmux && (
             <div className="flex flex-col gap-2">
               <Label id="session-where">Runs in</Label>
               <ToggleGroup
@@ -143,7 +147,7 @@ export function NewSessionDialog({
                 onValueChange={(v) => {
                   if (!v) return
                   setTmux(v === 'tmux')
-                  localStorage.setItem(WHERE, v)
+                  localStorage.setItem(WHERE[provider.id], v)
                 }}
                 aria-labelledby="session-where"
                 className="w-full"
@@ -153,7 +157,7 @@ export function NewSessionDialog({
               </ToggleGroup>
               {tmux && <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={folder || 'Name'} aria-label="Name of the tmux session" maxLength={40} spellCheck={false} />}
               <p className="text-xs text-muted-foreground">
-                {tmux ? 'You can use it here and in a terminal on the host at the same time. It goes on when SparkMan restarts.' : 'You can move it to tmux later. A restart of SparkMan ends what it is doing.'}
+                {tmux ? 'You can use it here and in a terminal on the host at the same time. It goes on when SparkMan restarts.' : windows ? 'You can open it in tmux later. It goes on when SparkMan restarts.' : 'You can move it to tmux later. A restart of SparkMan ends what it is doing.'}
               </p>
             </div>
           )}
@@ -174,7 +178,7 @@ export function NewSessionDialog({
           </div>
           {(!provider.features.localModels || efforts.length > 0) && <details className="group rounded-md border px-3 py-2 text-sm">
             <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-3">
-              Advanced — {tmux ? 'effort, fallback model, directories' : provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
+              Advanced — {tmux && provider.features.fallbackModel ? 'effort, fallback model, directories' : provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
             </summary>
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">

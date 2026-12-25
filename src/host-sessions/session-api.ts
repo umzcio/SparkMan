@@ -98,6 +98,8 @@ export function createSessionApi(base: string) {
     cancelTake: (id: string) => post<{ ok: true }>(`/terminals/${id}/cancel`, {}),
     subagents: (id: string) => call<SubagentInfo[]>(`/terminals/${id}/subagents`),
     terminalCommand: (id: string) => call<{ command: string }>(`/sessions/${id}/terminal`),
+    /** Codex: open it in tmux as well */
+    openWindow: (id: string) => post<TmuxWindow>(`/sessions/${id}/window`, {}),
     toTerminal: (id: string) => post<TmuxWindow>(`/sessions/${id}/terminal`, {}),
     transcript: (id: string, agent?: string) => call<TranscriptDetail>(transcriptPath(id, agent)),
     transcriptStreamUrl: (id: string, agent: string | undefined, after: number) => `${base}${transcriptPath(id, agent)}/stream?after=${after}`,

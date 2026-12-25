@@ -77,7 +77,8 @@ import type { Terminals } from './claude/terminals.ts'
 import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { mountFiles } from './host-sessions/file-routes.ts'
-import { BusyError, UnsupportedError } from './host-sessions/host-session.ts'
+import { BusyError, UnsupportedError, type HostSession } from './host-sessions/host-session.ts'
+import type { CodexWindows } from './codex/windows.ts'
 import type { Line } from './host-sessions/lines.ts'
 import { marksError } from './host-sessions/marks.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
@@ -101,6 +102,8 @@ export interface AppConfig {
   claudeModels?: ModelFacts
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
+  /** Codex runs as a service of its own: its sessions can be opened in tmux, too */
+  codexWindows?: CodexWindows
   /** omp on the host (/api/omp), and the models it can use right now */
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]> }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
@@ -148,11 +151,17 @@ interface AgentRoutes {
   canFork: boolean
   /** what a new session can start with, where that has to be picked */
   models?: () => Promise<ModelOption[]>
+  /** its sessions can be open in tmux and here at the same time */
+  windows?: CodexWindows
 }
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: false }
 const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: false }
+
+/** What is wrong with the name for a new session; null also when there is none. */
+const nameError = (name: unknown): string | null =>
+  name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > MAX_TITLE || /\p{Cc}/u.test(name)) ? `A name has 1 to ${MAX_TITLE} characters` : null
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
@@ -386,11 +395,12 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
+    const { models, windows } = agent
     const sandbox = async (): Promise<SandboxState> => (base === '/api/claude' && (await cfg.sandbox?.())) || {}
     const lookups = () => base === '/api/claude' && cfg.lookups?.() === true
     app.get(`${base}/health`, async (c) => {
       const { off, note } = await sandbox()
-      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, ...(lookups() ? { lookups: true } : {}), sandboxOff: off, sandboxNote: note })
+      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, ...(lookups() ? { lookups: true } : {}), ...(windows ? { windows: true } : {}), sandboxOff: off, sandboxNote: note })
     })
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
@@ -403,7 +413,6 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     }
     const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
 
-    const { models } = agent
     if (models) app.get(`${base}/models`, async (c) => c.json<ModelOption[]>(await models()))
 
     app.post(`${base}/marks/:id`, async (c) => {
@@ -427,10 +436,12 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof BusyError ? 409 : 500)
       }
       store.rename(id, name)
+      if (store.has(id)) store.get(id)?.renamed?.()
       return c.json({ ok: true })
     })
 
-    app.get(`${base}/sessions`, (c) => {
+    app.get(`${base}/sessions`, async (c) => {
+      await windows?.look()
       const open = new Set(terminals?.list().map((t) => t.id))
       if (terminals) store.yieldTo(terminals.open())
       return c.json(
@@ -442,8 +453,10 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             const subagents = since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
             const line = store.lineOf(x.id)
             const working = x.state === 'running'
+            const window = windows?.of(x.threadId)
             return {
               ...x,
+              ...(window ? { window } : {}),
               ...(asks ? { asks } : {}),
               ...(subagents ? { subagents } : {}),
               ...(working && line.wroteAt ? { since: line.wroteAt } : {}),
@@ -473,9 +486,35 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
       if (noSandbox) return c.json({ error: `The sandbox isn’t available: ${noSandbox}` }, 400)
       if (body.options?.lookupOnly && !lookups()) return c.json({ error: 'Nothing can be looked up in SparkMan here.' }, 400)
-      const session = store.create(body)
-      return c.json(session.summary, 201)
+      const { tmux, ...rest } = body
+      const badName = tmux === undefined ? null : windows ? nameError(tmux?.name) : 'Sessions can’t be opened in tmux from here.'
+      if (badName) return c.json({ error: badName }, 400)
+      if (!tmux || !windows) return c.json(store.create(rest).summary, 201)
+      try {
+        await windows.check()
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, 409)
+      }
+      const session = store.create(rest)
+      const name = tmux.name?.trim() || path.basename(session.summary.cwd) || 'codex'
+      store.rename(session.id, name)
+      try {
+        const window = await openWindow(session, name)
+        return c.json({ ...session.summary, window }, 201)
+      } catch (err) {
+        // nothing was said in it, and nobody has seen it
+        store.marks.set(session.id, { hidden: true })
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof BusyError ? 409 : 500)
+      }
     })
+
+    /** Opens a session in tmux as well; it stays open here. */
+    const openWindow = async (session: HostSession, name: string): Promise<TmuxWindow> => {
+      if (!windows || !session.share) throw new UnsupportedError('Opening a session in tmux')
+      const { cwd } = session.summary
+      if (!isDirectory(cwd)) throw new BusyError(`Its folder is gone: ${cwd}`)
+      return windows.open(await session.share(), name, cwd)
+    }
 
     /**
      * The session as it is now: with what was said in a terminal meanwhile, and refused while a terminal has it.
@@ -606,6 +645,13 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       },
     })
 
+    if (windows) {
+      app.post(
+        `${base}/sessions/:id/window`,
+        withSession(async (c, session) => c.json<TmuxWindow>(await openWindow(session, session.summary.title))),
+      )
+    }
+
     app.post(
       `${base}/sessions/:id/permissions/:requestId`,
       withSession(async (c, session) => {
@@ -673,7 +719,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           const { cwd, mode, profile, options, name } = await readBody<StartInTmuxBody>(c)
           const wrong = cannotStart({ cwd, mode, profile, options })
           if (wrong) return c.json({ error: wrong }, 400)
-          if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > MAX_TITLE || /\p{Cc}/u.test(name))) return c.json({ error: `A name has 1 to ${MAX_TITLE} characters` }, 400)
+          const badName = nameError(name)
+          if (badName) return c.json({ error: badName }, 400)
           const login = profile ?? profiles?.list()[0]?.name
           if (!login) return c.json({ error: 'Nobody is signed in to Claude Code on this host.' }, 400)
           const { effort, fallbackModel, additionalDirectories } = options ?? {}
@@ -977,7 +1024,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
-  if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, CODEX_ROUTES)
+  if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)

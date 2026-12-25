@@ -8,7 +8,7 @@ export interface Row {
   profile?: string
   /** it can be written to in a terminal, runs here, or has ended */
   where: 'terminal' | 'here' | 'ended'
-  /** the tmux session it runs in */
+  /** the tmux session it runs in, or is open in as well */
   tmux?: string
   state: 'needs' | 'working' | 'recent'
   /** Claude itself is at work: not only something it started */
@@ -52,6 +52,7 @@ export function toRows(terminals: TerminalSession[], own: SessionSummary[], past
         cwd: s.cwd,
         ...(s.profile ? { profile: s.profile } : {}),
         where: 'here',
+        ...(s.window ? { tmux: s.window.session } : {}),
         state: s.asks ? 'needs' : s.state === 'running' || s.subagents ? 'working' : 'recent',
         busy: s.state === 'running',
         at: s.asks ? (s.line?.at ?? s.updatedAt) : s.state === 'running' ? (s.since ?? s.updatedAt) : s.updatedAt,

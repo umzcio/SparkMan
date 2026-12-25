@@ -1,11 +1,14 @@
 import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
 
+/** `elsewhere`: in a terminal, and with what answer isn't known */
+export type Resolution = 'allow' | 'deny' | 'elsewhere'
+
 export type TranscriptItem =
   | { type: 'user'; key: string; text: string; uuid?: string; images?: number; pictures?: string[]; files?: AttachedFile[]; rewound?: boolean; at?: number }
   | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean; /** when all of it was there, by the host's clock */ at?: number }
   | { type: 'thinking'; key: string; text: string }
   | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean; pictures?: string[] }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
-  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; always?: AlwaysAllow; resolution?: 'allow' | 'deny'; /** allowed for good */ remembered?: boolean }
+  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; always?: AlwaysAllow; resolution?: Resolution; /** allowed for good */ remembered?: boolean }
   | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number; at?: number }
   | { type: 'error'; key: string; message: string }
   | { type: 'notice'; key: string; level: NoticeLevel; source: string; text: string }
@@ -124,7 +127,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
     case 'permission_request':
       return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId, always: ev.always })
     case 'permission_resolved':
-      return { ...v, items: v.items.map((i) => (i.type === 'permission' && i.requestId === ev.requestId ? { ...i, resolution: ev.behavior, ...(ev.always ? { remembered: true } : {}) } : i)) }
+      return { ...v, items: v.items.map((i) => (i.type === 'permission' && i.requestId === ev.requestId ? { ...i, resolution: ev.elsewhere ? 'elsewhere' : ev.behavior, ...(ev.always ? { remembered: true } : {}) } : i)) }
     case 'mode':
       return { ...v, mode: ev.mode }
     case 'model':

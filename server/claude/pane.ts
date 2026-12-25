@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto'
 import { EFFORTS, type ClaudeMode, type Effort, type TerminalKey, type TerminalOption, type TerminalScreen } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
+import type { Tmux } from '../host-sessions/tmux.ts'
 
 /** A permission mode that a window doesn't go through: which ones it does depends on the model, and on how wide it was at its start. */
 export class NotOfferedError extends BusyError {}
-
-export type Tmux = (args: string[], input?: string) => Promise<string>
 
 interface Line {
   text: string

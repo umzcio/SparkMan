@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, utimesSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
@@ -6,7 +5,8 @@ import type { ClaudeMode, Effort, EventEnvelope, StartInTmuxBody, SubagentInfo, 
 import { splitFiles } from '../host-sessions/files.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
-import { NotOfferedError, Pane, type PaneScreen, type Tmux } from './pane.ts'
+import { newWindow, runTmux, SHELL, type Tmux } from '../host-sessions/tmux.ts'
+import { NotOfferedError, Pane, type PaneScreen } from './pane.ts'
 import { byCall, readPicture } from './pictures.ts'
 import type { ClaudeProfiles } from './profiles.ts'
 import { TranscriptFeed } from './transcript.ts'
@@ -57,13 +57,7 @@ export const HOST: TerminalHost = {
       return false
     }
   },
-  tmux: (args, input) =>
-    new Promise((resolve, reject) => {
-      const child = execFile('tmux', args, { timeout: 5000 }, (err, stdout, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout.trimEnd())))
-      // it can be gone before it has read anything
-      child.stdin?.on('error', () => undefined)
-      child.stdin?.end(input ?? '')
-    }),
+  tmux: runTmux,
 }
 
 /** The file Claude Code keeps per running process in `<config folder>/sessions`. */
@@ -203,7 +197,6 @@ const startingIn = (session: string) => `Claude Code is starting in tmux ${sessi
 /** Always said: without it, the mode is the one in the person's own settings, which can ask less than the one picked here. */
 const modeFlag = (mode: ClaudeMode) => `--permission-mode ${mode === 'default' ? 'manual' : mode}`
 
-const SHELL = /^-?(?:bash|zsh|fish|sh|dash)$/
 /** a shell can take a moment to run what was typed; after that, one that waits at its prompt again means that nothing runs */
 const LAUNCH_MS = 6000
 /** and how long a message waits for that */
@@ -768,13 +761,7 @@ export class Terminals {
       const [name, program, folder] = (await this.host.tmux(['display-message', '-p', '-t', s.tmux.pane, '#{session_name}\n#{pane_current_command}\n#{pane_current_path}']).catch(() => '')).split('\n')
       if (name && SHELL.test(program ?? '') && folder === s.cwd) return { session: name, pane: s.tmux.pane }
     }
-    // started from here, tmux itself would end with this service: only use one that is there already
-    const taken = new Set((await this.host.tmux(['list-sessions', '-F', '#{session_name}']).catch(() => '')).split('\n').filter(Boolean))
-    if (taken.size === 0) throw new BusyError('tmux isn’t running on this host. Start it, or start the session yourself in a terminal.')
-    const base = (s.tmux?.session ?? s.title).replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'claude'
-    let name = base
-    for (let n = 2; taken.has(name); n++) name = `${base}-${n}`
-    return { session: name, pane: await this.host.tmux(['new-session', '-d', '-P', '-F', '#{pane_id}', '-s', name, '-c', s.cwd]) }
+    return newWindow(this.host.tmux, s.tmux?.session ?? s.title, s.cwd, 'claude')
   }
 
   /** How a shell starts Claude Code as a profile. */

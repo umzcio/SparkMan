@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { FakePane, type FakeModel } from './fake-pane.ts'
-import { Pane, pieces, readModelMenu, readScreen, typeable, type Tmux } from './pane.ts'
+import { Pane, pieces, readModelMenu, readScreen, typeable } from './pane.ts'
+import type { Tmux } from '../host-sessions/tmux.ts'
 
 const RULE = '─'.repeat(80)
 const FAINT = '\u001b[2m'

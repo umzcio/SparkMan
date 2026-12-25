@@ -29,10 +29,11 @@ import { LogStore } from './fleet/logs.ts'
 import { GatewayDb } from './gateway/store.ts'
 import { FleetService } from './fleet/service.ts'
 import { createSshRunner } from './fleet/ssh.ts'
-import { createFakeAppServer } from './codex/fake-app-server.ts'
+import { createFakeAppServer, createFakeCodexTmux } from './codex/fake-app-server.ts'
 import { CodexHost } from './codex/host.ts'
-import { spawnAppServer } from './codex/rpc.ts'
+import { connectAppServer, spawnAppServer } from './codex/rpc.ts'
 import { CodexSession } from './codex/session.ts'
+import { CodexWindows } from './codex/windows.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
 import { createOmpHost, gatewayKey } from './omp/host.ts'
 import { toOption } from './omp/models.ts'
@@ -107,7 +108,15 @@ const claudeModels = createModelFacts({ queryFn, profiles: claudeProfiles, cwd: 
 
 // Codex on the host: one shared `codex app-server`, sessions stored next to Claude's
 const codexBin = env.SPARKMAN_CODEX === '0' ? null : fake ? 'fake' : findBinary(env.SPARKMAN_CODEX_BIN ?? 'codex')
-const codexHost = codexBin ? new CodexHost(fake ? createFakeAppServer({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : () => spawnAppServer(codexBin)) : null
+// a service of its own (deploy/sparkman-codex.service) goes on without SparkMan, and windows in tmux use it too
+const codexSocket = codexBin && !fake ? env.SPARKMAN_CODEX_SOCKET || null : null
+const fakeCodex = fake ? createFakeAppServer({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : null
+const codexHost = codexBin ? new CodexHost(fakeCodex ?? (codexSocket ? () => connectAppServer(codexSocket) : () => spawnAppServer(codexBin)), { shared: fake || codexSocket !== null }) : null
+const codexWindows = fakeCodex
+  ? new CodexWindows({ socket: '/run/sparkman-codex/codex.sock', tmux: createFakeCodexTmux(fakeCodex), stayMs: 300, freshMs: 200 })
+  : codexSocket
+    ? new CodexWindows({ socket: codexSocket, bin: env.SPARKMAN_CODEX_BIN })
+    : undefined
 const codexStore = codexHost
   ? new SessionStore({
       dir: path.join(dataDir, 'codex'),
@@ -115,9 +124,18 @@ const codexStore = codexHost
       defaultCwd,
       defaultMode: 'auto',
       allowBypass,
-      factory: (summary, events, hooks) => new CodexSession(summary, events, { ...hooks, host: codexHost, allowBypass, model: env.SPARKMAN_CODEX_MODEL || undefined }),
+      factory: (summary, events, hooks) =>
+        new CodexSession(summary, events, { ...hooks, host: codexHost, allowBypass, model: env.SPARKMAN_CODEX_MODEL || undefined, window: () => codexWindows?.of(summary.threadId)?.session }),
     })
   : null
+if (codexHost?.shared && codexStore) {
+  // one that is at work in a window, or was when SparkMan ended, goes on here as well
+  codexHost.onThread = (threadId) => {
+    const known = codexStore.list().find((s) => s.threadId === threadId)
+    if (known) (codexStore.get(known.id) as CodexSession | null)?.follow().catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
+  }
+  codexHost.rpc().catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
+}
 // Live fleet (phase 2): only with a site config (/etc/sparkman/fleet.json); fake/e2e runs keep the simulator.
 const fleetCfg = fake || env.SPARKMAN_FLEET === '0' ? null : loadFleetConfig()
 const fleetDir = env.SPARKMAN_FLEET_DB_DIR ?? path.join(os.homedir(), '.sparkman')
@@ -202,14 +220,14 @@ const ompStore: SessionStore | null = ompHost
   : null
 const omp = ompHost && ompStore ? { store: ompStore, models: async () => (await ompHost.models()).map(toOption) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(omp ? { omp } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
   console.log(`  data: ${dataDir}   default cwd: ${defaultCwd}   bypass mode: ${allowBypass ? 'ENABLED' : 'disabled'}`)
   console.log(`  claude profiles: ${claudeProfiles.list().map((p) => p.name).join(', ')}`)
   if (!fake) console.log(`  claude: ${claudeBin() ?? 'the one inside the SDK (no claude on PATH; set SPARKMAN_CLAUDE_BIN)'}`)
-  console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}`)
+  console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}${codexSocket ? `, as a service at ${codexSocket}` : ''}`)
   console.log(`  omp: ${ompHost ? `${ompHost.version} (${ompBin ?? 'fake'})` : ompBin ? 'can’t be used' : 'not found (set SPARKMAN_OMP_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)

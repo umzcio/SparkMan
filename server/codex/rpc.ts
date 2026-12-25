@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 import readline from 'node:readline'
+import { WebSocket } from 'ws'
 
 /** One JSON-RPC message on the `codex app-server` stdio channel (newline-delimited JSON, no "jsonrpc" field). */
 export interface RpcMessage {
@@ -56,6 +58,48 @@ export function spawnAppServer(bin = 'codex', args: string[] = []): CodexTranspo
   }
 }
 
+/** A `codex app-server --listen unix://PATH` that runs on its own: other programs can be connected to it as well. */
+export function connectAppServer(socket: string): CodexTransport {
+  // no compression: Codex doesn't offer any
+  const ws = new WebSocket('ws://localhost/', { createConnection: () => net.connect(socket), perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 })
+  const onMsg: ((m: RpcMessage) => void)[] = []
+  const onEnd: ((r: string) => void)[] = []
+  const early: string[] = []
+  let ended = false
+  const end = (reason: string) => {
+    if (ended) return
+    ended = true
+    for (const fn of onEnd) fn(reason)
+  }
+  ws.on('open', () => {
+    for (const msg of early.splice(0)) ws.send(msg)
+  })
+  ws.on('message', (data) => {
+    let msg: RpcMessage
+    try {
+      msg = JSON.parse(String(data)) as RpcMessage
+    } catch {
+      return
+    }
+    for (const fn of onMsg) fn(msg)
+  })
+  ws.on('error', (err: NodeJS.ErrnoException) => end(err.code === 'ENOENT' || err.code === 'ECONNREFUSED' ? NOT_RUNNING : err.message))
+  ws.on('close', () => end('The connection to Codex’s service was lost.'))
+  return {
+    send: (msg) => {
+      if (ended) return
+      const line = JSON.stringify(msg)
+      if (ws.readyState === WebSocket.OPEN) ws.send(line)
+      else early.push(line)
+    },
+    onMessage: (fn) => onMsg.push(fn),
+    onClose: (fn) => onEnd.push(fn),
+    close: () => ws.close(),
+  }
+}
+
+const NOT_RUNNING = 'Codex’s service isn’t running on this host. Start it with: systemctl start sparkman-codex'
+
 export class RpcError extends Error {
   readonly code: number
   constructor(code: number, message: string) {
@@ -64,7 +108,8 @@ export class RpcError extends Error {
   }
 }
 
-type ServerRequestHandler = (method: string, params: unknown) => Promise<unknown>
+/** `id`: what `serverRequest/resolved` calls it */
+type ServerRequestHandler = (method: string, params: unknown, id: number | string) => Promise<unknown>
 
 /** Request/response correlation plus notification and server-request dispatch over a transport. */
 export class RpcClient {
@@ -124,6 +169,10 @@ export class RpcClient {
     this.requestHandler = fn
   }
 
+  onClose(fn: (reason: string) => void): void {
+    this.transport.onClose(fn)
+  }
+
   close(): void {
     this.transport.close()
   }
@@ -137,7 +186,7 @@ export class RpcClient {
         this.transport.send({ id, error: { code: -32601, message: `Unhandled request ${msg.method}` } })
         return
       }
-      handler(msg.method, msg.params).then(
+      handler(msg.method, msg.params, id).then(
         (result) => this.transport.send({ id, result }),
         (err: unknown) => this.transport.send({ id, error: { code: err instanceof RpcError ? err.code : -32603, message: err instanceof Error ? err.message : String(err) } }),
       )
