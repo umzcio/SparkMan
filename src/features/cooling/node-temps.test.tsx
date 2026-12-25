@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClientProvider, type SparkManClient } from '@/api/client'
 import type { FleetNode, FleetTemps, NodeTemps } from '@/api/types'
@@ -109,7 +109,8 @@ describe('NodeTempsCard', () => {
     expect(read()).toEqual(['80 °C', 'Oct 8, 15:12'])
     client.getTemperatures.mockResolvedValue(later(2))
     await act(() => queries.invalidateQueries())
-    expect(read()).toEqual(['76 °C', 'avg 75°'])
+    // the new readings are drawn a moment after they are there
+    await waitFor(() => expect(read()).toEqual(['76 °C', 'avg 75°']))
   })
 
   it('follows the unit on screen', async () => {
