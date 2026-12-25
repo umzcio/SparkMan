@@ -360,6 +360,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Launchers: when the engine key can't be written on a Spark, the start says which folder is in the way and whose it is,
+  instead of only "exit 1". Docker leaves such a folder behind when a container mounts a key file that isn't there, for
+  example on the second Spark of a launcher: SparkMan writes the key on the first one only.
 - Claude: a session in tmux where somebody goes back through earlier messages with the arrow keys can be written to from
   the page. It was shown as if something was open in the window that had to be closed first.
 - Claude, Codex: what is typed right after a saved prompt or an earlier message came into the box stays in order. On a

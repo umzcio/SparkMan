@@ -161,6 +161,8 @@ started itself; a server started by hand shows up as "discovered" with no capabi
    that carry it. With `engineKey` on, SparkMan makes a key, writes it (0600) on the head at each start and passes
    its path to the start script as `SPARKMAN_ENGINE_KEY_FILE`; the script hands that file to the engine (its key-file
    flag, or read into its key setting inside the script; never put the key itself in a file in the recipe folder).
+   Only the head has that file: a multi-node script mounts it into the head's container only. On a node without it,
+   Docker makes a folder of root's in its place, and a later launcher with its head there can't write its key.
    SparkMan's polls, the gateway and the benches then send it. Clients use the gateway with a gateway key; nothing
    outside SparkMan needs the engine key. **New engine key…** in the launcher's menu replaces it (while stopped).
 2. Stop the hand-started server (the recipe's `stop.sh`), then start the model **from the launcher**. Check the

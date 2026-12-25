@@ -1,7 +1,7 @@
 // @vitest-environment node
-import type { ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -122,6 +122,35 @@ describe('engine keys', () => {
     expect(JSON.stringify(m.launchers.list())).not.toContain(key)
     expect(JSON.stringify(m.list())).not.toContain(key)
     expect(JSON.stringify(activity.mock.calls)).not.toContain(key)
+  })
+
+  it('writes the key where the start script reads it, and says what is in the way when it can’t', async () => {
+    const { m, keys, sh } = setup()
+    const l = m.launchers.create(KEYED)
+    await m.startLauncher(l.id)
+    const script = sh.mock.calls.find((c) => c[2]?.input?.includes('setsid'))![2]!.input!
+    const key = keys.read(l.id)!
+    const home = path.dirname(tmp())
+    mkdirSync(path.join(home, 'serve'))
+    writeFileSync(path.join(home, 'serve/serve.sh'), 'cp "$SPARKMAN_ENGINE_KEY_FILE" ./seen.part && mv ./seen.part ./seen\n')
+    const run = () => spawnSync('bash', ['-s'], { input: script, env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8' })
+    const file = path.join(home, `.cache/sparkman/keys/${l.id}.key`)
+
+    expect(run()).toMatchObject({ status: 0, stdout: 'started\n' })
+    await vi.waitFor(() => expect(readFileSync(path.join(home, 'serve/seen'), 'utf8')).toBe(`${key}\n`))
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(statSync(path.dirname(file)).mode & 0o777).toBe(0o700)
+
+    // what Docker leaves behind for a mounted file that wasn't there
+    rmSync(file)
+    mkdirSync(file)
+    rmSync(path.join(home, 'serve/seen'))
+    await vi.waitFor(() => expect(existsSync(path.join(home, `.cache/sparkman/launch/${l.id}.exit`))).toBe(true))
+    const blocked = run()
+    expect(blocked.status).toBe(3)
+    expect(blocked.stdout).toContain(`${file} belongs to ${os.userInfo().username}. Docker makes such a folder`)
+    expect(blocked.stdout + blocked.stderr).not.toContain(key)
+    expect(existsSync(path.join(home, 'serve/seen'))).toBe(false)
   })
 
   it('negative control: a keyed engine whose key SparkMan lost refuses the polls (401), so the launcher never counts as serving', async () => {

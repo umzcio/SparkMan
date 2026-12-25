@@ -382,10 +382,15 @@ ${l.sudo ? `sudo -n true 2>/dev/null || { echo "$(id -un) can't sudo without a p
 if [ -s "$R/${l.id}.pid" ] && kill -0 -- -"$(cat "$R/${l.id}.pid")" 2>/dev/null; then echo running; exit 0; fi
 rm -f "$R/${l.id}.exit"
 ${l.model ? `export SPARKMAN_MODEL_DIR=${dirArg(l.model.dir)} SPARKMAN_MODEL_KEY=${shq(l.model.key)}` : ''}
-${key ? `( umask 077; mkdir -p ${KEYS}; chmod 700 ${KEYS}; rm -f ${keyFile}; cat > ${keyFile} <<'SPARKMAN_ENGINE_KEY'
+${key ? `if ! ( umask 077; mkdir -p ${KEYS} && chmod 700 ${KEYS} && rm -f ${keyFile} && cat > ${keyFile} ) 2>/dev/null <<'SPARKMAN_ENGINE_KEY'
 ${key}
 SPARKMAN_ENGINE_KEY
-)
+then
+  # usually Docker: for a mounted file that isn't there it makes a folder, and that and the ones above it belong to root
+  P=${keyFile}; [ -d "$P" ] || P=${KEYS}
+  echo "can't write the engine key on $(hostname -s): $P belongs to $(stat -c %U "$P" 2>/dev/null || echo nobody). Docker makes such a folder when a container mounts a key file that isn't there. Move it away and start again"
+  exit 3
+fi
 export SPARKMAN_ENGINE_KEY_FILE=${keyFile}` : ''}
 echo "=== $(date -u +%FT%TZ) SparkMan: start ${l.startScript} in $D" > "$R/${l.id}.log"
 setsid bash -c 'cd "$1" && ${l.sudo ? `sudo -n -H ${key ? 'env SPARKMAN_ENGINE_KEY_FILE="$SPARKMAN_ENGINE_KEY_FILE" ' : ''}` : ''}bash "./$2"; echo $? > "$3.exit"' _ "$D" ${shq(l.startScript)} "$R/${l.id}" >>"$R/${l.id}.log" 2>&1 </dev/null &
