@@ -199,6 +199,7 @@ export class OmpSession implements HostSession {
   private ending: string | null = null
   /** the omp that had it open in a terminal, which may not be quite gone */
   private left: number | null = null
+  private leftAt = 0
   /** the line of the window that is being read */
   private from: string | null = null
   /** omp's own record of the conversation, which has a name for every answer */
@@ -798,6 +799,7 @@ export class OmpSession implements HostSession {
       return
     }
     this.left = window && ending !== 'switched' ? window.pid : null
+    this.leftAt = Date.now()
     this.deps.host.windows?.at?.(this.id, null)
     this.window = null
     this.ending = null
@@ -813,11 +815,16 @@ export class OmpSession implements HostSession {
     else this.next()
   }
 
+  /** The omp whose window was closed a moment ago, and that is on its way out. */
+  get leaving(): number | null {
+    return Date.now() - this.leftAt < GONE_MS ? this.left : null
+  }
+
   /** Two at once would split the conversation: waits until the omp that had it open in a terminal has ended. */
   private async otherGone(): Promise<void> {
     const pid = this.left
-    this.left = null
     for (const until = Date.now() + GONE_MS; pid !== null && runs(pid) && Date.now() < until; ) await nap(50)
+    if (this.left === pid) this.left = null
   }
 
   /** Something was said in the terminal, or what was written here has arrived there. */

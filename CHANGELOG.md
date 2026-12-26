@@ -465,6 +465,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- omp: the first message in a fork of a session that is open in tmux goes to the fork. It went into the window of the
+  conversation the fork comes from.
 - **Models from the library start again when the library holds very large checksum lists.** SparkMan read every list whole and
   stopped with "maxBuffer length exceeded"; now only the names of weight files are read.
 - Antigravity: **Open in tmux** failed with "command too long" once many approvals were saved in its settings. The settings

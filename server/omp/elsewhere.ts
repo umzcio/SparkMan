@@ -46,8 +46,9 @@ export class OmpElsewhere {
     this.store = opts.store
     this.records = opts.records
     this.windows = opts.windows
-    this.windows.alias = (id) => idIn(this.store.list().find((s) => s.id === id)?.threadId)
-    this.windows.known = (name) => (this.store.has(name) ? undefined : this.store.list().find((s) => idIn(s.threadId) === name)?.id)
+    // a fork that hasn't begun yet has the file of the one it comes from, but not its window
+    this.windows.alias = (id) => idIn(this.store.list().find((s) => s.id === id && !s.forkAt)?.threadId)
+    this.windows.known = (name) => (this.store.has(name) ? undefined : this.store.list().find((s) => idIn(s.threadId) === name && !s.forkAt)?.id)
   }
 
   private ours(file: string): OmpSession | null {
@@ -68,8 +69,10 @@ export class OmpElsewhere {
 
   /** Those that SparkMan takes no part in. */
   private outside(fresh = false): OmpProcess[] {
-    return this.processes(fresh).filter(({ file }) => {
+    return this.processes(fresh).filter(({ file, pid }) => {
       const own = this.ours(file)
+      // its window was just closed, and it is on its way out
+      if (own?.leaving === pid) return false
       return !this.windows.has(own?.id ?? idIn(file)!) && !own?.inWindow && this.records.of(file)?.used === true
     })
   }
@@ -108,7 +111,7 @@ export class OmpElsewhere {
 
   /** Why a session can't be used here right now; null when it can. */
   holds(id: string): string | null {
-    const file = this.fileOf(id)
+    const file = this.store.list().find((s) => s.id === id)?.forkAt ? undefined : this.fileOf(id)
     return file && this.outside().some((p) => p.file === file) ? 'This session is open in a terminal on the host. Go on there, or take it over.' : null
   }
 

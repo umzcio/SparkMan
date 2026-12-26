@@ -163,6 +163,28 @@ it('forks after an answer, and leaves the other conversation as it is', async ()
   await wait(() => expect(sessionFiles()).toHaveLength(before[1] + 1))
 })
 
+it('forks one that is open in tmux, without a word of it getting into that window', async () => {
+  const { store, terminal, windows, get, call } = setup()
+  terminal.get('mine')!.type('make a plan')
+  const [s] = await wait(async () => {
+    const all = await get<SessionSummary[]>('/sessions')
+    expect(all).toMatchObject([{ state: 'idle', window: { session: 'mine' } }])
+    return all
+  })
+  const mine = store.get(s.id) as OmpSession
+  await approve(mine, 1)
+  const before = words(await get(`/sessions/${s.id}`))
+  const [at] = mine.allEvents().flatMap(({ event: e }) => (e.kind === 'checkpoint' ? [e.assistantUuid] : []))
+  const f = store.fork(s.id, at) as OmpSession
+  expect(windows.has(f.id)).toBe(false)
+  expect((await call(`/sessions/${f.id}/messages`, { text: 'another way' })).status).toBeLessThan(300)
+  await approve(f, 2)
+  expect(words(await get(`/sessions/${f.id}`)).filter((w) => w === 'another way')).toHaveLength(1)
+  expect(words(await get(`/sessions/${s.id}`))).toEqual(before)
+  expect(f.summary.threadId).not.toBe(mine.summary.threadId)
+  expect(await get<SessionSummary[]>('/sessions')).toEqual(expect.arrayContaining([expect.objectContaining({ id: s.id, window: expect.objectContaining({ session: 'mine' }) })]))
+})
+
 it('looks something up in SparkMan without asking, and stops a subagent', async () => {
   const { store, get } = setup()
   const s = store.create({ cwd: dir }) as OmpSession
