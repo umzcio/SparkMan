@@ -465,6 +465,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- **Models from the library start again when the library holds very large checksum lists.** SparkMan read every list whole and
+  stopped with "maxBuffer length exceeded"; now only the names of weight files are read.
 - Antigravity: **Open in tmux** failed with "command too long" once many approvals were saved in its settings. The settings
   for the start now go through a private file.
 - In dark mode the row under the pointer, or picked with the arrow keys, can be seen again in the search, in the saved prompts and

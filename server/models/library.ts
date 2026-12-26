@@ -217,6 +217,9 @@ export function sshRun(host: string, keyPath: string): Run {
 
 const CACHE_MS = 60_000
 
+/** of a hash list only the names that say whether a model is complete: a list of a million other files can have 150 MB */
+const WEIGHTS = `sed -nE '/\\.safetensors|[0-9]-of-[0-9]/s/^.{66}//p'`
+
 export class Library {
   readonly cfg: LibraryConfig
   private run: Run
@@ -245,7 +248,7 @@ export class Library {
   entries(): Promise<LibraryEntry[]> {
     return this.cached('index', async () => {
       const MARK = '@@sparkman-library@@'
-      const r = await this.run(`cd ${shq(this.cfg.sumsDir)} && cat INDEX.tsv && echo ${MARK} md && { cat ${shq(`${this.cfg.root}/INDEX.md`)} 2>/dev/null || true; } && for f in *.sha256; do echo "${MARK} list $f"; cat "$f"; done`)
+      const r = await this.run(`cd ${shq(this.cfg.sumsDir)} && cat INDEX.tsv && echo ${MARK} md && { cat ${shq(`${this.cfg.root}/INDEX.md`)} 2>/dev/null || true; } && for f in *.sha256; do echo "${MARK} list $f"; ${WEIGHTS} "$f"; done`)
       if (r.code !== 0) throw new Error(`library: cannot read the index (${r.stderr.trim() || `exit ${r.code}`})`)
       const parts = r.stdout.split(`${MARK} `)
       const index = parseIndex(parts[0])
@@ -256,7 +259,7 @@ export class Library {
         const head = part.slice(0, nl)
         const body = part.slice(nl + 1)
         if (head === 'md') md = body
-        else if (head.startsWith('list ')) lists.set(head.slice(5).replace(/\.sha256$/, ''), body.split('\n').filter(Boolean).map((l) => l.slice(66).replace(/^\.\//, '')))
+        else if (head.startsWith('list ')) lists.set(head.slice(5).replace(/\.sha256$/, ''), body.split('\n').filter(Boolean).map((l) => l.replace(/^\.\//, '')))
       }
       const partial = partialRows(md)
       const out = index.map((e) => ({ ...e, problem: lists.has(e.key) ? entryProblem(e, partial, lists.get(e.key)) : 'no hash list file' }))

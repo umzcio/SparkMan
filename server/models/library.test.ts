@@ -1,4 +1,8 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { indexProblem, keyOf, Library, missingShards, nodeDirFor, parseHashList, parseIndex, partialRows, pathOf, type LibraryConfig } from './library.ts'
 
@@ -86,7 +90,7 @@ describe('library reader', () => {
       stderr: '',
       stdout: cmd.includes('INDEX.tsv')
         ? `key\tpath\tfiles\tbytes\tmade_at\tsource\n${big}\tx\t3\t9\tt\tb\n${shards}\tx\t1\t9\tt\tb\nOrg__plain-partial\tx\t1\t1\tt\tb\nOrg__ok\tx\t1\t1\tt\tb\nOrg__nolist\tx\t1\t1\tt\tb\n@@sparkman-library@@ md\n${md}\n` +
-          `@@sparkman-library@@ list ${big}.sha256\n${A}  config.json\n@@sparkman-library@@ list ${shards}.sha256\n${A}  model-00001-of-00002.safetensors\n@@sparkman-library@@ list Org__plain-partial.sha256\n${A}  w.bin\n@@sparkman-library@@ list Org__ok.sha256\n${A}  w.bin\n`
+          `@@sparkman-library@@ list ${big}.sha256\nconfig.json\n@@sparkman-library@@ list ${shards}.sha256\nmodel-00001-of-00002.safetensors\n@@sparkman-library@@ list Org__plain-partial.sha256\nw.bin\n@@sparkman-library@@ list Org__ok.sha256\nw.bin\n`
         : '',
     })
     const lib = new Library(CFG, run)
@@ -100,5 +104,32 @@ describe('library reader', () => {
     })
     await expect(lib.entry(big)).rejects.toThrow(/partial download/)
     expect((await lib.entry('Org__ok')).key).toBe('Org__ok')
+  })
+
+  it('reads an index beside huge lists: only the names of weights come over', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'sparkman-library-'))
+    try {
+      const sums = path.join(root, 'sums')
+      mkdirSync(sums)
+      const row = (key: string) => `${key}\tx\t1\t1\tt\tb`
+      writeFileSync(path.join(sums, 'INDEX.tsv'), ['key\tpath\tfiles\tbytes\tmade_at\tsource', row('Org__whole'), row('Org__short'), row('Org__work'), ''].join('\n'))
+      writeFileSync(path.join(sums, 'Org__whole.sha256'), `${A}  config.json\n${A}  ./model-00001-of-00002.safetensors\n${A} *model-00002-of-00002.safetensors\n`)
+      writeFileSync(path.join(sums, 'Org__short.sha256'), `${A}  model-00001-of-00002.safetensors\n`)
+      writeFileSync(path.join(sums, 'Org__work.sha256'), Array.from({ length: 20_000 }, (_, i) => `${A}  part/${i}.json\n`).join(''))
+      let most = 0
+      const lib = new Library({ ...CFG, root, sumsDir: sums }, async (cmd) => {
+        const stdout = execFileSync('sh', ['-c', cmd], { encoding: 'utf8' })
+        most = Math.max(most, stdout.length)
+        return { code: 0, stdout, stderr: '' }
+      })
+      expect(Object.fromEntries((await lib.entries()).map((e) => [e.key, e.problem]))).toEqual({
+        Org__whole: null,
+        Org__short: 'a partial download: its list has 1 of 2 shards (model-*.safetensors)',
+        Org__work: null,
+      })
+      expect(most).toBeLessThan(1000)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
