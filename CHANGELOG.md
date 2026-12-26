@@ -32,6 +32,7 @@ match, and the commit is tagged `v<version>`.
   approval can also say **Don't ask again** for a command, until the session is closed there. The model is changed in the
   window, because Antigravity keeps it for all new sessions as well. What SparkMan doesn't know on the screen is left to
   the window. API: `tmux` in `POST /api/antigravity/sessions`, and `POST /api/antigravity/sessions/<id>/window`.
+- The menu heading above Claude, Codex, omp and Antigravity is **Agents** now, not Host.
 - Codex: a **`/` menu**, as on the other pages. `/compact` summarizes the conversation to make room, `/review` looks through the
   changes that aren't committed yet, or what you describe after it, and `/goal` lets Codex work, one turn after the other,
   until what you wrote is reached (`/goal pause`, `resume` and `clear` change it, and **Stop** holds it). Your Codex skills are

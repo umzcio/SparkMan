@@ -32,5 +32,5 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { label: 'Observe', items: [{ to: '/logs', label: 'Logs', icon: ScrollText }, { to: '/jobs', label: 'Jobs', icon: SquareTerminal }, { to: '/alerts', label: 'Alerts', icon: Bell }] },
   { label: 'Maintain', items: [{ to: '/updates', label: 'Updates', icon: PackageCheck }, { to: '/settings', label: 'Settings', icon: Settings }] },
-  { label: 'Host', items: [{ to: '/claude', label: 'Claude', icon: ClaudeIcon }, { to: '/codex', label: 'Codex', icon: CodexIcon }, { to: '/omp', label: 'omp', icon: OmpIcon }, { to: '/antigravity', label: 'Antigravity', icon: AntigravityIcon }] },
+  { label: 'Agents', items: [{ to: '/claude', label: 'Claude', icon: ClaudeIcon }, { to: '/codex', label: 'Codex', icon: CodexIcon }, { to: '/omp', label: 'omp', icon: OmpIcon }, { to: '/antigravity', label: 'Antigravity', icon: AntigravityIcon }] },
 ]
