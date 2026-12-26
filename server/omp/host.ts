@@ -41,15 +41,16 @@ export async function createOmpHost(opts: { bin: string; dir: string; sources: O
   const models = new OmpModels(sources)
   const home = env.HOME ?? os.homedir()
   const restricted = [...new Set([dir, ...opts.restricted, ...['.ssh', '.gnupg', '.aws', '.claude', '.codex', '.config/gh'].map((d) => path.join(home, d))])].filter((d) => existsSync(d))
-  return {
+  const host: OmpHost = {
     version: /\d+\.\d+\.\d+\S*/.exec(stdout)?.[0] ?? stdout.trim(),
     commands: COMMANDS,
     models: () => models.list(),
     prepare: async () => {
       const list = await models.list()
-      writeConfig(dir, sources, list, { restricted, tools: [ASK_TOOL.name] })
+      writeConfig(dir, sources, list, { restricted, tools: [ASK_TOOL.name, ...(host.lookups?.()?.tools ?? []).map((t) => t.name)] })
       return list
     },
     start: (s) => spawnOmp(bin, s, ompEnv(dir, env)),
   }
+  return host
 }

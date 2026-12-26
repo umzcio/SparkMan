@@ -1,9 +1,12 @@
-import { createFakeTmux } from '../host-sessions/fake-tmux.ts'
+import { readFileSync } from 'node:fs'
+import { createFakeTmux, type FakeProgram } from '../host-sessions/fake-tmux.ts'
 import type { Tmux } from '../host-sessions/tmux.ts'
 import sparkman from './bridge.ts'
+import { FakeOmpFile } from './fake-records.ts'
+import { idIn } from './records.ts'
 import type { OmpStart, OmpTransport } from './rpc.ts'
 import { ASK_TOOL } from './tools.ts'
-import type { OmpFrame, OmpMessage } from './types.ts'
+import type { HostTool, OmpFrame, OmpMessage } from './types.ts'
 
 type Handler = Parameters<Parameters<typeof sparkman>[0]['on']>[1]
 
@@ -15,16 +18,27 @@ export interface FakeOmpWindow {
   /** another conversation, `/new` */
   switch: () => void
   quit: () => void
+  /** what omp calls the conversation on its screen, once something was said in it */
+  session: () => string | undefined
 }
 
 /** The scripted omp in a window: the real bridge.ts runs in it, and hears what the script does as omp's own events. */
-export function createFakeOmpWindow(socket: string, start: (s: OmpStart) => OmpTransport, from: OmpStart, ended: () => void = () => undefined): FakeOmpWindow & { enter: () => void } {
+/** `env`: what tells the bridge where to be. */
+export function createFakeOmpWindow(env: Record<string, string>, start: (s: OmpStart) => OmpTransport, from: OmpStart, ended: () => void = () => undefined): FakeOmpWindow & { enter: () => void } {
   const omp = start(from)
   const handlers = new Map<string, Handler[]>()
   const timers: NodeJS.Timeout[] = []
   const asks = new Map<string, OmpFrame>()
   const calls = new Map<string, (f: OmpFrame) => void>()
-  let tool: { execute: (id: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ content: unknown[] }> } | null = null
+  const tools = new Map<string, { execute: (id: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ content: unknown[] }> }>()
+  let file = ''
+  const branch = () => {
+    try {
+      return FakeOmpFile.open(file).branch()
+    } catch {
+      return []
+    }
+  }
   let model = from.model
   let thinking: string = from.effort ?? 'low'
   let draft = ''
@@ -60,7 +74,7 @@ export function createFakeOmpWindow(socket: string, start: (s: OmpStart) => OmpT
     },
     modelRegistry: { refresh: async () => undefined },
     models: { resolve: (ref: string) => (ref.includes('/') ? { provider: ref.split('/')[0], id: ref.split('/').slice(1).join('/') } : undefined) },
-    sessionManager: { getSessionFile: () => from.resume ?? '/srv/omp/fake-session.jsonl', getSessionId: () => 'fake' },
+    sessionManager: { getSessionFile: () => file, getSessionId: () => idIn(file) ?? 'fake', getCwd: () => from.cwd, getBranch: branch },
     isIdle: () => !busy,
     hasPendingMessages: () => false,
     abort: () => void request('abort_and_restore_queue'),
@@ -79,14 +93,15 @@ export function createFakeOmpWindow(socket: string, start: (s: OmpStart) => OmpT
   sparkman(
     {
       on: (event: string, h: Handler) => void handlers.set(event, [...(handlers.get(event) ?? []), h]),
-      registerTool: (t: unknown) => (tool = t as typeof tool),
+      registerTool: (t) => void tools.set(String(t.name), t as { execute: (id: string, args: Record<string, unknown>) => Promise<{ content: unknown[] }> }),
       sendUserMessage: async (content: string | { type: string; text?: string }[]) => write(typeof content === 'string' ? content : (content.find((b) => b.type === 'text')?.text ?? '')),
       setModel: async (m: { provider: string; id: string }) => ((model = `${m.provider}/${m.id}`), true),
       setThinkingLevel: (l: string) => (thinking = l),
       getThinkingLevel: () => thinking,
       getCommands: () => [{ name: 'skill:greet', description: 'Say hello', source: 'skill' }],
     },
-    { SPARKMAN_OMP_WINDOW: socket, SPARKMAN_OMP_ASK: JSON.stringify(ASK_TOOL) },
+    { SPARKMAN_OMP_ASK: JSON.stringify(ASK_TOOL), ...env },
+    true,
   )
   const over = () => {
     timers.forEach(clearInterval)
@@ -120,7 +135,7 @@ export function createFakeOmpWindow(socket: string, start: (s: OmpStart) => OmpT
       writing = null
       tell('message_end', { message: f.message })
     } else if (f.type === 'host_tool_call') {
-      void tool!.execute(String(f.toolCallId), f.arguments as Record<string, unknown>).then((result) => omp.send({ type: 'host_tool_result', id: f.id, result }))
+      void tools.get(String(f.toolName))!.execute(String(f.toolCallId), f.arguments as Record<string, unknown>).then((result) => omp.send({ type: 'host_tool_result', id: f.id, result }))
     } else if (f.type === 'extension_ui_request' && f.approval) {
       asks.set(f.id!, f)
       const options = f.options as string[]
@@ -129,16 +144,20 @@ export function createFakeOmpWindow(socket: string, start: (s: OmpStart) => OmpT
       if (said.includes('approve in tmux')) setTimeout(() => approval(f.id!, 'local', 'once'), 900)
     } else tell(f.type, f)
   })
-  tell('session_start')
+  const settle = async (event: string) => {
+    file = ((await request('get_state')).data as { sessionFile: string }).sessionFile
+    tell(event)
+  }
+  void settle('session_start')
   return {
     type: write,
     approve: (how = 'once') => [...asks.keys()].forEach((id) => approval(id, 'local', how)),
     model: (ref) => (model = ref),
     switch: () => {
-      tell('session_switch')
-      over()
+      void request('new_session').then(() => settle('session_switch'))
     },
     quit,
+    session: () => (branch().some((e) => e.type === 'message') ? idIn(file) : undefined),
     enter: () => {
       const text = draft
       draft = ''
@@ -147,13 +166,30 @@ export function createFakeOmpWindow(socket: string, start: (s: OmpStart) => OmpT
   }
 }
 
-/** tmux for the simulator, with the scripted omp in its windows. */
-export function createFakeOmpTmux(start: (s: OmpStart) => OmpTransport, opened: (id: string, w: FakeOmpWindow) => void = () => undefined): Tmux {
-  return createFakeTmux('omp', (typed, ended) => {
-    const [, dir, id] = /^sh '?(.+)\/([\w-]+)\.sh'?$/.exec(typed) ?? []
-    if (!id) return null
-    const w = createFakeOmpWindow(`${dir}/${id}.sock`, start, { cwd: '/srv', model: 'sparkman/gpt-oss-120b' }, ended)
+/** tmux for the simulator, with the scripted omp in its windows. `hand`: one that somebody started there themselves. */
+export function createFakeOmpTmux(start: (s: OmpStart) => OmpTransport, opened: (id: string, w: FakeOmpWindow) => void = () => undefined, hand?: { session: string; cwd: string; folder: string; lookups: HostTool[] }): { tmux: Tmux; found: (pid: number) => string | undefined } {
+  const windows = new Map<number, FakeOmpWindow>()
+  const open = (id: string, pid: number, env: Record<string, string>, from: OmpStart, ended: () => void): FakeProgram => {
+    const w = createFakeOmpWindow(env, start, from, () => {
+      windows.delete(pid)
+      ended()
+    })
+    windows.set(pid, w)
     opened(id, w)
     return w
-  })
+  }
+  const model = 'sparkman/gpt-oss-120b'
+  const tmux = createFakeTmux(
+    'omp',
+    (typed, ended, pid) => {
+      const [, dir, id] = /^sh '?(.+)\/([\w-]+)\.sh'?$/.exec(typed) ?? []
+      if (!id) return null
+      const script = readFileSync(`${dir}/${id}.sh`, 'utf8')
+      const said = (what: string) => new RegExp(`${what} '?([^\\s']+)`).exec(script)?.[1]
+      const resume = said('--resume')
+      return open(id, pid, { SPARKMAN_OMP_WINDOW: `${dir}/${id}.sock`, SPARKMAN_OMP_LOOKUPS: /SPARKMAN_OMP_LOOKUPS='(.*)' \\/.exec(script)?.[1] ?? '[]' }, { cwd: said('cd') ?? '/', model: said('--model') ?? model, ...(resume ? { resume } : { id }) }, ended)
+    },
+    hand ? [{ session: hand.session, cwd: hand.cwd, runs: (ended, pid) => open(hand.session, pid, { SPARKMAN_OMP_WINDOWS: hand.folder, SPARKMAN_OMP_LOOKUPS: JSON.stringify(hand.lookups) }, { cwd: hand.cwd, model }, ended) }] : [],
+  )
+  return { tmux, found: (pid) => windows.get(pid)?.session() }
 }

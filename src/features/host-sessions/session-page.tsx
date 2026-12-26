@@ -49,7 +49,7 @@ import { useOutbox } from './use-outbox'
 
 const onError = (e: Error) => toast.error(e.message)
 
-function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; tmux?: TmuxWindow; /** Codex and omp: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
+function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; /** it asks as it is set up in its terminal */ ownRules?: boolean; tmux?: TmuxWindow; /** Codex and omp: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
   const { api, id, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
@@ -224,7 +224,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, o
                   <span className="truncate">Lookups only</span>
                 </span>
               ) : (
-                <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
+                <ModePicker mode={view.mode} own={ownRules && !setMode.isSuccess ? 'Its own rules' : undefined} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
               )}
               <PastSubagents agents={agents} onOpen={setAgentId} />
               {/* the name of one's own model can be long */}
@@ -318,7 +318,7 @@ function Pane({ sessionId, terminals, known, own, inWindow, past, allowBypass, w
   if (ended) return <PastPanel key={ended.id} session={ended} />
   // or one that just ended
   if (!own && features.terminals && (past.isPending || past.isPlaceholderData)) return <Skeleton className="h-full w-full" />
-  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={allowBypass} lookupOnly={own?.options.lookupOnly} tmux={own?.tmux} window={windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
+  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={allowBypass} lookupOnly={own?.options.lookupOnly} ownRules={own?.ownRules} tmux={own?.tmux} window={windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
 }
 
 const LIST = 'sparkman.session-list'

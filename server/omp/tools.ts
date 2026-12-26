@@ -114,10 +114,14 @@ export function readEditScript(script: string): { path: string; diff: string }[]
 
 const NAMES: Record<string, string> = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', grep: 'Grep', glob: 'Glob', task: 'Agent', todo: 'TodoWrite' }
 
+/** SparkMan's own lookups, as omp calls them and as the cards of all agents do. */
+export const LOOKUP = 'sparkman_'
+const lookupOf = (tool: string) => (tool.startsWith(LOOKUP) ? `mcp__sparkman__${tool.slice(LOOKUP.length)}` : null)
+
 /** A tool call of omp by the names the cards know. `i`: what the call is for, in the words of the model. */
 export function toCard(tool: string, args: Record<string, unknown>, cwd: string): { name: string; input: Record<string, unknown> } {
   const { i, ...rest } = args
-  const name = NAMES[tool] ?? tool.charAt(0).toUpperCase() + tool.slice(1)
+  const name = lookupOf(tool) ?? NAMES[tool] ?? tool.charAt(0).toUpperCase() + tool.slice(1)
   const why = str(i) ? { description: str(i) } : {}
   /** as the page can open it; addresses such as agent://1 stay as they are */
   const full = (p: string) => (/^(?:[a-z]+:\/\/|~)/i.test(p) ? p : path.resolve(cwd, p))

@@ -110,7 +110,7 @@ export interface AppConfig {
   /** what is used of Codex's plan */
   codexPlans?: (fresh: boolean) => Promise<PlanOfLogin[]>
   /** omp on the host (/api/omp), and the models it can use right now */
-  omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows }
+  omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
   antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
@@ -184,7 +184,7 @@ interface AgentRoutes {
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: true }
-const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: false }
+const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: true }
 const ANTIGRAVITY_ROUTES: AgentRoutes = { isMode: isAntigravityMode, canFork: false }
 
 /** What is wrong with the name for a new session; null also when there is none. */
@@ -1127,7 +1127,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows, elsewhere: cfg.codexElsewhere, plans: cfg.codexPlans })
-  if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows })
+  if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows, elsewhere: cfg.omp.elsewhere })
   if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows, elsewhere: cfg.antigravity.elsewhere })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)

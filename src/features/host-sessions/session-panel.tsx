@@ -224,7 +224,7 @@ function TasksTab({ sessionId, view }: { sessionId: string; view: SessionView })
                   <Bot className="size-3.5 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate font-medium">{t.description}</span>
                   <span className={cn('text-xs', TASK_CLS[t.status])}>{t.status}</span>
-                  {features.manageTasks && t.status === 'running' && (
+                  {(features.manageTasks || features.stopsTasks) && t.status === 'running' && (
                     <Button size="sm" variant="outline" className="h-6" onClick={() => stop.mutate(t.taskId)} disabled={stop.isPending}>
                       <Square />
                       Stop

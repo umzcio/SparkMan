@@ -27,12 +27,13 @@ afterEach(() => {
 function setup() {
   const terminal = new Map<string, FakeOmpWindow>()
   const inWindow: OmpFrame[] = []
-  const tmux = createFakeOmpTmux(createFakeOmp({ delayMs: 2, seen: (f) => inWindow.push(f) }).start, (id, w) => terminal.set(id, w))
+  const home = path.join(dir, 'omp')
+  const { tmux, found } = createFakeOmpTmux(createFakeOmp({ delayMs: 2, home, seen: (f) => inWindow.push(f) }).start, (id, w) => terminal.set(id, w))
   ends.push(() => terminal.forEach((w) => w.quit()))
   const sparkman = () => {
     const own: OmpFrame[] = []
-    const host = createFakeOmp({ seen: (f) => own.push(f) })
-    const windows = new OmpWindows({ dir: path.join(dir, 'w'), bin: '/opt/omp', env: { PATH: '/bin' }, bridge: '/srv/bridge.ts', tmux, freshMs: 0, tickMs: 5 })
+    const host = createFakeOmp({ home, seen: (f) => own.push(f) })
+    const windows = new OmpWindows({ dir: path.join(dir, 'w'), bin: '/opt/omp', env: { PATH: '/bin' }, bridge: '/srv/bridge.ts', tmux, found, freshMs: 0, tickMs: 5 })
     host.windows = windows
     const store = new SessionStore({ dir, defaultCwd: dir, defaultMode: 'ask', allowBypass: true, factory: (summary, events, hooks) => new OmpSession(summary, events, { ...hooks, host, allowBypass: true, filesDir: path.join(dir, 'files') }) })
     windows.follow = async (id) => {

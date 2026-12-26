@@ -1,11 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import path from 'node:path'
 import type { SessionSummary } from '../../src/host-sessions/protocol.ts'
 import { AgentWindows, quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
-import { Lines, type OmpStart, type OmpTransport } from './rpc.ts'
+import { Lines, OmpClient, type OmpStart, type OmpTransport } from './rpc.ts'
 import { ASK_TOOL } from './tools.ts'
-import type { OmpFrame } from './types.ts'
+import type { HostTool, OmpFrame } from './types.ts'
 
 export interface OmpWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs'> {
   /** where the sockets of the windows are, and what starts each one; only this user can look into it */
@@ -14,6 +14,23 @@ export interface OmpWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'f
   env: Record<string, string>
   /** the extension omp loads there */
   bridge: string
+  /** the lookups it can make through SparkMan */
+  lookups?: () => HostTool[]
+  /** what omp calls the conversation in the window whose shell is `pid`; without this, those are asked that SparkMan follows */
+  found?: (pid: number) => string | undefined
+}
+
+/** Whether a process is another one, or was started by it. */
+function within(pid: number, top: number): boolean {
+  for (let p = pid, n = 0; p > 1 && n < 20; n++) {
+    if (p === top) return true
+    try {
+      p = Number(/^PPid:\s+(\d+)/m.exec(readFileSync(`/proc/${p}/status`, 'utf8'))?.[1] ?? 0)
+    } catch {
+      return false
+    }
+  }
+  return false
 }
 
 /** what a terminal is told about by its own environment */
@@ -28,6 +45,12 @@ export class OmpWindows extends AgentWindows {
   private readonly own: OmpWindowsOptions
   /** a window has come up, or was there before SparkMan was */
   follow: (id: string) => Promise<void> = async () => undefined
+  /** what omp itself calls a session here, which its window has when omp came back to it by itself */
+  alias: (id: string) => string | undefined = () => undefined
+  /** the same the other way round */
+  known: (name: string) => string | undefined = () => undefined
+  /** the omp that has a session open */
+  private readonly pids = new Map<string, number>()
 
   constructor(opts: OmpWindowsOptions) {
     const { dir, tmux, freshMs, tickMs, upMs } = opts
@@ -38,8 +61,14 @@ export class OmpWindows extends AgentWindows {
       otherwise: 'omp',
       keyOf: (s: SessionSummary) => s.id,
       command: (id) => `sh ${quoted(path.join(dir, `${id}.sh`))}`,
-      up: (id) => existsSync(path.join(dir, `${id}.sock`)),
+      up: (id) => this.has(id),
       opened: (id) => this.follow(id),
+      // one that somebody started, or that went on with another conversation
+      found: (pid) => {
+        if (!opts.found) return [...this.pids].find(([, p]) => within(p, pid))?.[0]
+        const name = opts.found(pid)
+        return name && (this.known(name) ?? name)
+      },
     })
     this.own = opts
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -48,12 +77,30 @@ export class OmpWindows extends AgentWindows {
 
   private socket(id: string): string {
     if (!ID.test(id)) throw new Error('Unknown session')
-    return path.join(this.own.dir, `${id}.sock`)
+    const own = path.join(this.own.dir, `${id}.sock`)
+    const other = this.alias(id)
+    return other && ID.test(other) && !existsSync(own) ? path.join(this.own.dir, `${other}.sock`) : own
+  }
+
+  at(id: string, pid: number | null): void {
+    if (pid === null) this.pids.delete(id)
+    else this.pids.set(id, pid)
+  }
+
+  /** Asks the omp behind a socket nobody here knows what it has open. */
+  async hello(id: string): Promise<{ cwd: string; session: string; sessionFile: string | null }> {
+    const client = new OmpClient(this.link(id), { frame: () => undefined, end: () => undefined })
+    try {
+      await client.ready
+      return await client.request('hello', {}, 5000)
+    } finally {
+      client.close()
+    }
   }
 
   /** The sessions omp has open in a window. */
   ids(): string[] {
-    return readdirSync(this.own.dir).flatMap((f) => (f.endsWith('.sock') ? [f.slice(0, -5)] : []))
+    return readdirSync(this.own.dir).flatMap((f) => (f.endsWith('.sock') ? [this.known(f.slice(0, -5)) ?? f.slice(0, -5)] : []))
   }
 
   has(id: string): boolean {
@@ -63,7 +110,8 @@ export class OmpWindows extends AgentWindows {
   /** Writes down how omp is started for a session, which somebody can then do in any terminal. */
   prepare(id: string, start: OmpStart): void {
     const { bin, env, bridge, dir } = this.own
-    const vars = { ...env, SPARKMAN_OMP_WINDOW: this.socket(id), SPARKMAN_OMP_ASK: JSON.stringify(ASK_TOOL) }
+    const lookups = this.own.lookups?.() ?? []
+    const vars = { ...env, SPARKMAN_OMP_WINDOW: path.join(dir, `${id}.sock`), SPARKMAN_OMP_ASK: JSON.stringify(ASK_TOOL), ...(lookups.length > 0 ? { SPARKMAN_OMP_LOOKUPS: JSON.stringify(lookups) } : {}) }
     const args = ['-e', bridge, '--no-title', '--model', start.model, ...(start.effort ? ['--thinking', start.effort] : []), ...(start.resume ? ['--resume', start.resume] : ['--session-id', id])]
     const script = [
       '#!/bin/sh',

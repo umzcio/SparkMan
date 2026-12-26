@@ -130,7 +130,7 @@ export function SubagentPanel({
   onDecide: (requestId: string, body: PermissionDecisionBody) => void
   onBack: () => void
 }) {
-  const { api, name } = useProvider()
+  const { api, name, features } = useProvider()
   const { load } = useTranscript(api, sessionId, cwd, agent.id)
   const stop = useMutation({ mutationFn: () => api.stopTask(sessionId, agent.id), onError: (e) => toast.error(e.message) })
   const running = agent.state === 'running'
@@ -146,7 +146,7 @@ export function SubagentPanel({
           <Bot className="size-3.5 shrink-0" />
           <span className="truncate">{agent.name}</span>
         </span>
-        <span>{[agent.type, agent.model && modelLabel(agent.model)].filter(Boolean).join(' · ')}</span>
+        <span>{[agent.type, agent.model && (features.picksModel ? agent.model : modelLabel(agent.model))].filter(Boolean).join(' · ')}</span>
         <span className={cn('flex items-center gap-1.5', permission && 'text-level-warn')}>
           <State agent={agent} asks={permission !== undefined} />
           {permission ? 'needs your OK' : running ? 'working' : agent.state === 'done' ? 'finished' : 'stopped'} · {took(agent)}

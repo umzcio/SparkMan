@@ -1,8 +1,10 @@
-// Runs inside omp, not in SparkMan: an extension that omp loads in a tmux window (see windows.ts). It lets SparkMan take
-// part in the session that is open there, through a socket only this user can open: SparkMan hears what omp does, in the
-// words of omp's own RPC mode where there are any, and can write, answer and switch as somebody at the window can.
+// Runs inside omp, not in SparkMan: an extension that omp loads in a tmux window (see windows.ts), and, once `pnpm omp:share
+// on` put it into omp's own folder, in every omp somebody starts in a terminal. It lets SparkMan take part in the session
+// that is open there, through a socket only this user can open: SparkMan hears what omp does, in the words of omp's own
+// RPC mode where there are any, and can write, answer and switch as somebody at the window can.
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
+import { dirname, join } from 'node:path'
 
 // ---- the part of omp's extension API that is used here ----
 
@@ -26,6 +28,13 @@ interface AskResult {
   kind: 'submit' | 'chat'
   results?: { question: string; selectedOptions: string[]; customInput?: string }[]
 }
+interface Entry {
+  type: string
+  id: string
+  customType?: string
+  message?: Record<string, unknown>
+  [key: string]: unknown
+}
 interface Model {
   provider: string
   id: string
@@ -42,7 +51,7 @@ interface Context {
   model?: Model
   modelRegistry: { refresh(strategy?: string): Promise<unknown> }
   models: { resolve(ref: string): Model | undefined }
-  sessionManager: { getSessionFile(): string | undefined; getSessionId(): string }
+  sessionManager: { getSessionFile(): string | undefined; getSessionId(): string; getCwd(): string; getBranch(): Entry[] }
   isIdle(): boolean
   hasPendingMessages(): boolean
   abort(): void
@@ -71,6 +80,9 @@ interface Rule {
   tools: string[]
 }
 
+/** how long a lookup may take, and what the model is told when SparkMan isn't there to answer it */
+const LOOKUP_MS = 60_000
+const AWAY = 'SparkMan can’t be reached right now.'
 /** what is kept for a SparkMan that was away */
 const KEPT_CHARS = 24_000_000
 const LONGEST = 400_000
@@ -93,6 +105,11 @@ class Bridge {
   private readonly pi: Api
   private readonly ctx: Context
   private readonly socket: string
+  private open = false
+  /** somebody started this omp themselves */
+  private readonly own: boolean
+  /** the conversation in the window when this began */
+  readonly session: string
   private readonly instance = `${process.pid}-${Date.now()}`
   private readonly server: Server
   private readonly there = new Set<Socket>()
@@ -108,21 +125,44 @@ class Bridge {
   private readonly answers = new Map<string, (said: string | null) => void>()
   private readonly approvals = new Map<string, Context>()
   private readonly helpers = new Map<string, Frame>()
+  private readonly lookups = new Map<string, () => void>()
   private rule: Rule = { all: false, tools: [] }
   private turnAt: number | null = null
   private last = ''
   private gone = false
 
-  constructor(pi: Api, ctx: Context, socket: string) {
+  /** `lazy`: somebody's own omp, whose session is nobody's until something is written in it */
+  constructor(pi: Api, ctx: Context, socket: string, lazy: boolean, own: boolean, onNew: (ctx: Context) => void) {
+    this.own = own
     this.pi = pi
     this.ctx = ctx
     this.socket = socket
-    rmSync(socket, { force: true })
+    this.session = ctx.sessionManager.getSessionId()
     this.server = createServer((s) => this.meet(s))
     this.server.on('error', () => undefined)
-    this.server.listen(socket, () => chmodSync(socket, 0o600))
-    // omp doesn't tell when somebody picks another model
-    ctx.setInterval(() => this.settings(), 700)
+    if (!lazy || ctx.sessionManager.getBranch().some((e) => e.message?.role === 'user')) this.listen()
+    // omp doesn't tell when somebody picks another model, nor about every change of the conversation
+    ctx.setInterval(() => {
+      if (this.gone) return
+      if (ctx.sessionManager.getSessionId() !== this.session) onNew(ctx)
+      else this.settings()
+    }, 700)
+  }
+
+  private listen(): void {
+    if (this.open || this.gone) return
+    this.open = true
+    rmSync(this.socket, { force: true })
+    this.server.listen(this.socket, () => chmodSync(this.socket, 0o600))
+  }
+
+  /** The conversation so far, without what only omp's model needs. */
+  private history(): Entry[] {
+    return this.ctx.sessionManager.getBranch().map((e): Entry => {
+      if (e.type === 'custom') return { type: e.type, id: e.id, parentId: e.parentId, timestamp: e.timestamp }
+      const { message: m } = e
+      return m ? { ...e, message: { ...m, content: slim(m.content), ...(m.toolName === 'todo' ? {} : { details: undefined }) } } : { ...e, content: undefined, systemPrompt: undefined }
+    })
   }
 
   /** `lasting`: SparkMan gets it later when it isn't there now */
@@ -159,7 +199,10 @@ class Bridge {
       for (const l of lines) if (l.trim()) this.hear(s, l)
     })
     s.on('error', () => undefined)
-    s.on('close', () => this.there.delete(s))
+    s.on('close', () => {
+      this.there.delete(s)
+      if (this.there.size === 0) for (const lost of [...this.lookups.values()]) lost()
+    })
     s.write(`${JSON.stringify({ type: 'ready' })}\n`)
   }
 
@@ -179,15 +222,18 @@ class Bridge {
   private async do(s: Socket, f: Frame): Promise<unknown> {
     const { pi, ctx } = this
     switch (f.type) {
+      case 'hello':
+        return { ...this.now(), cwd: ctx.sessionManager.getCwd(), session: this.session }
       case 'follow': {
         // from where it was; everything, when it doesn't know this window yet
-        const after = f.instance === this.instance ? Number(f.after) || 0 : 0
+        const after = f.history === true ? this.n : f.instance === this.instance ? Number(f.after) || 0 : 0
         const missed = () => this.kept.filter((k) => k.n > after)
         const state = {
-          instance: this.instance, n: this.n, ...this.now(), turnAt: this.turnAt, idle: ctx.isIdle(),
+          instance: this.instance, n: this.n, own: this.own, ...this.now(), turnAt: this.turnAt, idle: ctx.isIdle(),
           calls: [...this.calls.values()], helpers: [...this.helpers.values()],
           pid: process.pid, lost: (missed()[0]?.n ?? after + 1) > after + 1,
           commands: pi.getCommands().map(({ name, description, source }) => ({ name, description, source })),
+          ...(f.history === true ? { history: this.history() } : {}),
         }
         // first the answer, then what was missed, then what is still open
         setTimeout(() => {
@@ -267,7 +313,7 @@ class Bridge {
         if (e.willContinue === true && e.awaitingAsyncWork !== true) return
         this.turnAt = null
         this.calls.clear()
-        this.say({ type: 'agent_end' })
+        this.say({ type: 'agent_end', leaf: this.ctx.sessionManager.getBranch().findLast((x) => x.message?.role === 'assistant')?.id })
         if (e.awaitingAsyncWork !== true) this.say({ type: 'session_settled' })
         return
       case 'message_start':
@@ -312,6 +358,7 @@ class Bridge {
       const [its] = i < 0 ? [] : this.mine.splice(i, 1)
       const images = (Array.isArray(m.content) ? (m.content as Block[]) : []).filter((b) => b.type === 'image')
       this.say({ type: 'message_end', messageId: `w${this.instance}-u${++this.messages}`, message: { role: 'user', content: [{ type: 'text', text: clip(m.role === 'custom' ? called(m, text) : text) }, ...(its ? [] : images)], attribution: m.attribution }, ...(its ? { uuid: its.uuid } : {}) })
+      this.listen()
     } else if (m.role === 'assistant') {
       this.say({ type: 'message_end', messageId: this.at, message: { role: 'assistant', content: slim(m.content), usage: m.usage, stopReason: m.stopReason, errorMessage: m.errorMessage } })
     }
@@ -366,6 +413,24 @@ class Bridge {
     return said ?? 'The user skipped the question. Use your best judgment.'
   }
 
+  /** One of SparkMan's own lookups, which it answers itself. */
+  look(id: string, tool: string, args: Record<string, unknown>): Promise<string> {
+    if (this.there.size === 0) return Promise.resolve(AWAY)
+    const key = `look-${id}`
+    return new Promise<string>((resolve) => {
+      const done = (said: string | null) => {
+        clearTimeout(timer)
+        this.answers.delete(key)
+        this.lookups.delete(key)
+        resolve(said ?? AWAY)
+      }
+      const timer = setTimeout(() => done(null), LOOKUP_MS)
+      this.answers.set(key, done)
+      this.lookups.set(key, () => done(null))
+      this.say({ type: 'host_tool_call', id: key, toolCallId: id, toolName: tool, arguments: args }, false)
+    })
+  }
+
   helper(id: string, name: string, status: 'started' | 'completed'): void {
     const f: Frame = { type: 'subagent_lifecycle', payload: { id, status, ...(name ? { agent: name } : {}) } }
     if (status === 'started') this.helpers.set(id, f)
@@ -380,6 +445,7 @@ class Bridge {
     this.gone = true
     this.ctx.ui.setStatus('sparkman', undefined)
     for (const s of this.there) s.end()
+    if (!this.open) return
     this.server.close()
     rmSync(this.socket, { force: true })
   }
@@ -390,16 +456,29 @@ const bridges = new Map<string, Bridge>()
 
 const EVENTS = ['agent_start', 'agent_end', 'message_start', 'message_update', 'message_end', 'tool_execution_start', 'tool_execution_end', 'auto_retry_start', 'auto_compaction_start', 'auto_compaction_end', 'session_before_compact', 'session_compact']
 
-export default function sparkman(pi: Api, env: Record<string, string | undefined> = process.env): void {
-  const { SPARKMAN_OMP_WINDOW: socket, SPARKMAN_OMP_ASK: tool } = env
+/** `terminal`: somebody is looking at it */
+export default function sparkman(pi: Api, env: Record<string, string | undefined> = process.env, terminal = process.stdin.isTTY === true): void {
+  // SPARKMAN_OMP_WINDOWS: the folder for the sockets, in an omp that somebody started themselves
+  const { SPARKMAN_OMP_WINDOW: window, SPARKMAN_OMP_WINDOWS: folder, SPARKMAN_OMP_ASK: tool, SPARKMAN_OMP_LOOKUPS: lookups } = env
+  const socket = window ?? folder
   if (!socket) return
   const bridge = () => bridges.get(socket)
+  const own = !window
+  /** the window goes on with another conversation, which gets a socket of its own as soon as something is said in it */
+  const next = (ctx: Context) => {
+    bridge()?.end('switched')
+    const { sessionManager: s } = ctx
+    bridges.set(socket, new Bridge(pi, ctx, join(own ? folder! : dirname(window), `${s.getSessionId()}.sock`), true, own, next))
+  }
   pi.on('session_start', (_, ctx) => {
     if (ctx.agent.kind !== 'main') bridge()?.helper(ctx.agent.id, ctx.agent.name, 'started')
-    else if (!bridge()) bridges.set(socket, new Bridge(pi, ctx, socket))
+    // without a window it works for another program, or for a script
+    else if (own && !(ctx.hasUI && terminal)) return
+    else if (own) next(ctx)
+    else if (!bridge()) bridges.set(socket, new Bridge(pi, ctx, socket, false, false, next))
   })
   pi.on('session_switch', (_, ctx) => {
-    if (ctx.agent.kind === 'main') bridge()?.end('switched')
+    if (ctx.agent.kind === 'main' && bridge()) next(ctx)
   })
   pi.on('session_shutdown', (_, ctx) => {
     if (ctx.agent.kind === 'main') {
@@ -413,6 +492,12 @@ export default function sparkman(pi: Api, env: Record<string, string | undefined
     })
   pi.on('tool_approval_requested', (e, ctx) => bridge()?.approval(e as unknown as Approval, ctx))
   pi.on('tool_approval_resolved', (e) => bridge()?.answered(str(e.approvalId), str(e.by), e.approved === true))
+  for (const t of lookups ? (JSON.parse(lookups) as { name: string }[]) : [])
+    pi.registerTool({
+      ...t,
+      approval: 'read',
+      execute: async (id: string, args: Record<string, unknown>) => ({ content: [{ type: 'text', text: (await bridge()?.look(id, t.name, args)) ?? AWAY }] }),
+    })
   if (!tool) return
   pi.registerTool({
     ...(JSON.parse(tool) as Record<string, unknown>),

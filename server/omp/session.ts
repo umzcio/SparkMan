@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import {
   isLiveOnly,
@@ -25,10 +25,12 @@ import {
 } from '../../src/host-sessions/protocol.ts'
 import { saveAttachments, withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
+import { toEvents, type OmpEntry } from './entries.ts'
 import { LEVELS, toOption, type OmpModel } from './models.ts'
+import { SessionTail } from './records.ts'
 import { OmpClient, type OmpStart, type OmpTransport } from './rpc.ts'
 import { ASK_TOOL, questionsIn, textOf, toCard, todosIn, toResult } from './tools.ts'
-import type { OmpBlock, OmpCommand, OmpFrame, OmpMessage } from './types.ts'
+import type { HostTool, OmpBlock, OmpCommand, OmpFrame, OmpMessage } from './types.ts'
 
 /** What all omp sessions here share. */
 export interface OmpHost {
@@ -39,18 +41,24 @@ export interface OmpHost {
   models: () => Promise<OmpModel[]>
   /** the commands omp said it knows when it last started; before that, COMMANDS */
   commands: readonly OmpCommand[]
+  /** SparkMan's read-only tools, which it runs itself; null while they are turned off */
+  lookups?: () => { tools: HostTool[]; call: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean }> } | null
   /** the terminals it can be open in as well; none on a host that has no tmux */
   windows?: {
     has: (id: string) => boolean
     prepare: (id: string, start: OmpStart) => void
     link: (id: string) => OmpTransport
     enter: (id: string) => Promise<void>
+    /** which omp has it open there; null once it hasn't any more */
+    at?: (id: string, pid: number | null) => void
   }
 }
 
 /** What bridge.ts says when SparkMan begins to follow a window. */
 interface WindowState {
   instance: string
+  /** the last line it has kept */
+  n: number
   pid: number
   model: string | null
   thinking: string | null
@@ -60,6 +68,10 @@ interface WindowState {
   helpers: OmpFrame[]
   /** more happened meanwhile than it has kept */
   lost: boolean
+  /** somebody started this omp themselves, in a terminal */
+  own?: boolean
+  /** all that was said so far, when that was asked for */
+  history?: OmpEntry[]
   commands: OmpCommand[]
 }
 
@@ -189,6 +201,10 @@ export class OmpSession implements HostSession {
   private left: number | null = null
   /** the line of the window that is being read */
   private from: string | null = null
+  /** omp's own record of the conversation, which has a name for every answer */
+  private record: { file: string; tail: SessionTail; answer: string | null } | null = null
+  /** the copy a fork was cut from, which nobody needs once it is */
+  private scrap: string | null = null
 
   constructor(summary: SessionSummary, events: EventEnvelope[], deps: OmpSessionDeps) {
     this.summary = summary
@@ -287,6 +303,7 @@ export class OmpSession implements HostSession {
     if (!isOmpMode(mode)) throw new Error(`Unknown mode: ${mode}`)
     if (mode === 'never-ask' && this.deps.allowBypass !== true) throw new Error('Never ask is disabled on this host')
     this.summary.mode = mode
+    delete this.summary.ownRules
     this.emit({ kind: 'mode', mode })
     this.changed()
     if (this.window) await this.rule()
@@ -406,8 +423,10 @@ export class OmpSession implements HostSession {
     throw new UnsupportedError('Turning MCP servers on and off')
   }
 
-  async stopTask(): Promise<void> {
-    throw new UnsupportedError('Stopping background tasks')
+  async stopTask(taskId: string): Promise<void> {
+    if (!this.helpers.has(taskId)) throw new BusyError('It isn’t at work any more.')
+    if (this.window) throw new BusyError('omp stops this one only in its window in tmux.')
+    await this.client!.request('cancel_subagent', { subagentId: taskId })
   }
 
   async toBackground(): Promise<boolean> {
@@ -506,20 +525,22 @@ export class OmpSession implements HostSession {
   private async plan(): Promise<{ start: OmpStart; model: OmpModel; kept?: string }> {
     const models = await this.deps.host.prepare()
     const { summary } = this
+    // a fork begins with a copy of the conversation it comes from
+    if (summary.forkAt && !existsSync(summary.threadId ?? '')) throw new Error('omp’s own record of the conversation this comes from is gone, so it can’t be forked.')
     const model = summary.model === null ? models[0] : models.find((m) => m.ref === summary.model)
     if (!model) throw new Error(summary.model === null ? 'No model is being served right now that omp could use.' : `${summary.model.replace(/^\w+\//, '')} isn’t being served right now. Pick another model, or start it again.`)
     const kept = summary.threadId
     const resume = kept && existsSync(kept) ? kept : undefined
     const wanted = summary.options.effort
     const effort = model.thinking && wanted ? (LEVELS.find((l) => l === wanted) ?? 'high') : undefined
-    return { model, start: { cwd: summary.cwd, model: model.ref, ...(effort ? { effort } : {}), ...(resume ? { resume } : {}) }, ...(kept ? { kept } : {}) }
+    return { model, start: { cwd: summary.cwd, model: model.ref, ...(effort ? { effort } : {}), ...(resume ? (summary.forkAt ? { fork: resume } : { resume }) : {}) }, ...(kept ? { kept } : {}) }
   }
 
   private async start(): Promise<OmpClient> {
     const { host } = this.deps
     const { summary } = this
     const { start, model, kept } = await this.plan()
-    const { resume } = start
+    const resume = start.resume ?? start.fork
     await this.otherGone()
     const client: OmpClient = new OmpClient(host.start(start), {
       frame: (f) => client === this.client && this.onFrame(f),
@@ -533,9 +554,17 @@ export class OmpSession implements HostSession {
       await client.request('negotiate_protocol', { protocolVersion: 2 })
       await client.request('set_event_filter', { events: null, messageUpdates: 'delta' })
       await client.request('set_subagent_subscription', { level: 'progress' })
-      await client.request('set_host_tools', { tools: [ASK_TOOL] })
-      const { sessionFile } = (await client.request<{ sessionFile?: string }>('get_state')) ?? {}
-      if (sessionFile) summary.threadId = sessionFile
+      await client.request('set_host_tools', { tools: [ASK_TOOL, ...(host.lookups?.()?.tools ?? [])] })
+      const file = async () => (await client.request<{ sessionFile?: string }>('get_state'))?.sessionFile
+      const sessionFile = await file()
+      if (summary.forkAt) {
+        await client.request('fork', { entryId: summary.forkAt })
+        const cut = await file()
+        if (!cut || cut === kept) throw new Error('omp couldn’t fork this conversation.')
+        if (sessionFile && sessionFile !== cut && sessionFile !== kept) this.scrap = sessionFile
+        summary.threadId = cut
+        delete summary.forkAt
+      } else if (sessionFile) summary.threadId = sessionFile
     } catch (err) {
       if (this.client === client) this.stop()
       throw err
@@ -556,6 +585,10 @@ export class OmpSession implements HostSession {
 
   private stop(): void {
     this.clearIdleTimer()
+    const { scrap, client } = this
+    this.scrap = null
+    // omp may still be reading it until then
+    if (scrap && client) void client.over.then(() => [scrap, scrap.replace(/\.jsonl$/, '')].forEach((f) => rmSync(f, { recursive: true, force: true })))
     this.client?.close()
     this.forget()
     this.stale = false
@@ -579,6 +612,8 @@ export class OmpSession implements HostSession {
     if (!windows) throw new UnsupportedError('Opening a session in tmux')
     if (windows.has(this.id)) return this.id
     if (this.summary.state === 'running' || !this.settled || this.starting) throw new BusyError('omp is at work. Open it in tmux when it is done.')
+    // the window opens what is only made by that
+    if (this.summary.forkAt) await this.ready()
     const { start, model } = await this.plan()
     this.openingAt = this.now()
     const { client } = this
@@ -587,6 +622,19 @@ export class OmpSession implements HostSession {
     this.summary.model ??= model.ref
     windows.prepare(this.id, start)
     return this.id
+  }
+
+  get inWindow(): boolean {
+    return this.window !== null
+  }
+
+  /** The model it had where it comes from, when that one is served here as well. */
+  prefer(model: string): void {
+    void this.deps.host.models().then((all) => {
+      if (this.summary.model !== null && all.some((m) => m.ref === this.summary.model)) return
+      this.summary.model = all.some((m) => m.ref === model) ? model : null
+      this.changed()
+    }, () => undefined)
   }
 
   /** The session is open in a terminal: SparkMan takes part there, from where it was. */
@@ -609,7 +657,7 @@ export class OmpSession implements HostSession {
     let state: WindowState
     try {
       await Promise.race([client.ready, nap(START_MS).then(() => Promise.reject(new Error('omp in the terminal doesn’t answer.')))])
-      state = await client.request<WindowState>('follow', at ? { instance: at[0], after: Number(at[1]) } : {})
+      state = await client.request<WindowState>('follow', at ? { instance: at[0], after: Number(at[1]) } : this.events.length === 0 ? { history: true } : {})
     } catch (err) {
       client.close()
       if (windows.has(this.id)) throw err
@@ -618,19 +666,62 @@ export class OmpSession implements HostSession {
       return
     }
     if (this.closing) return client.close()
-    const same = at?.[0] === state.instance
+    const same = at?.[0] === state.instance || state.history !== undefined
     this.client = client
     this.window = { instance: state.instance, pid: state.pid, commands: [...COMMANDS.filter((c) => c.name === 'compact'), ...state.commands.filter((c) => !WINDOWED.has(c.name))] }
     this.openingAt = 0
     this.ending = null
+    windows.at?.(this.id, state.pid)
+    if (state.history) {
+      this.from = `${state.instance}:${state.n}`
+      this.backfill(toEvents(state.history, this.summary.cwd, state.idle))
+      this.from = null
+    }
     this.recall(same, state)
     this.adopt(state)
     if (state.lost) this.emit({ kind: 'notice', level: 'warning', source: 'omp', text: 'More was said in the terminal than SparkMan could get back. The part before this is only there.' })
     const missed = held
     held = null
     for (const f of missed) this.onFrame(f)
-    await this.rule()
+    // one that somebody started themselves keeps to its own rules until a mode is picked here
+    if (state.own && !this.events.some((e) => e.event.kind === 'mode')) this.summary.ownRules = true
+    else await this.rule()
     this.emit({ kind: 'commands_changed' })
+    this.changed()
+  }
+
+  /** What was said before SparkMan knew of it. */
+  private backfill(said: EventEnvelope[]): void {
+    for (const { event, ts } of said) {
+      if (event.kind === 'user' && this.summary.title === 'New session' && event.text.trim()) this.summary.title = shortened(event.text.trim().split('\n')[0])
+      this.emit(event, ts)
+      if (event.kind === 'context') this.inContext = { tokens: event.tokens ?? 0, input: 0, cached: 0, output: 0 }
+      if (event.kind === 'turn_end') this.tokens = event.tokens ?? this.tokens
+    }
+  }
+
+  /** Somebody goes on with it in a terminal that SparkMan takes no part in: what is said there is added when it comes back. */
+  leave(): void {
+    if (this.window || this.joining || !this.summary.threadId || this.summary.transcriptSeq !== undefined) return
+    this.summary.transcriptSeq = new SessionTail(this.summary.threadId).next().entries.length
+    if (this.turn) this.end(true)
+    if (this.client) this.stop()
+    this.changed()
+  }
+
+  comeBack(): void {
+    const { transcriptSeq, threadId, cwd } = this.summary
+    if (transcriptSeq === undefined || !threadId) return
+    delete this.summary.transcriptSeq
+    const { entries } = new SessionTail(threadId).next()
+    const all = toEvents(entries, cwd, true)
+    const names = (some: EventEnvelope[]) => new Set<string | undefined>(some.flatMap(({ event: e }) => (e.kind === 'user' ? [e.uuid] : e.kind === 'checkpoint' ? [e.assistantUuid] : [])))
+    const lastOf = (known: Set<string | undefined>) => all.findLastIndex((e) => [...names([e])].some((n) => n && known.has(n)))
+    // by what is here; a session from before omp's answers had names here goes by how much omp had written
+    const here = lastOf(names(this.events))
+    const rest = all.slice((here >= 0 ? here : lastOf(names(toEvents(entries.slice(0, transcriptSeq), cwd, true)))) + 1)
+    // the end of a turn that was here already
+    this.backfill(rest[0]?.event.kind === 'turn_end' ? rest.slice(1) : rest)
     this.changed()
   }
 
@@ -648,7 +739,7 @@ export class OmpSession implements HostSession {
       else this.emit({ kind: 'permission_resolved', requestId: e.requestId, behavior: 'deny' })
     }
     const last = this.events.findLastIndex((e) => e.event.kind === 'turn_end')
-    const began = this.events.find((e, i) => i > last && e.from && (e.event.kind === 'user' || e.event.kind === 'assistant_text' || e.event.kind === 'tool_use'))
+    const began = this.events.find((e, i) => i > last && (e.from || state.history) && (e.event.kind === 'user' || e.event.kind === 'assistant_text' || e.event.kind === 'tool_use'))
     if (!this.turn && ((same && began) || (state.lost && !state.idle))) this.turn = { at: began?.ts ?? state.turnAt ?? this.now(), steps: 0, stopped: false, prompt: null, error: null }
     if (this.turn) this.setState('running')
     this.settled = state.idle && state.helpers.length === 0
@@ -707,8 +798,10 @@ export class OmpSession implements HostSession {
       return
     }
     this.left = window && ending !== 'switched' ? window.pid : null
+    this.deps.host.windows?.at?.(this.id, null)
     this.window = null
     this.ending = null
+    delete this.summary.ownRules
     this.forget()
     this.denyAll()
     this.emit({ kind: 'notice', level: 'info', source: 'omp', text: ending === 'switched' ? 'The terminal went on with another conversation. This one goes on here.' : 'omp was closed in the terminal. This session goes on here.' })
@@ -778,13 +871,29 @@ export class OmpSession implements HostSession {
     this.emit({ kind: 'user', ...m.said })
   }
 
-  private end(stopped = false): void {
+  /** What omp calls its last answer, if there is a new one: a fork begins there. `leaf`: as the window says. */
+  private answer(leaf?: string): string | null {
+    const { threadId: file } = this.summary
+    if (!file) return null
+    const known = this.events.findLast((e) => e.event.kind === 'checkpoint')?.event
+    let now = leaf
+    if (!now) {
+      if (this.record?.file !== file) this.record = { file, tail: new SessionTail(file), answer: null }
+      for (const e of this.record.tail.next().entries) if (e.type === 'message' && e.message?.role === 'assistant' && e.id) this.record.answer = e.id
+      now = this.record.answer ?? undefined
+    }
+    return now && !(known?.kind === 'checkpoint' && known.assistantUuid === now) ? now : null
+  }
+
+  private end(stopped = false, leaf?: string): void {
     const { turn } = this
     this.reading = null
     if (!turn) return this.next()
     this.turn = null
     if (turn.error && !turn.stopped && !stopped) this.emit({ kind: 'error', message: turn.error })
     if (this.inContext) this.emit({ kind: 'context', tokens: this.inContext.tokens })
+    const answer = this.answer(leaf)
+    if (answer) this.emit({ kind: 'checkpoint', assistantUuid: answer })
     this.emit({
       kind: 'turn_end', costUsd: 0, durationMs: this.now() - turn.at, isError: turn.error !== null && !turn.stopped && !stopped, numTurns: turn.steps, tokens: this.tokens,
       ...(turn.stopped || stopped ? { stopped: true } : {}),
@@ -853,7 +962,7 @@ export class OmpSession implements HostSession {
         this.passOn()
         return
       case 'agent_end':
-        if (f.isTerminal !== false && this.turn?.prompt === null) this.end()
+        if (f.isTerminal !== false && this.turn?.prompt === null) this.end(false, text(f.leaf) || undefined)
         return
       case 'prompt_result': {
         if (!this.turn) return
@@ -1045,6 +1154,11 @@ export class OmpSession implements HostSession {
     const id = text(f.id)
     const client = this.client!
     const say = (said: string, isError = false) => client.answer({ type: 'host_tool_result', id, result: { content: [{ type: 'text', text: said }] }, ...(isError ? { isError } : {}) })
+    const lookups = this.deps.host.lookups?.()
+    if (lookups?.tools.some((t) => t.name === f.toolName)) {
+      const failed = (err: unknown) => ({ text: reasonOf(err), isError: true })
+      return void lookups.call(text(f.toolName), (f.arguments ?? {}) as Record<string, unknown>).catch(failed).then((r) => say(r.text, r.isError))
+    }
     if (f.toolName !== ASK_TOOL.name) return say(`There is no tool ${text(f.toolName)}.`, true)
     const questions = questionsIn((f.arguments ?? {}) as Record<string, unknown>)
     if (questions.length === 0) return say('No question was in it. Give a list `questions`, each with a `question` and its `options`.', true)
@@ -1096,9 +1210,9 @@ export class OmpSession implements HostSession {
     if (!this.closing) this.deps.onChange(this.summary)
   }
 
-  private emit(event: AgentEvent): void {
+  private emit(event: AgentEvent, ts = this.now()): void {
     const live = isLiveOnly(event)
-    const env: EventEnvelope = { seq: live ? this.seq : ++this.seq, ts: this.now(), event, ...(this.from ? { from: this.from } : {}) }
+    const env: EventEnvelope = { seq: live ? this.seq : ++this.seq, ts, event, ...(this.from ? { from: this.from } : {}) }
     if (!live && !this.closing) {
       this.events.push(env)
       this.deps.persist(this.id, env)

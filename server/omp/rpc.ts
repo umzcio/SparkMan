@@ -19,6 +19,10 @@ export interface OmpStart {
   effort?: string
   /** the session file to go on with */
   resume?: string
+  /** the session file to begin with a copy of */
+  fork?: string
+  /** what a new session is called by omp */
+  id?: string
 }
 
 const CLOSE_MS = 5000
@@ -41,7 +45,7 @@ export class Lines {
 }
 
 export function spawnOmp(bin: string, start: OmpStart, env: Record<string, string>): OmpTransport {
-  const args = ['--mode', 'rpc', '--no-title', '--model', start.model, ...(start.effort ? ['--thinking', start.effort] : []), ...(start.resume ? ['--resume', start.resume] : [])]
+  const args = ['--mode', 'rpc', '--no-title', '--model', start.model, ...(start.effort ? ['--thinking', start.effort] : []), ...(start.fork ? ['--fork', start.fork] : start.resume ? ['--resume', start.resume] : start.id ? ['--session-id', start.id] : [])]
   const child = spawn(bin, args, { cwd: start.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
   const onFrame: ((f: OmpFrame) => void)[] = []
   const onEnd: ((r: string) => void)[] = []

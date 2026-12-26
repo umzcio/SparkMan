@@ -1,6 +1,7 @@
+import { FakeOmpFile } from './fake-records.ts'
 import { COMMANDS as KNOWN, type OmpHost } from './session.ts'
 import type { OmpModel } from './models.ts'
-import type { OmpBlock, OmpFrame } from './types.ts'
+import type { OmpBlock, OmpFrame, OmpMessage } from './types.ts'
 
 export const FAKE_MODELS: OmpModel[] = [
   { ref: 'sparkman/gpt-oss-120b', provider: 'sparkman', id: 'gpt-oss-120b', name: 'gpt-oss-120b', context: 131_072, maxOutput: 32_768, images: false, thinking: true },
@@ -22,14 +23,16 @@ type Tool = Extract<OmpBlock, { type: 'toolCall' }>
  * Scripted stand-in for `omp --mode rpc`, so that tests and the e2e suite need neither omp nor a model.
  * A default turn thinks, runs `df -h /` (which it asks about) and says how full the disk is. Words script other
  * paths: "ask me" a question · "edit" a change to a file · "secret" a file in a protected folder · "plan" a to-do
- * list · "helper" a subagent that is done later · "long" an answer that takes a while · "offline" a server that is gone.
+ * list · "helper" a subagent that is done later, much later with "slow" · "lookup" SparkMan's own tools · "long" an answer that takes a while · "offline" a server that is gone.
  */
-export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; seen?: (f: OmpFrame) => void } = {}): OmpHost {
+export function createFakeOmp(opts: { delayMs?: number; /** where it keeps its sessions; nowhere without it */ home?: string; models?: OmpModel[]; seen?: (f: OmpFrame) => void } = {}): OmpHost {
   const delay = opts.delayMs ?? 0
   const models = opts.models ?? FAKE_MODELS
   const sleep = (n = 1) => new Promise<void>((r) => (delay > 0 ? setTimeout(r, delay * n) : setImmediate(r)))
 
-  const start: OmpHost['start'] = () => {
+  const start: OmpHost['start'] = (from) => {
+    const { home } = opts
+    let log = !home ? null : from.fork ? FakeOmpFile.open(from.fork).copy(home) : from.resume ? FakeOmpFile.open(from.resume) : FakeOmpFile.begin(home, from.cwd, from.id ? { id: from.id } : {})
     const onFrame: ((f: OmpFrame) => void)[] = []
     const onEnd: ((reason: string) => void)[] = []
     const waiting = new Map<string, (f: OmpFrame) => void>()
@@ -40,10 +43,19 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
     let run: { aborted: boolean } | null = null
     /** a helper is at work */
     let helping = false
+    let stopHelper = () => undefined as void
 
     const out = (f: OmpFrame) => queueMicrotask(() => closed || onFrame.forEach((fn) => fn(f)))
+    const write = (m: Parameters<FakeOmpFile['say']>[0]) => void (!closed && log?.say(m))
+    /** a message that is complete, which omp writes down before it tells */
+    const complete = (messageId: string, message: OmpMessage) => {
+      // omp has what it thinks and what it does next in one
+      if (typeof message.content === 'string' || message.content.some((b) => b.type !== 'thinking') || message.stopReason !== 'stop') write(message)
+      out({ type: 'message_end', messageId, message })
+    }
     const end = (reason: string) => {
       if (closed) return
+      stopHelper()
       closed = true
       onEnd.forEach((fn) => fn(reason))
     }
@@ -74,7 +86,7 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
       if (said && !r.aborted) update({ type: 'text_end', contentIndex: content.length - 1, content: said })
       if (tool && !r.aborted) content.push(tool)
       const usage = { input: 200, output: 40, cacheRead: 1000, cacheWrite: 0, totalTokens: error || r.aborted ? 0 : 1240 }
-      out({ type: 'message_end', messageId, message: { role: 'assistant', content, usage, stopReason: error ? 'error' : r.aborted ? 'aborted' : tool ? 'toolUse' : 'stop', ...(error ? { errorMessage: error } : {}) } })
+      complete(messageId, { role: 'assistant', content, usage, stopReason: error ? 'error' : r.aborted ? 'aborted' : tool ? 'toolUse' : 'stop', ...(error ? { errorMessage: error } : {}) })
     }
 
     /** Calls a tool, asks about it when there is something to ask, and gives back whether it ran. */
@@ -90,7 +102,9 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
         ok = String(a.value ?? '').startsWith('Approve')
       }
       await sleep(2)
-      out({ type: 'tool_execution_end', toolCallId, toolName: name, result: { content: [{ type: 'text', text: ok ? result : 'The user denied this.' }], details: ok ? details : {} }, isError: !ok })
+      const content: OmpBlock[] = [{ type: 'text', text: ok ? result : 'The user denied this.' }]
+      write({ role: 'toolResult', toolCallId, toolName: name, content, isError: !ok, ...(name === 'todo' ? { details } : {}) })
+      out({ type: 'tool_execution_end', toolCallId, toolName: name, result: { content, details: ok ? details : {} }, isError: !ok })
       return ok
     }
 
@@ -110,6 +124,15 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
         const a = await request({ type: 'host_tool_call', toolCallId, toolName: 'ask_user', arguments: { questions: [{ question: 'Which disk should I check?', header: 'Disk', options: [{ label: 'Root', description: 'The / filesystem' }, { label: 'Data', description: '/srv/data' }] }] } })
         const said = ((a.result as { content?: { text?: string }[] } | undefined)?.content?.[0]?.text ?? '').split('\n').slice(1).join(' ')
         await say(r, null, said ? `You picked ${said}.` : 'Okay, I’ll pick for you.')
+      } else if (lower.includes('lookup')) {
+        const tool: Tool = { type: 'toolCall', id: `call-${++calls}`, name: 'sparkman_temperatures', arguments: {} }
+        await say(r, null, '', tool)
+        out({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, args: {} })
+        const a = await request({ type: 'host_tool_call', toolCallId: tool.id, toolName: tool.name, arguments: {} })
+        const { content } = a.result as { content: OmpBlock[] }
+        write({ role: 'toolResult', toolCallId: tool.id, toolName: tool.name, content, isError: a.isError === true })
+        out({ type: 'tool_execution_end', toolCallId: tool.id, toolName: tool.name, result: { content, details: {} }, isError: a.isError === true })
+        await say(r, null, `SparkMan says: ${content.map((b) => (b.type === 'text' ? b.text : '')).join('')}`)
       } else if (lower.includes('secret')) {
         const ok = await call(r, 'Let me look. ', 'read', { path: '/etc/keys/token' }, 'x', { title: 'Reason: Restricted folder: /etc/keys\nPath: /etc/keys/token', always: false })
         await say(r, null, ok ? 'I read it.' : 'Then I leave it alone.')
@@ -123,11 +146,24 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
         await say(r, null, 'The plan is underway.')
       } else if (lower.includes('helper')) {
         await call(r, 'I’ll have somebody look. ', 'task', { context: 'c', tasks: [{ task: 'Read the notes', name: 'Reader' }] }, 'Spawned agent `Reader`.', { title: 'Name: Reader' })
-        out({ type: 'subagent_lifecycle', payload: { id: 'Reader', status: 'started', parentToolCallId: `call-${calls}` } })
+        const parentToolCallId = `call-${calls}`
+        const its = log?.helper('Reader', 'Read the notes', parentToolCallId)
+        out({ type: 'subagent_lifecycle', payload: { id: 'Reader', status: 'started', parentToolCallId } })
         helping = true
+        let over = false
+        stopHelper = () => {
+          if (over || !helping) return
+          over = true
+          helping = false
+          its?.say({ role: 'assistant', content: [], stopReason: 'aborted' })
+          out({ type: 'subagent_lifecycle', payload: { id: 'Reader', status: 'aborted', parentToolCallId } })
+          out({ type: 'session_settled' })
+        }
         await say(r, null, 'Reader is on it.')
-        void sleep(20).then(async () => {
-          out({ type: 'subagent_lifecycle', payload: { id: 'Reader', status: 'completed', description: 'Two lines about replicas', parentToolCallId: `call-${calls}` } })
+        void sleep(lower.includes('slow') ? 500 : 20).then(async () => {
+          if (over) return
+          its?.say({ role: 'assistant', content: [{ type: 'text', text: 'Two lines about replicas.' }], stopReason: 'stop' })
+          out({ type: 'subagent_lifecycle', payload: { id: 'Reader', status: 'completed', description: 'Two lines about replicas', parentToolCallId } })
           helping = false
           run = { aborted: false }
           out({ type: 'agent_start' })
@@ -154,7 +190,7 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
     async function begin(id: string | null, text: string) {
       const r = (run = { aborted: false })
       out({ type: 'agent_start' })
-      const heard = (said: string, steered: boolean) => out({ type: 'message_end', messageId: `msg-${++messages}`, message: { role: 'user', attribution: 'user', content: [{ type: 'text', text: said }], ...(steered ? { steering: true } : {}) } })
+      const heard = (said: string, steered: boolean) => complete(`msg-${++messages}`, { role: 'user', attribution: 'user', content: [{ type: 'text', text: said }], ...(steered ? { steering: true } : {}) })
       heard(text, id === null)
       if (/long|offline/.test(text) === false) await say(r, 'Checking the disk with df is the quickest way.', '')
       let error = await script(r, text)
@@ -207,10 +243,24 @@ export function createFakeOmp(opts: { delayMs?: number; models?: OmpModel[]; see
           for (const done of waiting.values()) done({ type: 'cancelled' })
           waiting.clear()
           void sleep(2).then(() => reply(f, { steering: withdrawn, followUp: [] }))
-        } else reply(f, f.type === 'get_state' ? { sessionFile: '/srv/omp/fake-session.jsonl' } : {})
+        } else if (f.type === 'cancel_subagent') {
+          const cancelled = helping
+          if (cancelled) stopHelper()
+          reply(f, { cancelled })
+        } else if (f.type === 'fork' && log && home) {
+          log = log.copy(home, String(f.entryId))
+          reply(f, { cancelled: false })
+        } else if (f.type === 'new_session' && log && home) {
+          log = FakeOmpFile.begin(home, log.cwd)
+          reply(f, { cancelled: false })
+        } else reply(f, f.type === 'get_state' ? { sessionFile: log?.file ?? '/srv/omp/fake-session.jsonl' } : {})
       },
     }
   }
 
-  return { version: '19.8.14-fake', start, commands: KNOWN, models: async () => models, prepare: async () => models }
+  const lookups: NonNullable<OmpHost['lookups']> = () => ({
+    tools: [{ name: 'sparkman_temperatures', label: 'SparkMan: temperatures', description: 'How warm the Sparks are', parameters: { type: 'object', properties: {} } }],
+    call: async () => ({ text: 'spark-01 is at 61 °C.', isError: false }),
+  })
+  return { version: '19.8.14-fake', start, lookups, commands: KNOWN, models: async () => models, prepare: async () => models }
 }

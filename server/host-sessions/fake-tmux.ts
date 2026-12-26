@@ -7,8 +7,9 @@ export interface FakeProgram {
 }
 
 /** Scripted stand-in for tmux. `start`: runs what was typed at the prompt of a window; null when nothing came of it. */
-export function createFakeTmux(program: string, start: (typed: string, ended: () => void) => FakeProgram | null, open: { session: string; cwd: string }[] = []): Tmux {
-  const panes: { pane: string; session: string; cwd: string; mark: string; typed: string; runs: FakeProgram | null }[] = open.map((o, i) => ({ ...o, pane: `%${100 + i}`, mark: '', typed: '', runs: {} }))
+export function createFakeTmux(program: string, start: (typed: string, ended: () => void, pid: number) => FakeProgram | null, open: { session: string; cwd: string; /** what runs there */ runs?: (ended: () => void, pid: number) => FakeProgram }[] = []): Tmux {
+  const panes: { pane: string; session: string; cwd: string; mark: string; typed: string; runs: FakeProgram | null }[] = open.map(({ session, cwd }, i) => ({ session, cwd, pane: `%${100 + i}`, mark: '', typed: '', runs: {} }))
+  open.forEach(({ runs }, i) => runs && (panes[i].runs = runs(() => (panes[i].runs = null), 100 + i)))
   return async (args) => {
     const [cmd] = args
     const at = panes.find((p) => p.pane === args[args.indexOf('-t') + 1])
@@ -25,7 +26,7 @@ export function createFakeTmux(program: string, start: (typed: string, ended: ()
     if (cmd === 'send-keys' && args.includes('-l')) at.typed = args.at(-1)!
     if (cmd === 'send-keys' && args.at(-1) === 'Enter') {
       if (at.runs) at.runs.enter?.()
-      else at.runs = start(at.typed, () => (at.runs = null))
+      else at.runs = start(at.typed, () => (at.runs = null), 100 + panes.indexOf(at))
     }
     return ''
   }

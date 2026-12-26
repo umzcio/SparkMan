@@ -389,7 +389,8 @@ test.describe('sessions in terminals', () => {
   test('watches a session in a terminal, and reads along with its subagents', async ({ page }) => {
     await page.goto('/claude')
     const item = page.getByTestId('terminal-item').filter({ hasText: 'nightly-suite' })
-    await expect(item).toContainText('4m')
+    // four minutes when the simulator starts
+    await expect(item).toContainText(/[4-9]m/)
     await expect(item.getByTitle('2 subagents at work')).toBeVisible()
     await item.click()
     const panel = page.getByTestId('terminal-panel')

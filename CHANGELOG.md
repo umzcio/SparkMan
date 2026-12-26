@@ -39,6 +39,11 @@ match, and the commit is tagged `v<version>`.
   Codex's own folder for this: run `deploy/install.sh` again, or change the unit and `SPARKMAN_CODEX_SOCKET` as
   `deploy/sparkman-codex.service` has it.
 - Codex: **fork** from the end of a turn, the **plan ring** in the header, and SparkMan's **lookups** in every session.
+- omp: **sessions that weren't started in SparkMan are in the list by themselves**. They can be read along with and **taken
+  over**, and earlier ones go on here or in tmux. After `pnpm omp:share on`, which puts a small extension into omp's own
+  folder, every omp started in a terminal of the host can also be written to and answered from both sides; `off` takes it out
+  again. **Subagents** can be opened. API: `/api/omp/terminals`, `/transcripts` and `/past`.
+- omp: **fork** from the end of a turn, **Stop** for a subagent, and SparkMan's **lookups** in every session.
 - Antigravity: **sessions that weren't started in SparkMan are in the list by themselves**, as Claude's are. One started with
   `agy` in tmux can be read, answered and written to from both sides, and the page goes along when `/clear` or `/resume`
   opens another conversation in its window. One in a terminal outside tmux can be read along with and **taken over**.

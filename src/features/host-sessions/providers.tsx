@@ -33,6 +33,8 @@ export interface AgentProvider {
     tasks: boolean
     /** what it runs in the background can be stopped, and a command sent there */
     manageTasks: boolean
+    /** or only stopped */
+    stopsTasks?: boolean
     /** its MCP servers are known */
     mcp: boolean
     /** it signs in somewhere */
@@ -128,9 +130,9 @@ export const OMP: AgentProvider = {
     action: 'Never ask',
   },
   defaultMode: 'ask',
-  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, movesToTmux: false, planUsage: false, limitsByModel: false },
+  features: { cost: false, rewind: false, fork: true, plugins: false, tasks: true, manageTasks: false, stopsTasks: true, mcp: false, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install omp on the SparkMan host (omp.sh), then restart the SparkMan server. It needs no login: it uses the models the gateway serves.',
-  reachable: 'Sessions in tmux can be written to from here.',
+  reachable: 'After pnpm omp:share on, the ones you start can be written to from here.',
 }
 
 export const ANTIGRAVITY: AgentProvider = {

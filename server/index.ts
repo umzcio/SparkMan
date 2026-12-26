@@ -48,10 +48,15 @@ import { AntigravityWindows } from './antigravity/windows.ts'
 import { AgyElsewhere } from './antigravity/elsewhere.ts'
 import { writeSome } from './antigravity/fake-records.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
+import { writeSome as writeSomeOmp } from './omp/fake-records.ts'
 import { createOmpHost, gatewayKey, ompEnv } from './omp/host.ts'
 import { createFakeOmpTmux } from './omp/fake-window.ts'
 import { OmpWindows } from './omp/windows.ts'
+import { OmpElsewhere } from './omp/elsewhere.ts'
+import { createLookups } from './omp/lookups.ts'
 import { toOption } from './omp/models.ts'
+import { OmpRecords } from './omp/records.ts'
+import { writeShare } from './omp/share.ts'
 import { OmpSession } from './omp/session.ts'
 
 const env = process.env
@@ -218,7 +223,7 @@ const ompBin = fake || env.SPARKMAN_OMP === '0' ? null : findBinary(env.SPARKMAN
 const ompAgentDir = path.join(ompDir, 'agent')
 if (ompBin) mkdirSync(ompAgentDir, { recursive: true, mode: 0o700 })
 const ompHost = fake
-  ? createFakeOmp({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) })
+  ? createFakeOmp({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120), home: ompAgentDir })
   : ompBin
     ? await createOmpHost({
         bin: ompBin,
@@ -233,11 +238,14 @@ const ompHost = fake
         return null
       })
     : null
-// omp in tmux windows, which SparkMan takes part in
+const ompLookups = fleet && !fake ? await createLookups(fleetServer(fleetView(fleet))) : null
+if (ompHost && ompLookups) ompHost.lookups = () => (claudeTools() ? ompLookups : null)
+// omp in tmux windows, which SparkMan takes part in; in the simulator, somebody has started one of them
+const ompWindowsDir = path.join(ompDir, 'windows')
 const ompWindows = ompHost
   ? new OmpWindows({
-      dir: path.join(ompDir, 'windows'), bin: ompBin ?? 'omp', env: ompEnv(ompAgentDir, env), bridge: path.resolve(import.meta.dirname, 'omp', 'bridge.ts'),
-      ...(fake ? { tmux: createFakeOmpTmux(ompHost.start), freshMs: 200 } : {}),
+      dir: ompWindowsDir, bin: ompBin ?? 'omp', env: ompEnv(ompAgentDir, env), bridge: path.resolve(import.meta.dirname, 'omp', 'bridge.ts'), lookups: () => ompHost.lookups?.()?.tools ?? [],
+      ...(fake ? { ...createFakeOmpTmux(ompHost.start, (id, w) => void (id === 'by-hand' && setTimeout(() => w.type('Make a plan for the log rotation'), 500)), { session: 'by-hand', cwd: defaultCwd, folder: ompWindowsDir, lookups: ompHost.lookups!()!.tools }), freshMs: 200 } : {}),
     })
   : undefined
 if (ompHost && ompWindows) ompHost.windows = ompWindows
@@ -251,12 +259,21 @@ const ompStore: SessionStore | null = ompHost
       factory: (summary, events, hooks) => new OmpSession(summary, events, { ...hooks, host: ompHost, allowBypass, filesDir: path.join(ompDir, 'files', summary.id) }),
     })
   : null
-if (ompWindows && ompStore)
-  ompWindows.follow = async (id) => {
-    if (ompStore.has(id)) await (ompStore.get(id) as OmpSession).follow()
-  }
+// those nobody started here: omp keeps them in its own folder, and those of the page in the one it has for them
+const fakeOmpOpen = fake && [{ pid: 1, file: writeSomeOmp(ompAgentDir, defaultCwd).open }]
+const ompElsewhere = ompWindows && ompStore
+  ? new OmpElsewhere({
+      store: ompStore, windows: ompWindows,
+      records: new OmpRecords(fake ? [ompAgentDir] : [ompAgentDir, path.join(os.homedir(), '.omp', 'agent')].map((d) => (existsSync(d) ? realpathSync(d) : d))),
+      ...(fakeOmpOpen ? { processes: () => [...fakeOmpOpen], end: () => void fakeOmpOpen.pop(), alive: () => fakeOmpOpen.length > 0 } : {}),
+    })
+  : undefined
+if (ompWindows && ompElsewhere) ompWindows.follow = (id) => ompElsewhere.follow(id)
+const stopOmpElsewhere = ompElsewhere?.watch()
 const stopOmpWindows = ompWindows?.watch()
-const omp = ompHost && ompStore ? { store: ompStore, ...(ompWindows ? { windows: ompWindows } : {}), models: async () => (await ompHost.models()).map(toOption) } : undefined
+// how an omp in a terminal finds SparkMan, once `pnpm omp:share on` told it to look
+if (ompBin && ompHost) writeShare(ompDir, { windows: ompWindowsDir, bridge: path.resolve(import.meta.dirname, 'omp', 'bridge.ts'), lookups: ompHost.lookups?.()?.tools ?? [] })
+const omp = ompHost && ompStore ? { store: ompStore, ...(ompWindows ? { windows: ompWindows } : {}), ...(ompElsewhere ? { elsewhere: ompElsewhere } : {}), models: async () => (await ompHost.models()).map(toOption) } : undefined
 
 // Google's Antigravity CLI on the host, with the login it has there
 const agyDir = path.join(dataDir, 'antigravity')
@@ -330,6 +347,7 @@ function shutdown() {
   stopCodexElsewhere?.()
   codexStore?.closeAll()
   stopOmpWindows?.()
+  stopOmpElsewhere?.()
   stopAgyWindows?.()
   ompStore?.closeAll()
   agyStore?.closeAll()
