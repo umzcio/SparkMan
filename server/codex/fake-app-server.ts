@@ -1,3 +1,4 @@
+import { createFakeTmux } from '../host-sessions/fake-tmux.ts'
 import type { Tmux } from '../host-sessions/tmux.ts'
 import { RpcClient, type CodexTransport, type RpcMessage } from './rpc.ts'
 
@@ -303,9 +304,10 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
  * "approve in tmux", and after one that says "then you" writes something there.
  */
 export function createFakeCodexTmux(connect: () => CodexTransport): Tmux {
-  const panes: { pane: string; session: string; cwd: string; thread: string; typed: string; codex: RpcClient | null }[] = []
-  const start = (p: (typeof panes)[number], thread: string) => {
-    const codex = (p.codex = new RpcClient(connect()))
+  return createFakeTmux('codex', (typed, ended) => {
+    const thread = /resume (\S+)/.exec(typed)?.[1]
+    if (!thread) return null
+    const codex = new RpcClient(connect())
     let said = ''
     codex.onNotification((method, params) => {
       const { item } = params as { item?: { type: string; content?: { text?: string }[] } }
@@ -313,26 +315,7 @@ export function createFakeCodexTmux(connect: () => CodexTransport): Tmux {
       if (method === 'turn/completed' && said.includes('then you')) void codex.request('turn/start', { threadId: thread, input: [{ type: 'text', text: 'And now from tmux: check the disk' }] })
     })
     codex.onServerRequest(() => new Promise((resolve) => said.includes('approve in tmux') && setTimeout(() => resolve({ decision: 'accept' }), 900)))
-    codex.request('thread/resume', { threadId: thread }).catch(() => (p.codex = null))
-  }
-  return async (args) => {
-    const [cmd] = args
-    const at = panes.find((p) => p.pane === args[args.indexOf('-t') + 1])
-    if (cmd === 'list-sessions') return ['main', ...panes.map((p) => p.session)].join('\n')
-    if (cmd === 'list-panes') return panes.map((p) => [p.thread, p.pane, p.codex ? 'codex' : 'bash', p.session, p.cwd].join('\t')).join('\n')
-    if (cmd === 'new-session') {
-      const pane = `%${200 + panes.length}`
-      panes.push({ pane, session: args[args.indexOf('-s') + 1], cwd: args[args.indexOf('-c') + 1], thread: '', typed: '', codex: null })
-      return pane
-    }
-    if (!at) throw new Error(`no such window: ${args.join(' ')}`)
-    if (cmd === 'set-option') at.thread = args.at(-1)!
-    if (cmd === 'display-message') return at.codex ? 'codex' : 'bash'
-    if (cmd === 'send-keys' && args.includes('-l')) at.typed = args.at(-1)!
-    if (cmd === 'send-keys' && args.at(-1) === 'Enter') {
-      const thread = /resume (\S+)/.exec(at.typed)?.[1]
-      if (thread) start(at, thread)
-    }
-    return ''
-  }
+    codex.request('thread/resume', { threadId: thread }).catch(ended)
+    return {}
+  })
 }

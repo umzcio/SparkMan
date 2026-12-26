@@ -78,13 +78,13 @@ import type { SandboxState } from './claude/sandbox.ts'
 import { pictureType, saveAttachments, withFiles } from './host-sessions/files.ts'
 import { mountFiles } from './host-sessions/file-routes.ts'
 import { BusyError, UnsupportedError, type HostSession } from './host-sessions/host-session.ts'
-import type { CodexWindows } from './codex/windows.ts'
 import type { Line } from './host-sessions/lines.ts'
 import { marksError } from './host-sessions/marks.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import type { Notices } from './notices/notices.ts'
 import { mountNotices } from './notices/routes.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
+import type { AgentWindows } from './host-sessions/windows.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
 import { opencodeManifest, publicBase } from './gateway/proxy.ts'
@@ -103,9 +103,9 @@ export interface AppConfig {
   /** Codex on the host; its routes (/api/codex) exist only when this is set */
   codexStore?: SessionStore
   /** Codex runs as a service of its own: its sessions can be opened in tmux, too */
-  codexWindows?: CodexWindows
+  codexWindows?: AgentWindows
   /** omp on the host (/api/omp), and the models it can use right now */
-  omp?: { store: SessionStore; models: () => Promise<ModelOption[]> }
+  omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -152,7 +152,7 @@ interface AgentRoutes {
   /** what a new session can start with, where that has to be picked */
   models?: () => Promise<ModelOption[]>
   /** its sessions can be open in tmux and here at the same time */
-  windows?: CodexWindows
+  windows?: AgentWindows
 }
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
@@ -453,7 +453,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             const subagents = since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
             const line = store.lineOf(x.id)
             const working = x.state === 'running'
-            const window = windows?.of(x.threadId)
+            const window = windows?.of(windows.keyOf(x))
             return {
               ...x,
               ...(window ? { window } : {}),
@@ -496,7 +496,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return c.json({ error: err instanceof Error ? err.message : String(err) }, 409)
       }
       const session = store.create(rest)
-      const name = tmux.name?.trim() || path.basename(session.summary.cwd) || 'codex'
+      const name = tmux.name?.trim() || path.basename(session.summary.cwd) || windows.otherwise
       store.rename(session.id, name)
       try {
         const window = await openWindow(session, name)
@@ -1025,7 +1025,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows })
-  if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models })
+  if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

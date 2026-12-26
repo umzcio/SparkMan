@@ -166,6 +166,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             input={item.input}
             reason={item.reason}
             always={item.always}
+            onlyThere={item.onlyThere}
             remembered={item.remembered}
             subagent={asker}
             resolution={item.resolution}

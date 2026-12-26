@@ -8,7 +8,7 @@ export type TranscriptItem =
   | { type: 'assistant'; key: string; messageId: string; text: string; streaming: boolean; /** when all of it was there, by the host's clock */ at?: number }
   | { type: 'thinking'; key: string; text: string }
   | { type: 'tool'; key: string; toolUseId: string; name: string; input: Record<string, unknown>; result?: { content: string; isError: boolean; pictures?: string[] }; elapsedSeconds?: number; /** when it started and ended, by the host's clock */ at?: number; endedAt?: number }
-  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; always?: AlwaysAllow; resolution?: Resolution; /** allowed for good */ remembered?: boolean }
+  | { type: 'permission'; key: string; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; agentId?: string; always?: AlwaysAllow; onlyThere?: boolean; resolution?: Resolution; /** allowed for good */ remembered?: boolean }
   | { type: 'turn'; key: string; costUsd: number; durationMs: number; isError: boolean; checkpoint?: string; tokens?: number; at?: number }
   | { type: 'error'; key: string; message: string }
   | { type: 'notice'; key: string; level: NoticeLevel; source: string; text: string }
@@ -125,7 +125,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
         items: v.items.map((i) => (i.type === 'tool' && i.toolUseId === ev.toolUseId ? { ...i, result: { content: ev.content, isError: ev.isError, ...(ev.pictures ? { pictures: ev.pictures } : {}) }, ...(env.ts > 0 ? { endedAt: env.ts } : {}) } : i)),
       }
     case 'permission_request':
-      return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId, always: ev.always })
+      return append(v, { type: 'permission', key, requestId: ev.requestId, toolUseId: ev.toolUseId, toolName: ev.toolName, input: ev.input, reason: ev.reason, agentId: ev.agentId, always: ev.always, onlyThere: ev.onlyThere })
     case 'permission_resolved':
       return { ...v, items: v.items.map((i) => (i.type === 'permission' && i.requestId === ev.requestId ? { ...i, resolution: ev.elsewhere ? 'elsewhere' : ev.behavior, ...(ev.always ? { remembered: true } : {}) } : i)) }
     case 'mode':

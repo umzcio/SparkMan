@@ -33,7 +33,7 @@ const NO_COMMANDS: MenuCommand[] = []
 const toMenu = (all: SlashCommandInfo[]): MenuCommand[] => all.map((c) => ({ ...c, skill: c.builtin !== true }))
 const onError = (e: Error) => toast.error(e.message)
 
-/** The sessions in terminals on the host; none for Codex, and on a server that can't look. */
+/** The sessions in terminals on the host; none for Codex and omp, and on a server that can't look. */
 export function useTerminals(): { terminals: TerminalSession[]; /** false until the host has said which there are */ known: boolean } {
   const { api, id, features } = useProvider()
   const q = useQuery({ queryKey: [id, 'terminals'], queryFn: api.terminals, enabled: features.terminals, refetchInterval: 2500, retry: false })
@@ -432,7 +432,7 @@ export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sess
   )
 }
 
-/** Codex: opens the session in a tmux window as well. It stays here, and both show the same. */
+/** Codex and omp: opens the session in a tmux window as well. It stays here, and both show the same. */
 export function OpenInTmux({ sessionId }: { sessionId: string }) {
   const { api, id } = useProvider()
   const qc = useQueryClient()

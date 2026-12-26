@@ -22,6 +22,10 @@ match, and the commit is tagged `v<version>`.
   mode can come from either. For this Codex runs as a service of its own, `sparkman-codex`, which `deploy/install.sh` sets up
   (`SPARKMAN_CODEX_SOCKET`). With it, **Codex goes on when SparkMan restarts**, and the page adds what it missed. Without
   it, everything stays as it was. API: `tmux` in `POST /api/codex/sessions`, and `POST /api/codex/sessions/<id>/window`.
+- omp: a session can be **open in tmux and on the page at the same time**, too. *New session* asks for it, and **Open in tmux**
+  does it for a session that is there already. Messages, questions, approvals, the model and the mode can come from either
+  side, and omp goes on when SparkMan restarts. Nothing has to be set up for it. What omp wants to do in a protected folder can
+  only be allowed in the window. API: `tmux` in `POST /api/omp/sessions`, and `POST /api/omp/sessions/<id>/window`.
 - **omp** (oh-my-pi) has a page next to Claude and Codex, for **your own models only**: those the gateway serves right now,
   and those of an Ollama server (`SPARKMAN_OMP_OLLAMA`). Pick the model when you start a session and change it, or how hard it
   thinks, at any time. Answers, commands, changes to files, plans, questions and pictures look and work as with the other two,

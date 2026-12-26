@@ -35,7 +35,9 @@ import { connectAppServer, spawnAppServer } from './codex/rpc.ts'
 import { CodexSession } from './codex/session.ts'
 import { CodexWindows } from './codex/windows.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
-import { createOmpHost, gatewayKey } from './omp/host.ts'
+import { createOmpHost, gatewayKey, ompEnv } from './omp/host.ts'
+import { createFakeOmpTmux } from './omp/fake-window.ts'
+import { OmpWindows } from './omp/windows.ts'
 import { toOption } from './omp/models.ts'
 import { OmpSession } from './omp/session.ts'
 
@@ -208,6 +210,14 @@ const ompHost = fake
         return null
       })
     : null
+// omp in tmux windows, which SparkMan takes part in
+const ompWindows = ompHost
+  ? new OmpWindows({
+      dir: path.join(ompDir, 'windows'), bin: ompBin ?? 'omp', env: ompEnv(ompAgentDir, env), bridge: path.resolve(import.meta.dirname, 'omp', 'bridge.ts'),
+      ...(fake ? { tmux: createFakeOmpTmux(ompHost.start), freshMs: 200 } : {}),
+    })
+  : undefined
+if (ompHost && ompWindows) ompHost.windows = ompWindows
 const ompStore: SessionStore | null = ompHost
   ? new SessionStore({
       dir: ompDir,
@@ -218,7 +228,12 @@ const ompStore: SessionStore | null = ompHost
       factory: (summary, events, hooks) => new OmpSession(summary, events, { ...hooks, host: ompHost, allowBypass, filesDir: path.join(ompDir, 'files', summary.id) }),
     })
   : null
-const omp = ompHost && ompStore ? { store: ompStore, models: async () => (await ompHost.models()).map(toOption) } : undefined
+if (ompWindows && ompStore)
+  ompWindows.follow = async (id) => {
+    if (ompStore.has(id)) await (ompStore.get(id) as OmpSession).follow()
+  }
+const stopOmpWindows = ompWindows?.watch()
+const omp = ompHost && ompStore ? { store: ompStore, ...(ompWindows ? { windows: ompWindows } : {}), models: async () => (await ompHost.models()).map(toOption) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
 const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
@@ -247,6 +262,7 @@ function shutdown() {
   store.closeAll()
   fleet?.stop()
   codexStore?.closeAll()
+  stopOmpWindows?.()
   ompStore?.closeAll()
   codexHost?.close()
   server.close(() => process.exit(0))

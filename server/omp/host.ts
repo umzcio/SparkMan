@@ -12,6 +12,11 @@ import { ASK_TOOL } from './tools.ts'
 /** What of the environment goes on to omp and the commands it runs. No keys: those of this program, and any for a cloud provider, stay here. */
 const PASSED = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'SSH_AUTH_SOCK', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']
 
+/** The environment omp runs in, here and in a terminal. `dir`: its own folder. */
+export const ompEnv = (dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
+  ...Object.fromEntries(PASSED.flatMap((k) => (env[k] === undefined ? [] : [[k, env[k]!]]))), PI_CODING_AGENT_DIR: dir, OMP_SKIP_SETUP: '1', PI_NO_TITLE: '1',
+})
+
 /** A gateway key of omp's own, so that Usage shows what it did: made once, and again when somebody revoked it. */
 export function gatewayKey(db: Pick<GatewayDb, 'createKey' | 'listKeys'>, file: string): () => string {
   return () => {
@@ -45,6 +50,6 @@ export async function createOmpHost(opts: { bin: string; dir: string; sources: O
       writeConfig(dir, sources, list, { restricted, tools: [ASK_TOOL.name] })
       return list
     },
-    start: (s) => spawnOmp(bin, s, { ...Object.fromEntries(PASSED.flatMap((k) => (env[k] === undefined ? [] : [[k, env[k]!]]))), PI_CODING_AGENT_DIR: dir, OMP_SKIP_SETUP: '1', PI_NO_TITLE: '1' }),
+    start: (s) => spawnOmp(bin, s, ompEnv(dir, env)),
   }
 }

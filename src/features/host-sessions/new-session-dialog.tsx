@@ -31,7 +31,7 @@ export function NewSessionDialog({
   open: boolean
   onOpenChange: (o: boolean) => void
   defaultCwd: string
-  /** Codex: it can be open in tmux and here at the same time */
+  /** Codex and omp: it can be open in tmux and here at the same time */
   windows?: boolean
   /** why commands can't run in a sandbox on the host */
   sandboxOff?: string
@@ -157,7 +157,7 @@ export function NewSessionDialog({
               </ToggleGroup>
               {tmux && <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={folder || 'Name'} aria-label="Name of the tmux session" maxLength={40} spellCheck={false} />}
               <p className="text-xs text-muted-foreground">
-                {tmux ? 'You can use it here and in a terminal on the host at the same time. It goes on when SparkMan restarts.' : windows ? 'You can open it in tmux later. It goes on when SparkMan restarts.' : 'You can move it to tmux later. A restart of SparkMan ends what it is doing.'}
+                {tmux ? 'You can use it here and in a terminal on the host at the same time. It goes on when SparkMan restarts.' : provider.id === 'codex' ? 'You can open it in tmux later. It goes on when SparkMan restarts.' : `You can ${windows ? 'open' : 'move'} it ${windows ? 'in' : 'to'} tmux later. A restart of SparkMan ends what it is doing.`}
               </p>
             </div>
           )}

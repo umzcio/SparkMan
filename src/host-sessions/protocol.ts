@@ -164,7 +164,7 @@ export type AgentEvent =
   | { kind: 'assistant_text'; messageId: string; text: string }
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
   | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean; /** names of the pictures in it, which are asked for like those of a message */ pictures?: string[] }
-  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string; /** what can be allowed for good along with it */ always?: AlwaysAllow }
+  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string; /** what can be allowed for good along with it */ always?: AlwaysAllow; /** omp in tmux: only somebody at the window can answer */ onlyThere?: boolean }
   | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny'; /** it won't be asked again */ always?: boolean; /** answered in another program, and what the answer was isn't known here */ elsewhere?: boolean }
   | { kind: 'mode'; mode: HostMode }
   | { kind: 'status'; state: SessionState }
@@ -201,6 +201,8 @@ export interface EventEnvelope {
   seq: number
   ts: number
   event: AgentEvent
+  /** omp in a window: which of its lines this came from, so that a SparkMan that was away can go on after it */
+  from?: string
 }
 
 /** The line below a session's name in the list. */
@@ -248,7 +250,7 @@ export interface SessionSummary extends Listed {
   profile?: string
   /** Claude: the tmux window it was taken over from */
   tmux?: TmuxWindow
-  /** Codex: the tmux window it is open in as well (only in the list) */
+  /** Codex and omp: the tmux window it is open in as well (only in the list) */
   window?: TmuxWindow
   /** Claude: its conversation went on in a terminal, so what is kept here is out of date */
   inTerminal?: boolean
@@ -395,7 +397,7 @@ export interface CreateSessionBody {
   profile?: string
   /** omp: the model to start with */
   model?: string
-  /** Codex: open it in a tmux session of its own as well, by this name or the folder's */
+  /** Codex and omp: open it in a tmux session of its own as well, by this name or the folder's */
   tmux?: { name?: string }
 }
 
@@ -585,7 +587,7 @@ export interface HealthResponse {
   allowBypass: boolean
   /** Claude: sessions can look things up in SparkMan */
   lookups?: boolean
-  /** Codex: sessions can be open in tmux and here at the same time */
+  /** Codex and omp: sessions can be open in tmux and here at the same time */
   windows?: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string

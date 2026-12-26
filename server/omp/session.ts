@@ -4,6 +4,7 @@ import path from 'node:path'
 import {
   isLiveOnly,
   isOmpMode,
+  OMP_MODES,
   type AgentEvent,
   type Capabilities,
   type ContextUsage,
@@ -38,6 +39,28 @@ export interface OmpHost {
   models: () => Promise<OmpModel[]>
   /** the commands omp said it knows when it last started; before that, COMMANDS */
   commands: readonly OmpCommand[]
+  /** the terminals it can be open in as well; none on a host that has no tmux */
+  windows?: {
+    has: (id: string) => boolean
+    prepare: (id: string, start: OmpStart) => void
+    link: (id: string) => OmpTransport
+    enter: (id: string) => Promise<void>
+  }
+}
+
+/** What bridge.ts says when SparkMan begins to follow a window. */
+interface WindowState {
+  instance: string
+  pid: number
+  model: string | null
+  thinking: string | null
+  sessionFile: string | null
+  turnAt: number | null
+  idle: boolean
+  helpers: OmpFrame[]
+  /** more happened meanwhile than it has kept */
+  lost: boolean
+  commands: OmpCommand[]
 }
 
 export interface OmpSessionDeps extends SessionHooks {
@@ -54,6 +77,11 @@ const IDLE_MS = 10 * 60_000
 const START_MS = 30_000
 /** it is taken at once, but a command such as /compact answers when it is done */
 const PROMPT_MS = 30 * 60_000
+/** how long a window may take to come up, and an omp that was told to end, to be gone */
+const OPEN_MS = 12_000
+const GONE_MS = 6000
+/** what a window lets the tools do without an OK, by mode */
+const RULES: Record<OmpMode, { all: boolean; tools: string[] }> = { ask: { all: false, tools: [] }, edits: { all: false, tools: ['write', 'edit'] }, 'never-ask': { all: true, tools: [] } }
 /** omp takes no longer line than 1 MiB */
 const MOST_IN_LINE = 900_000
 /** what omp's own commands may do here: the others belong to a terminal, change what SparkMan keeps track of, or send a conversation to a website */
@@ -85,6 +113,8 @@ interface Pending {
   /** what omp is told */
   allow: (body: PermissionDecisionBody) => void
   deny: () => void
+  /** omp takes the answer only from its own dialog in the window */
+  onlyThere?: boolean
   /** the tool that can be let through from now on */
   tool?: string
   /** omp's name of the question */
@@ -102,11 +132,22 @@ interface Turn {
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+const shortened = (title: string) => (title.length > 60 ? `${title.slice(0, 57)}…` : title)
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 /** "404 Model … (type=not_found_error)": the end is of no use to anybody */
 const clean = (s: string): string => s.replace(/\s*\(type=[\w-]+\)\s*$/, '')
 
-/** An omp conversation on the host: a process of its own while it is at work, speaking SparkMan's event protocol. */
+const nap = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const runs = (pid: number): boolean => {
+  try {
+    // the simulator’s omp is in this very process
+    return pid !== process.pid && process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+
+/** An omp conversation on the host: a process of its own while it is at work, or the omp in a terminal while it is open there, speaking SparkMan's event protocol. */
 export class OmpSession implements HostSession {
   readonly summary: SessionSummary
   private readonly deps: OmpSessionDeps
@@ -137,6 +178,17 @@ export class OmpSession implements HostSession {
   private inContext: { tokens: number; input: number; cached: number; output: number } | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private closing = false
+  /** the omp in a terminal that has this session open; `client` talks to that one then */
+  private window: { instance: string; pid: number; commands: OmpCommand[] } | null = null
+  private joining: Promise<void> | null = null
+  /** since when a window is on its way: omp must not have the session open twice */
+  private openingAt = 0
+  /** why the window said it would end */
+  private ending: string | null = null
+  /** the omp that had it open in a terminal, which may not be quite gone */
+  private left: number | null = null
+  /** the line of the window that is being read */
+  private from: string | null = null
 
   constructor(summary: SessionSummary, events: EventEnvelope[], deps: OmpSessionDeps) {
     this.summary = summary
@@ -181,7 +233,7 @@ export class OmpSession implements HostSession {
     const { pictures, files } = saved
     if (!trimmed && images.length + files.length === 0) throw new Error('Message is empty')
     const title = trimmed || files[0]?.name
-    if (this.summary.title === 'New session' && title) this.summary.title = title.length > 60 ? `${title.slice(0, 57)}…` : title
+    if (this.summary.title === 'New session' && title) this.summary.title = shortened(title)
     const uuid = randomUUID()
     const said: UserMessage = { text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) }
     let message = withFiles(trimmed, files)
@@ -221,6 +273,7 @@ export class OmpSession implements HostSession {
   decide(requestId: string, body: PermissionDecisionBody): boolean {
     const p = this.pending.get(requestId)
     if (!p) return false
+    if (p.onlyThere) throw new BusyError('omp takes the answer to this one only in its window in tmux.')
     this.pending.delete(requestId)
     const always = body.behavior === 'allow' && body.always === true && p.tool !== undefined
     if (always) this.allowed.add(p.tool!)
@@ -236,10 +289,17 @@ export class OmpSession implements HostSession {
     this.summary.mode = mode
     this.emit({ kind: 'mode', mode })
     this.changed()
+    if (this.window) await this.rule()
   }
 
   async setModel(model: string): Promise<void> {
     if (!(await this.deps.host.models()).some((m) => m.ref === model)) throw new BusyError('This model isn’t being served right now.')
+    if (this.window) {
+      // the list it chooses from is as old as the window
+      await this.deps.host.prepare()
+      // what it is now, the window says itself
+      return void (await this.client!.request('set_model', { model }))
+    }
     this.summary.model = model
     this.emit({ kind: 'model', model })
     this.changed()
@@ -247,6 +307,7 @@ export class OmpSession implements HostSession {
   }
 
   async setEffort(effort: Effort): Promise<void> {
+    if (this.window) return void (await this.client!.request('set_thinking', { level: LEVELS.find((l) => l === effort) ?? 'high' }))
     this.summary.options = { ...this.summary.options, effort }
     this.emit({ kind: 'effort', effort })
     this.changed()
@@ -274,6 +335,13 @@ export class OmpSession implements HostSession {
       return this.end(true)
     }
     const { turn, client } = this
+    if (this.window) {
+      await client.request('abort').catch(() => null)
+      // what it still says about it belongs to this turn
+      for (const until = Date.now() + 3000; this.turn === turn && Date.now() < until; ) await nap(20)
+      if (this.turn === turn) this.end(true)
+      return
+    }
     await client.request('abort_and_restore_queue').catch(() => null)
     // its last word comes before the answer to this, unless it had nothing more to say
     if (this.turn === turn) this.end(true)
@@ -281,7 +349,7 @@ export class OmpSession implements HostSession {
 
   async capabilities(): Promise<Capabilities> {
     const models = await this.deps.host.models()
-    const commands = this.deps.host.commands.filter(offered)
+    const commands = this.window ? this.window.commands : this.deps.host.commands.filter(offered)
     return {
       commands: commands.map((c) => ({ name: c.name, description: c.description ?? '', argumentHint: c.input?.hint ?? '', ...(c.aliases ? { aliases: c.aliases } : {}), ...(c.source === 'builtin' ? { builtin: true } : {}) })),
       terminalCommands: [],
@@ -363,9 +431,11 @@ export class OmpSession implements HostSession {
   }
 
   close(): void {
-    this.denyAll()
+    // one in a window goes on, with what it waits for
+    if (!this.window) this.denyAll()
     this.closing = true
-    this.stop()
+    if (this.window) this.client?.close()
+    else this.stop()
     const ended = [...this.listeners.values()]
     this.listeners.clear()
     for (const fn of ended) fn?.()
@@ -385,6 +455,7 @@ export class OmpSession implements HostSession {
         return this.next()
       }
       if (m.images.length > 0 && this.model && !this.model.images) throw new Error(`${this.model.name} can’t look at pictures. Pick another model, or send the message without them.`)
+      if (this.window) return await this.write(client, m)
       this.turn = { at: this.now(), steps: 0, stopped: false, prompt: m.uuid, error: null }
       const { agentInvoked } = (await client.request<{ agentInvoked?: boolean } | undefined>('prompt', { message: m.text, ...this.pictures(m) }, PROMPT_MS)) ?? {}
       // a command omp did by itself: nobody was asked anything
@@ -406,6 +477,7 @@ export class OmpSession implements HostSession {
   private refuse(m: Message): string | null {
     const word = /^\/([\w:.-]+)(?=\s|$)/.exec(m.text)?.[1]
     const known = word && this.deps.host.commands.find((c) => c.name === word || c.aliases?.includes(word))
+    if (this.window && known && known.source === 'builtin' && word !== 'compact') return `/${word} can only be used in the window in tmux.`
     return known && !offered(known) ? `/${word} isn’t available here.` : null
   }
 
@@ -416,6 +488,10 @@ export class OmpSession implements HostSession {
   /** The process, started when there is none, with the model somebody picked. */
   private ready(): Promise<OmpClient> {
     this.clearIdleTimer()
+    if (this.joining) return this.joining.then(() => this.ready())
+    if (this.window) return Promise.resolve(this.client!)
+    if (this.deps.host.windows?.has(this.id)) return this.follow().then(() => (this.window ? this.client! : this.ready()))
+    if (this.now() - this.openingAt < OPEN_MS) return Promise.reject(new BusyError('This session is being opened in tmux. Send it again in a moment.'))
     if (this.starting) return this.starting
     if (this.client && !this.stale) return Promise.resolve(this.client)
     this.stop()
@@ -426,9 +502,9 @@ export class OmpSession implements HostSession {
     return starting
   }
 
-  private async start(): Promise<OmpClient> {
-    const { host } = this.deps
-    const models = await host.prepare()
+  /** How omp is started for this session, with the model that is wanted. */
+  private async plan(): Promise<{ start: OmpStart; model: OmpModel; kept?: string }> {
+    const models = await this.deps.host.prepare()
     const { summary } = this
     const model = summary.model === null ? models[0] : models.find((m) => m.ref === summary.model)
     if (!model) throw new Error(summary.model === null ? 'No model is being served right now that omp could use.' : `${summary.model.replace(/^\w+\//, '')} isn’t being served right now. Pick another model, or start it again.`)
@@ -436,7 +512,16 @@ export class OmpSession implements HostSession {
     const resume = kept && existsSync(kept) ? kept : undefined
     const wanted = summary.options.effort
     const effort = model.thinking && wanted ? (LEVELS.find((l) => l === wanted) ?? 'high') : undefined
-    const client: OmpClient = new OmpClient(host.start({ cwd: summary.cwd, model: model.ref, ...(effort ? { effort } : {}), ...(resume ? { resume } : {}) }), {
+    return { model, start: { cwd: summary.cwd, model: model.ref, ...(effort ? { effort } : {}), ...(resume ? { resume } : {}) }, ...(kept ? { kept } : {}) }
+  }
+
+  private async start(): Promise<OmpClient> {
+    const { host } = this.deps
+    const { summary } = this
+    const { start, model, kept } = await this.plan()
+    const { resume } = start
+    await this.otherGone()
+    const client: OmpClient = new OmpClient(host.start(start), {
       frame: (f) => client === this.client && this.onFrame(f),
       end: (reason) => client === this.client && this.gone(reason),
     })
@@ -464,6 +549,7 @@ export class OmpSession implements HostSession {
 
   /** Another model, effort or set of skills: the conversation goes on in a new process. */
   private renew(): void {
+    if (this.window) return
     this.stale = true
     if (this.summary.state === 'idle' && this.settled) this.stop()
   }
@@ -485,6 +571,175 @@ export class OmpSession implements HostSession {
     this.settled = true
   }
 
+  // ---- in a terminal ----
+
+  /** Lets go of the session, so that a terminal can have it, and writes down how. */
+  async share(): Promise<string> {
+    const { windows } = this.deps.host
+    if (!windows) throw new UnsupportedError('Opening a session in tmux')
+    if (windows.has(this.id)) return this.id
+    if (this.summary.state === 'running' || !this.settled || this.starting) throw new BusyError('omp is at work. Open it in tmux when it is done.')
+    const { start, model } = await this.plan()
+    this.openingAt = this.now()
+    const { client } = this
+    this.stop()
+    await Promise.race([client?.over, nap(GONE_MS)])
+    this.summary.model ??= model.ref
+    windows.prepare(this.id, start)
+    return this.id
+  }
+
+  /** The session is open in a terminal: SparkMan takes part there, from where it was. */
+  follow(): Promise<void> {
+    if (this.window || this.closing) return Promise.resolve()
+    this.joining ??= this.join().finally(() => (this.joining = null))
+    return this.joining
+  }
+
+  private async join(): Promise<void> {
+    const { windows } = this.deps.host
+    if (!windows?.has(this.id) || (this.client && this.turn)) return
+    if (this.client) this.stop()
+    let held: OmpFrame[] | null = []
+    const client: OmpClient = new OmpClient(windows.link(this.id), {
+      frame: (f) => (held ? held.push(f) : client === this.client && this.onFrame(f)),
+      end: () => client === this.client && this.parted(),
+    })
+    const at = this.events.findLast((e) => e.from)?.from?.split(':')
+    let state: WindowState
+    try {
+      await Promise.race([client.ready, nap(START_MS).then(() => Promise.reject(new Error('omp in the terminal doesn’t answer.')))])
+      state = await client.request<WindowState>('follow', at ? { instance: at[0], after: Number(at[1]) } : {})
+    } catch (err) {
+      client.close()
+      if (windows.has(this.id)) throw err
+      // it was ended by force
+      if (this.turn || this.pending.size > 0) this.parted()
+      return
+    }
+    if (this.closing) return client.close()
+    const same = at?.[0] === state.instance
+    this.client = client
+    this.window = { instance: state.instance, pid: state.pid, commands: [...COMMANDS.filter((c) => c.name === 'compact'), ...state.commands.filter((c) => !WINDOWED.has(c.name))] }
+    this.openingAt = 0
+    this.ending = null
+    this.recall(same, state)
+    this.adopt(state)
+    if (state.lost) this.emit({ kind: 'notice', level: 'warning', source: 'omp', text: 'More was said in the terminal than SparkMan could get back. The part before this is only there.' })
+    const missed = held
+    held = null
+    for (const f of missed) this.onFrame(f)
+    await this.rule()
+    this.emit({ kind: 'commands_changed' })
+    this.changed()
+  }
+
+  /** What this object knew before SparkMan was away: what is open is in the conversation, or omp says it again. */
+  private recall(same: boolean, state: WindowState): void {
+    const recent = this.events.slice(-400)
+    this.told.clear()
+    for (const { event: e } of recent) if (e.kind === 'assistant_text' || e.kind === 'thinking') this.told.add(e.messageId)
+    const over = new Set(this.events.flatMap(({ event: e }) => (e.kind === 'permission_resolved' ? [e.requestId] : e.kind === 'tool_result' ? [e.toolUseId] : [])))
+    this.pending.clear()
+    for (const { event: e } of recent) {
+      if (e.kind === 'tool_use' && same && !over.has(e.toolUseId)) this.calls.set(e.toolUseId, { tool: e.name === 'TodoWrite' ? 'todo' : e.name.toLowerCase(), name: e.name, input: e.input as Record<string, unknown> })
+      if (e.kind !== 'permission_request' || over.has(e.requestId)) continue
+      if (same) this.pending.set(e.requestId, { ompId: e.requestId, allow: () => undefined, deny: () => undefined })
+      else this.emit({ kind: 'permission_resolved', requestId: e.requestId, behavior: 'deny' })
+    }
+    const last = this.events.findLastIndex((e) => e.event.kind === 'turn_end')
+    const began = this.events.find((e, i) => i > last && e.from && (e.event.kind === 'user' || e.event.kind === 'assistant_text' || e.event.kind === 'tool_use'))
+    if (!this.turn && ((same && began) || (state.lost && !state.idle))) this.turn = { at: began?.ts ?? state.turnAt ?? this.now(), steps: 0, stopped: false, prompt: null, error: null }
+    if (this.turn) this.setState('running')
+    this.settled = state.idle && state.helpers.length === 0
+  }
+
+  /** The model and how hard it thinks, as they are in the terminal. */
+  private adopt(now: { model?: unknown; thinking?: unknown; sessionFile?: unknown }): void {
+    const { summary } = this
+    if (text(now.sessionFile)) summary.threadId = text(now.sessionFile)
+    const model = text(now.model)
+    if (model && model !== summary.model) {
+      summary.model = model
+      this.emit({ kind: 'model', model })
+    }
+    void this.deps.host.models().then((all) => (this.model = all.find((m) => m.ref === summary.model) ?? null))
+    const effort = LEVELS.find((l) => l === now.thinking)
+    if (effort && effort !== summary.options.effort) {
+      summary.options = { ...summary.options, effort }
+      this.emit({ kind: 'effort', effort })
+    }
+    this.changed()
+  }
+
+  /** Tells the window what may go through without an OK: it has to know that while SparkMan is away, too. */
+  private async rule(): Promise<void> {
+    const { label } = OMP_MODES.find((m) => m.value === this.mode)!
+    await this.client?.request('set_rule', { ...RULES[this.mode], label })
+  }
+
+  /** A message for omp in the terminal, which begins with it or, when it is at work there, reads it after its next step. */
+  private async write(client: OmpClient, m: Message): Promise<void> {
+    const [, word, rest] = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(m.text) ?? []
+    if (word === 'compact') {
+      const before = this.seq
+      await client.request('compact', { message: rest ?? '' }, PROMPT_MS)
+      if (this.reading !== m) return
+      // omp says that only in its window
+      if (this.seq === before) this.emit({ kind: 'command_output', text: 'There is nothing to summarize yet.' })
+      this.reading = null
+      return this.next()
+    }
+    this.turn ??= { at: this.now(), steps: 0, stopped: false, prompt: null, error: null }
+    if (word && this.window?.commands.some((c) => c.name === word)) {
+      await client.request('draft', { message: m.text, uuid: m.uuid })
+      await this.deps.host.windows!.enter(this.id)
+    } else await client.request('prompt', { message: m.text, uuid: m.uuid, ...this.pictures(m) })
+  }
+
+  /** The line to the window is gone. */
+  private parted(): void {
+    const { window, ending } = this
+    // omp is still there: it is found again in a moment
+    if (window && !ending && this.deps.host.windows?.has(this.id)) {
+      this.client = null
+      this.window = null
+      return
+    }
+    this.left = window && ending !== 'switched' ? window.pid : null
+    this.window = null
+    this.ending = null
+    this.forget()
+    this.denyAll()
+    this.emit({ kind: 'notice', level: 'info', source: 'omp', text: ending === 'switched' ? 'The terminal went on with another conversation. This one goes on here.' : 'omp was closed in the terminal. This session goes on here.' })
+    this.emit({ kind: 'commands_changed' })
+    // for somebody who opens it there again from the shell's history
+    void this.plan().then(({ start }) => this.deps.host.windows?.prepare(this.id, start)).catch(() => undefined)
+    for (const w of this.waiting) w.sent = false
+    if (this.turn) this.end(true)
+    else this.next()
+  }
+
+  /** Two at once would split the conversation: waits until the omp that had it open in a terminal has ended. */
+  private async otherGone(): Promise<void> {
+    const pid = this.left
+    this.left = null
+    for (const until = Date.now() + GONE_MS; pid !== null && runs(pid) && Date.now() < until; ) await nap(50)
+  }
+
+  /** Something was said in the terminal, or what was written here has arrived there. */
+  private heard(f: OmpFrame, m: OmpMessage): void {
+    const uuid = text(f.uuid) || text(f.messageId)
+    const its = this.waiting.find((w) => w.uuid === uuid)
+    if (its) return this.arrived(its)
+    if (this.reading?.uuid === uuid) this.reading = null
+    if (this.events.some(({ event: e }) => e.kind === 'user' && e.uuid === uuid) || (m.attribution ?? 'user') !== 'user') return
+    const written = textOf(m.content)
+    const pictures = this.keep(m.content)
+    if (this.summary.title === 'New session' && written.trim()) this.summary.title = shortened(written.trim())
+    this.emit({ kind: 'user', text: written, uuid, ...(pictures.length ? { images: pictures.length, pictures } : {}) })
+  }
+
   /** It ended without having been told to. */
   private gone(reason: string): void {
     this.forget()
@@ -503,13 +758,14 @@ export class OmpSession implements HostSession {
   // ---- turns ----
 
   /** Gives omp what was written while it is at work; it reads it after the step it is at. */
-  private passOn(): void {
+  private passOn(now = !this.window): void {
     const { client, turn } = this
-    if (!client || !turn || turn.stopped) return
+    // a window doesn't give back what it has: it gets it when omp is about to read it
+    if (!client || !turn || turn.stopped || !now) return
     for (const m of this.waiting) {
       if (m.sent || (m.images.length > 0 && !this.model?.images)) continue
       m.sent = true
-      client.request('steer', { message: m.text, ...this.pictures(m) }).catch(() => {
+      client.request('steer', { message: m.text, uuid: m.uuid, ...this.pictures(m) }).catch(() => {
         m.sent = false
       })
     }
@@ -550,7 +806,7 @@ export class OmpSession implements HostSession {
     this.setState('idle')
     if (this.stale && this.settled) this.stop()
     this.clearIdleTimer()
-    if (!this.client) return
+    if (!this.client || this.window) return
     const timer = setTimeout(() => {
       if (this.idleTimer !== timer || this.summary.state !== 'idle') return
       if (!this.settled) return this.settle()
@@ -563,12 +819,36 @@ export class OmpSession implements HostSession {
   // ---- what omp says ----
 
   private onFrame(f: OmpFrame): void {
+    this.from = this.window && typeof f.n === 'number' ? `${this.window.instance}:${f.n}` : null
+    try {
+      this.read(f)
+    } finally {
+      this.from = null
+    }
+  }
+
+  private read(f: OmpFrame): void {
     switch (f.type) {
+      case 'window_settings':
+        return this.adopt({ model: f.model, thinking: f.thinking, sessionFile: f.sessionFile })
+      case 'window_end':
+        this.ending = text(f.reason)
+        return
+      case 'refused': {
+        const waits = this.waiting.find((w) => w.uuid === f.uuid)
+        if (waits) waits.sent = false
+        else if (this.reading?.uuid === f.uuid) {
+          this.turn ??= { at: this.now(), steps: 0, stopped: false, prompt: null, error: null }
+          this.turn.error = text(f.error)
+          this.end()
+        }
+        return
+      }
       case 'agent_start':
         // by itself: a helper is done, or a message came just after the end of a turn
         this.clearIdleTimer()
         this.settled = false
-        this.turn ??= { at: this.now(), steps: 0, stopped: false, prompt: null, error: null }
+        this.turn ??= { at: typeof f.at === 'number' ? f.at : this.now(), steps: 0, stopped: false, prompt: null, error: null }
         this.setState('running')
         this.passOn()
         return
@@ -591,7 +871,7 @@ export class OmpSession implements HostSession {
       case 'message_update':
         return this.onUpdate(text(f.messageId), (f.assistantMessageEvent ?? {}) as Record<string, unknown>)
       case 'message_end':
-        return this.onMessage(text(f.messageId), f.message as OmpMessage)
+        return this.onMessage(f, f.message as OmpMessage)
       case 'tool_execution_start':
         return this.onTool(text(f.toolCallId), text(f.toolName), (f.args ?? {}) as Record<string, unknown>)
       case 'tool_execution_end':
@@ -601,7 +881,7 @@ export class OmpSession implements HostSession {
       case 'host_tool_call':
         return this.onQuestions(f)
       case 'host_tool_cancel':
-        return this.withdrawn(text(f.targetId))
+        return this.withdrawn(f)
       case 'available_commands_update':
         this.deps.host.commands = f.commands as OmpCommand[]
         this.emit({ kind: 'commands_changed' })
@@ -642,8 +922,10 @@ export class OmpSession implements HostSession {
     this.told.add(id)
   }
 
-  private onMessage(messageId: string, m: OmpMessage): void {
+  private onMessage(f: OmpFrame, m: OmpMessage): void {
+    const messageId = text(f.messageId)
     if (m.role === 'user') {
+      if (this.window) return this.heard(f, m)
       const said = textOf(m.content)
       const its = this.waiting.find((w) => w.sent && w.text === said)
       if (its) this.arrived(its)
@@ -655,6 +937,8 @@ export class OmpSession implements HostSession {
     this.told.clear()
     if (this.turn) {
       this.turn.steps++
+      // Esc in the terminal
+      if (this.window && m.stopReason === 'aborted') this.turn.stopped = true
       this.turn.error = m.stopReason === 'error' ? clean(m.errorMessage ?? 'It stopped with an error.') : null
     }
     const { usage: u } = m
@@ -664,6 +948,7 @@ export class OmpSession implements HostSession {
   }
 
   private onTool(id: string, tool: string, args: Record<string, unknown>): void {
+    if (this.window && this.calls.has(id)) return
     // it asks: the card with the question says so
     if (tool === ASK_TOOL.name) return
     const { name, input } = toCard(tool, args, this.summary.cwd)
@@ -678,8 +963,14 @@ export class OmpSession implements HostSession {
     // only now it says what the list looks like
     const todos = call.tool === 'todo' && !isError ? todosIn(result.details) : null
     if (todos) this.emit({ kind: 'tool_use', toolUseId: id, name: call.name, input: todos })
-    const images = (Array.isArray(result.content) ? result.content : []).flatMap((b): ImageAttachment[] => (b.type === 'image' && /^image\/(?:png|jpeg|gif|webp)$/.test(b.mimeType) ? [{ mediaType: b.mimeType as ImageAttachment['mediaType'], data: b.data }] : []))
-    this.emit(toResult(id, result.content, isError, saveAttachments(this.deps.filesDir, images, []).pictures))
+    this.emit(toResult(id, result.content, isError, this.keep(result.content)))
+    if (this.window) this.passOn(true)
+  }
+
+  /** The pictures in what omp says, saved for the page. */
+  private keep(content: OmpMessage['content'] | undefined): string[] {
+    const images = (Array.isArray(content) ? content : []).flatMap((b): ImageAttachment[] => (b.type === 'image' && /^image\/(?:png|jpeg|gif|webp)$/.test(b.mimeType) ? [{ mediaType: b.mimeType as ImageAttachment['mediaType'], data: b.data }] : []))
+    return saveAttachments(this.deps.filesDir, images, []).pictures
   }
 
   private onHelper(p: Record<string, unknown>): void {
@@ -701,7 +992,7 @@ export class OmpSession implements HostSession {
     if (f.approval === true) return this.onApproval(f, answer, cancel)
     switch (f.method) {
       case 'cancel':
-        return this.withdrawn(text(f.targetId))
+        return this.withdrawn(f)
       case 'select':
       case 'confirm':
       case 'input':
@@ -736,10 +1027,15 @@ export class OmpSession implements HostSession {
     const reason = rest.find((l) => l.startsWith('Reason: '))?.slice(8)
     // one of a helper: all that is known of it is what omp says here
     const { name, input } = call ?? { name: toCard(tool, {}, '').name, input: { command: rest.join('\n') } }
-    const requestId = randomUUID()
-    this.pending.set(requestId, { ompId: text(f.id), allow: approve, deny: () => (options.includes('Deny') ? answer({ value: 'Deny' }) : cancel()), ...(routine ? { tool } : {}) })
+    const onlyThere = f.answerable === false
+    const requestId = this.window ? text(f.id) : randomUUID()
+    const known = this.pending.has(requestId)
+    // the terminal lets it through from then on as well
+    const allow = (body: PermissionDecisionBody) => (this.window && body.always ? answer({ value: options.find((o) => /for this session/i.test(o)) }) : approve())
+    this.pending.set(requestId, { ompId: text(f.id), allow, ...(onlyThere ? { onlyThere } : {}), deny: () => (options.includes('Deny') ? answer({ value: 'Deny' }) : cancel()), ...(routine ? { tool } : {}) })
+    if (known) return
     this.emit({
-      kind: 'permission_request', requestId, toolUseId: text(f.toolCallId) || requestId, toolName: name, input, ...(reason ? { reason } : {}),
+      kind: 'permission_request', requestId, toolUseId: text(f.toolCallId) || requestId, toolName: name, input, ...(reason ? { reason } : {}), ...(onlyThere ? { onlyThere } : {}),
       ...(routine ? { always: { rules: [toCard(tool, {}, '').name], directories: [], edits: false, lasts: 'session' as const } } : {}),
     })
   }
@@ -759,17 +1055,19 @@ export class OmpSession implements HostSession {
   }
 
   private ask(ompId: string, toolUseId: string, input: { questions: unknown[] }, allow: Pending['allow'], deny: Pending['deny']): void {
-    const requestId = randomUUID()
+    const requestId = this.window ? ompId : randomUUID()
+    const known = this.pending.has(requestId)
     this.pending.set(requestId, { ompId, allow, deny })
+    if (known) return
     this.emit({ kind: 'permission_request', requestId, toolUseId: toolUseId || requestId, toolName: 'AskUserQuestion', input })
   }
 
   /** omp doesn't wait for an answer any more. */
-  private withdrawn(ompId: string): void {
+  private withdrawn(f: OmpFrame): void {
     for (const [requestId, p] of this.pending) {
-      if (p.ompId !== ompId) continue
+      if (p.ompId !== f.targetId) continue
       this.pending.delete(requestId)
-      this.emit({ kind: 'permission_resolved', requestId, behavior: 'deny' })
+      this.emit({ kind: 'permission_resolved', requestId, behavior: f.approved === true ? 'allow' : 'deny', ...(f.by === 'local' ? { elsewhere: true } : {}) })
     }
   }
 
@@ -800,7 +1098,7 @@ export class OmpSession implements HostSession {
 
   private emit(event: AgentEvent): void {
     const live = isLiveOnly(event)
-    const env: EventEnvelope = { seq: live ? this.seq : ++this.seq, ts: this.now(), event }
+    const env: EventEnvelope = { seq: live ? this.seq : ++this.seq, ts: this.now(), event, ...(this.from ? { from: this.from } : {}) }
     if (!live && !this.closing) {
       this.events.push(env)
       this.deps.persist(this.id, env)

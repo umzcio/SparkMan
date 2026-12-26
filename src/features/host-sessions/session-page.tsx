@@ -47,7 +47,7 @@ import { useOutbox } from './use-outbox'
 
 const onError = (e: Error) => toast.error(e.message)
 
-function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; tmux?: TmuxWindow; /** Codex: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
+function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; tmux?: TmuxWindow; /** Codex and omp: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
   const { api, id, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()

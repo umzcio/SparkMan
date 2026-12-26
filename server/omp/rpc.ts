@@ -24,7 +24,7 @@ export interface OmpStart {
 const CLOSE_MS = 5000
 
 /** What a line can't be longer than: omp splits what is, once it was asked to. */
-class Lines {
+export class Lines {
   private readonly decoder = new StringDecoder('utf8')
   private rest = ''
   private readonly emit: (line: string) => void
@@ -95,6 +95,8 @@ export class OmpClient {
   private readyFailed!: (e: Error) => void
   /** settles once omp can be talked to */
   readonly ready: Promise<void>
+  /** settles once it has ended */
+  readonly over: Promise<void>
 
   constructor(transport: OmpTransport, on: { frame: (f: OmpFrame) => void; end: (reason: string) => void }) {
     this.transport = transport
@@ -121,8 +123,11 @@ export class OmpClient {
       on.frame(f)
     }
     transport.onFrame(frame)
+    let isOver!: () => void
+    this.over = new Promise((resolve) => (isOver = resolve))
     transport.onEnd((reason) => {
       this.ended = reason
+      isOver()
       const e = new OmpError(`omp stopped: ${reason}`)
       this.readyFailed(e)
       for (const w of this.waiting.values()) w.reject(e)

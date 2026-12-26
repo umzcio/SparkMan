@@ -11,6 +11,8 @@ export interface CardProps {
   reason?: string
   /** what can be allowed for good */
   always?: AlwaysAllow
+  /** only somebody at the window in tmux can answer */
+  onlyThere?: boolean
   /** it was */
   remembered?: boolean
   /** the subagent that asks; the agent itself when left out */

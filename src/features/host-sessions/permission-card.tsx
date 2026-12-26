@@ -41,7 +41,7 @@ function Always({ always }: { always: AlwaysAllow }) {
   )
 }
 
-function ToolPermission({ toolName, input, reason, always, remembered, subagent, resolution, pending, busy, onDecide }: CardProps) {
+function ToolPermission({ toolName, input, reason, always, onlyThere, remembered, subagent, resolution, pending, busy, onDecide }: CardProps) {
   const { name, features } = useProvider()
   const edits = fileEdits(toolName, input)
   return (
@@ -51,7 +51,7 @@ function ToolPermission({ toolName, input, reason, always, remembered, subagent,
       pending={pending}
       resolution={resolution}
       labels={remembered ? ['Approved, won’t ask again', 'Denied'] : undefined}
-      actions={
+      actions={onlyThere ? <p className="text-xs">Answer this one in the window in tmux. {name} takes no answer from here for it.</p> : (
         <>
           <Button size="sm" onClick={() => onDecide({ behavior: 'allow' })} disabled={busy || !pending}>
             <Check />
@@ -72,7 +72,7 @@ function ToolPermission({ toolName, input, reason, always, remembered, subagent,
             Deny
           </Button>
         </>
-      }
+      )}
     >
       {edits ? (
         <DiffView className="mt-1.5" path={edits.path} lines={edits.lines} />
