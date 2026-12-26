@@ -431,6 +431,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- In dark mode the row under the pointer, or picked with the arrow keys, can be seen again in the search, in the saved prompts and
+  in omp's list of models: it had the color of the list itself.
 - Claude: *To tmux* keeps the permission mode *Default*. The session went on there in the mode of the user's own Claude Code
   settings, which can be one that asks less.
 - Claude, Codex and omp: a numbered list in an answer that doesn't begin with 1 keeps its numbers. An answer such as "57."

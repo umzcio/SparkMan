@@ -35,7 +35,7 @@ export function ModelList({ models, current, busy = false, onPick }: { models: M
             of.length > 0 && (
               <CommandGroup key={from} heading={FROM[from]}>
                 {of.map((m) => (
-                  <CommandItem key={m.value} value={m.value} keywords={[m.displayName, m.id ?? '', FROM[from]]} data-checked={m === current} disabled={busy} title={m.description} className="min-h-11 gap-3" onSelect={() => onPick(m)}>
+                  <CommandItem key={m.value} value={m.value} keywords={[m.displayName, m.id ?? '', FROM[from]]} data-checked={m === current} disabled={busy} className="min-h-11 gap-3 rounded-md" onSelect={() => onPick(m)}>
                     <Icon className="size-6 shrink-0" />
                     <span className="min-w-0">
                       <span className="block wrap-anywhere">{m.displayName}</span>

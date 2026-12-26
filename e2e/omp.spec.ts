@@ -166,6 +166,12 @@ test('a new omp session starts with a model and how hard it thinks', async ({ pa
   const choices = page.getByTestId('model-choices')
   const last = choices.getByRole('option').last()
   await expect(last).not.toBeInViewport()
+  // the one under the pointer can be told from the others, and nothing covers its name
+  const color = (l: typeof choices) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
+  const second = choices.getByRole('option').nth(1)
+  await second.hover()
+  await expect.poll(async () => (await color(second)) !== (await color(choices)) && (await color(second)) !== 'rgba(0, 0, 0, 0)').toBe(true)
+  await expect(second).not.toHaveAttribute('title')
   // the wheel works in a dialog, too
   await choices.getByRole('option').first().hover()
   await page.mouse.wheel(0, 2000)
