@@ -60,10 +60,31 @@ test('omp edits without asking when told to, shows the change, and asks its ques
 
 test('omp’s models are the ones served here, and one can be changed in the middle', async ({ page }) => {
   await newSession(page, { model: /gemma3/ })
-  await page.getByTestId('model-menu').click()
-  await expect(page.getByTestId('model-choices')).toContainText('Ollama · 32K context · sees pictures')
-  await page.getByRole('radio', { name: /gpt-oss-120b/ }).click()
-  await expect(page.getByTestId('model-menu')).toContainText('gpt-oss-120b')
+  const menu = page.getByTestId('model-menu')
+  const choices = page.getByTestId('model-choices')
+  // one that doesn't think has nothing to set
+  await expect(menu).toHaveText('gemma3:27b')
+  await menu.click()
+  await expect(choices.getByRole('group', { name: 'SparkMan' })).toContainText('Qwen3-VL-32Bqwen3-vl-32b')
+  await expect(choices.getByRole('group', { name: 'Ollama' })).toContainText('gemma3:27b')
+  await expect(choices).not.toContainText('On the Sparks')
+  await expect(choices.getByRole('radiogroup', { name: 'Thinking' })).toHaveCount(0)
+  await choices.getByRole('option', { name: /gpt-oss-120b/ }).click()
+  await expect(menu).toHaveText('gpt-oss-120bHigh')
+  await menu.click()
+  await expect(choices.getByRole('radio', { name: 'High' })).toBeChecked()
+  await choices.getByRole('radio', { name: 'Low' }).click()
+  await expect(menu).toHaveText('gpt-oss-120bLow')
+  // found by name, by its kind, and with the keyboard
+  const find = choices.getByRole('combobox', { name: 'Find a model' })
+  await find.fill('ollama qwen')
+  await expect(choices.getByRole('option')).toHaveText(['qwen3:8b', 'qwen3:32b'])
+  await find.fill('nothing like it')
+  await expect(choices).toContainText('No model by that name')
+  await find.fill('oss')
+  await page.keyboard.press('Enter')
+  await expect(choices).toHaveCount(0)
+  await expect(menu).toHaveText('gpt-oss-120bLow')
   // the one used last comes first
   await page.getByRole('button', { name: 'Session details' }).click()
   await expect(page.getByRole('tab', { name: 'MCP' })).toHaveCount(0)
@@ -134,4 +155,42 @@ test('omp session opens in tmux later, and goes on here when omp is closed there
   await send(page, 'check the disk')
   await page.getByTestId('permission-card').getByRole('button', { name: 'Approve', exact: true }).click()
   await expect(page.getByTestId('assistant-message').last()).toContainText('42% full')
+})
+
+test('a new omp session starts with a model and how hard it thinks', async ({ page }) => {
+  await page.goto('/omp')
+  await page.getByRole('button', { name: 'New session' }).first().click()
+  const field = page.getByRole('dialog').getByRole('combobox', { name: 'Model' })
+  await expect(field).toBeEnabled()
+  await field.click()
+  const choices = page.getByTestId('model-choices')
+  const last = choices.getByRole('option').last()
+  await expect(last).not.toBeInViewport()
+  // the wheel works in a dialog, too
+  await choices.getByRole('option').first().hover()
+  await page.mouse.wheel(0, 2000)
+  await expect(last).toBeInViewport()
+  await last.click()
+  await expect(field).toContainText('qwen3:32bOllama · Thinking: High')
+  await field.click()
+  await choices.getByRole('radio', { name: 'Medium' }).click()
+  await page.keyboard.press('Escape')
+  await expect(field).toContainText('Thinking: Medium')
+  await page.getByRole('button', { name: 'Start session' }).click()
+  await expect(page.getByTestId('model-menu')).toHaveText('qwen3:32bMedium')
+})
+
+test('on a phone a long model name gives way, and the rest of the row stays', async ({ page }) => {
+  await page.route('**/capabilities', async (r) => {
+    const res = await r.fetch()
+    const caps = (await res.json()) as { models: { value: string; displayName: string }[] }
+    await r.fulfill({ json: { ...caps, models: caps.models.map((m) => (m.value.endsWith('gpt-oss-120b') ? { ...m, displayName: 'A model with a name that is much too long for this' } : m)) } })
+  })
+  await newSession(page)
+  await page.setViewportSize({ width: 393, height: 750 })
+  const mode = page.getByRole('combobox', { name: 'Permission mode' }).locator('.truncate')
+  await expect(page.getByTestId('model-menu')).toContainText('much too long')
+  await expect.poll(() => mode.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+  const ring = (await page.getByTestId('context-meter').boundingBox())!
+  expect(ring.x + ring.width).toBeLessThan(393)
 })

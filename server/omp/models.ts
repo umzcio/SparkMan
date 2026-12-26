@@ -32,17 +32,24 @@ const OLLAMA_MS = 60_000
 const TIMEOUT_MS = 5000
 /** how hard to think: what gpt-oss, Qwen and the others that can choose have in common */
 export const LEVELS = ['low', 'medium', 'high'] as const
+/** what omp does when nobody picked one */
+const USUAL = 'high'
 
 /** as the lists to choose from show it */
 export const toOption = (m: OmpModel): ModelOption => ({
   value: m.ref,
   displayName: m.name,
-  description: [m.provider === 'ollama' ? 'Ollama' : 'On the Sparks', `${formatContext(m.context)} context`, ...(m.images ? ['sees pictures'] : [])].join(' · '),
-  ...(m.thinking ? { supportedEffortLevels: [...LEVELS] } : {}),
+  from: m.provider,
+  ...(m.provider === 'sparkman' && m.id !== m.name ? { id: m.id } : {}),
+  description: [`${formatContext(m.context)} context`, ...(m.images ? ['sees pictures'] : [])].join(' · '),
+  ...(m.thinking ? { supportedEffortLevels: [...LEVELS], defaultEffort: USUAL } : {}),
 })
 
 /** 131072 → "128K": these come in powers of two */
 const formatContext = (n: number) => (n % 1024 === 0 ? `${n >= 1024 * 1024 ? `${n / 1024 / 1024}M` : `${n / 1024}K`}` : `${Math.round(n / 1000)}K`)
+
+/** without what a launcher's name says about where and how it runs: "Coder 30B (TP2, spark-1+spark-2)" */
+const shortName = (label: string) => label.replace(/\s*\([^()]*\)\s*$/, '') || label
 
 const output = (context: number, max?: number | null) => Math.min(max || FALLBACK_OUTPUT, Math.max(1024, Math.floor(context / 2)))
 
@@ -54,7 +61,7 @@ function gatewayModels(table: RouteTable): OmpModel[] {
     .map(([id, targets]) => {
       const context = Math.max(0, ...targets.map((t) => t.contextLength ?? 0)) || FALLBACK_CONTEXT
       const caps = targets[0].caps ?? []
-      return { ref: `sparkman/${id}`, provider: 'sparkman' as const, id, name: targets[0].label ?? id, context, maxOutput: output(context, targets.find((t) => t.maxOutput)?.maxOutput), images: caps.includes('images'), thinking: caps.includes('thinking') }
+      return { ref: `sparkman/${id}`, provider: 'sparkman' as const, id, name: shortName(targets[0].label ?? id), context, maxOutput: output(context, targets.find((t) => t.maxOutput)?.maxOutput), images: caps.includes('images'), thinking: caps.includes('thinking') }
     })
     .sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -141,6 +148,7 @@ export function writeConfig(dir: string, src: OmpSources, models: OmpModel[], op
   const same = '@default'
   const config = {
     enabledModels: ['sparkman/*', 'ollama/*'],
+    defaultThinkingLevel: USUAL,
     // helpers, summaries and the like use the model of the session, not one that has to be loaded first
     modelRoles: { smol: same, slow: same, vision: same, plan: same, commit: same, tiny: same, memory: same, task: same, advisor: same },
     models: { offline: true },

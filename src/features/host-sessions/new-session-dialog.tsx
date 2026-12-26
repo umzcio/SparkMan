@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ModelField } from './model-picker'
 import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
@@ -114,23 +115,7 @@ export function NewSessionDialog({
           {provider.features.localModels && (
             <div className="flex flex-col gap-2">
               <Label htmlFor="session-model">Model</Label>
-              <Select value={model ?? ''} onValueChange={setModel} disabled={!models?.length}>
-                <SelectTrigger id="session-model" className="w-full">
-                  <SelectValue placeholder={models ? 'No model is being served right now' : 'Looking up the models…'}>
-                    <span className="truncate">{models?.find((m) => m.value === model)?.displayName}</span>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {models?.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                      <span className="flex flex-col">
-                        <span>{m.displayName}</span>
-                        <span className="text-xs text-muted-foreground">{m.description}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ModelField id="session-model" models={models} model={models?.find((m) => m.value === model)} effort={effort === 'auto' ? null : effort} onModel={setModel} onEffort={setEffort} />
             </div>
           )}
           <div className="flex flex-col gap-2">
@@ -176,7 +161,7 @@ export function NewSessionDialog({
               </SelectContent>
             </Select>
           </div>
-          {(!provider.features.localModels || efforts.length > 0) && <details className="group rounded-md border px-3 py-2 text-sm">
+          {!provider.features.localModels && <details className="group rounded-md border px-3 py-2 text-sm">
             <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-3">
               Advanced — {tmux && provider.features.fallbackModel ? 'effort, fallback model, directories' : provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
             </summary>

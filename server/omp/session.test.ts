@@ -285,7 +285,7 @@ describe('OmpSession', () => {
     const { store } = setup()
     const app = createApp({ store, omp: { store, models: async () => FAKE_MODELS.map(toOption) }, allowedUsers: [], defaultCwd: dir, fake: true, isLoopback: () => true })
     const json = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    expect(((await (await app.request('/api/omp/models')).json()) as { displayName: string }[]).map((m) => m.displayName)).toEqual(['gpt-oss-120b', 'Qwen3-VL-32B', 'gemma3:27b'])
+    expect(((await (await app.request('/api/omp/models')).json()) as { displayName: string }[]).map((m) => m.displayName).slice(0, 3)).toEqual(['gpt-oss-120b', 'Qwen3-VL-32B', 'gemma3:27b'])
     expect((await app.request('/api/omp/sessions', json({ model: 'sparkman/nope' }))).status).toBe(400)
     expect((await app.request('/api/omp/sessions', json({ mode: 'never-ask' }))).status).toBe(400)
     const s = (await (await app.request('/api/omp/sessions', json({ mode: 'edits', model: 'ollama/gemma3:27b' }))).json()) as SessionSummary
@@ -301,7 +301,7 @@ describe('omp’s models and settings', () => {
   const target = { launcherId: 'l', node: 'n', url: 'http://n:8000' }
   const table = {
     models: {
-      'coder-large': [{ ...target, contextLength: 262144, maxOutput: 65536, caps: ['tools', 'thinking'], label: 'Coder Large' }],
+      'coder-large': [{ ...target, contextLength: 262144, maxOutput: 65536, caps: ['tools', 'thinking'], label: 'Coder Large (TP2, spark-1+spark-2)' }],
       'no-tools': [{ ...target, caps: ['thinking'] }],
       'text-embed': [{ ...target, embedding: true }],
       unknown: [target],
@@ -320,6 +320,8 @@ describe('omp’s models and settings', () => {
     const models = new OmpModels({ gateway: { routes: () => table, url: '', key: () => '' }, ollama: 'http://ollama:11434/', fetch: ollama, now: () => now })
     const list = await models.list()
     expect(list.map((m) => [m.ref, m.context, m.images, m.thinking])).toEqual([['sparkman/coder-large', 262144, false, true], ['sparkman/unknown', 131072, false, false], ['ollama/gemma3:27b', 32768, true, false]])
+    // by name and by what a program asks for; where they run is left out
+    expect(list.map(toOption).map((o) => [o.from, o.displayName, o.id, o.description, o.defaultEffort])).toEqual([['sparkman', 'Coder Large', 'coder-large', '256K context', 'high'], ['sparkman', 'unknown', undefined, '128K context', undefined], ['ollama', 'gemma3:27b', undefined, '32K context · sees pictures', undefined]])
     await models.list()
     expect(asked).toHaveLength(3)
     now = 61_000
@@ -339,7 +341,7 @@ describe('omp’s models and settings', () => {
     const read = (f: string) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as Record<string, Record<string, unknown>>
     expect(Object.keys(read('models.yml').providers)).toEqual(['sparkman'])
     expect(readFileSync(path.join(dir, 'models.yml'), 'utf8')).not.toContain('sk-example')
-    expect(read('config.yml')).toMatchObject({ enabledModels: ['sparkman/*', 'ollama/*'], tools: { approvalMode: 'always-ask', approval: { ask_user: 'allow' }, restrictedFolders: ['/home/u/.ssh'] }, web_search: { enabled: false } })
+    expect(read('config.yml')).toMatchObject({ enabledModels: ['sparkman/*', 'ollama/*'], defaultThinkingLevel: 'high', tools: { approvalMode: 'always-ask', approval: { ask_user: 'allow' }, restrictedFolders: ['/home/u/.ssh'] }, web_search: { enabled: false } })
     expect(statSync(path.join(dir, 'gateway.key')).mode & 0o777).toBe(0o600)
   })
 

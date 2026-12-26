@@ -445,6 +445,12 @@ export interface ModelOption {
   /** the model a short name such as `opus` stands for */
   resolved?: string
   supportedEffortLevels?: Effort[]
+  /** how hard it thinks when nobody picked anything */
+  defaultEffort?: Effort
+  /** for one that is served here: by whom */
+  from?: 'sparkman' | 'ollama'
+  /** what a program asks for it by, where `displayName` is another one */
+  id?: string
 }
 
 /** `claude-opus-5-5` → "Opus 5.5" */

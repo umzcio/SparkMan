@@ -227,7 +227,8 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, o
                 <ModePicker mode={view.mode} allowBypass={allowBypass} onChange={(m) => setMode.mutate(m)} disabled={setMode.isPending} />
               )}
               <PastSubagents agents={agents} onOpen={setAgentId} />
-              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 @roomy:gap-1">
+              {/* the name of one's own model can be long */}
+              <span className={cn('ml-auto flex min-w-0 items-center gap-0.5 @roomy:gap-1', features.localModels ? 'flex-1 justify-end' : 'shrink-0')}>
                 <ModelMenu
                   label={model?.displayName ?? (view.model ? (features.localModels ? view.model.replace(/^\w+\//, '') : modelLabel(view.model)) : 'Model')}
                   effort={view.effort}

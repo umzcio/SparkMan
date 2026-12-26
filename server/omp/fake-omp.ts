@@ -6,6 +6,7 @@ export const FAKE_MODELS: OmpModel[] = [
   { ref: 'sparkman/gpt-oss-120b', provider: 'sparkman', id: 'gpt-oss-120b', name: 'gpt-oss-120b', context: 131_072, maxOutput: 32_768, images: false, thinking: true },
   { ref: 'sparkman/qwen3-vl-32b', provider: 'sparkman', id: 'qwen3-vl-32b', name: 'Qwen3-VL-32B', context: 262_144, maxOutput: 32_768, images: true, thinking: false },
   { ref: 'ollama/gemma3:27b', provider: 'ollama', id: 'gemma3:27b', name: 'gemma3:27b', context: 32_768, maxOutput: 16_384, images: true, thinking: false },
+  ...['granite4:32b', 'llama3.3:70b', 'mistral-small:24b', 'phi4:14b', 'qwen3:8b', 'qwen3:32b'].map((id) => ({ ref: `ollama/${id}`, provider: 'ollama' as const, id, name: id, context: 32_768, maxOutput: 16_384, images: false, thinking: id.startsWith('qwen') })),
 ]
 
 const COMMANDS = [

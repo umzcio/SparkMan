@@ -7,7 +7,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { formatCompact } from '@/lib/format'
+import { useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
+import { effortName, LevelPicker, levelOf, ModelList } from './model-picker'
 import { useProvider } from './providers'
 import { Ring } from './ring'
 
@@ -16,9 +18,6 @@ export const barButton = 'inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 
 
 /** The same for a list to choose from. */
 export const barSelect = 'border-0 bg-transparent px-2 text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[size=sm]:h-8 data-[size=sm]:rounded-lg dark:bg-transparent dark:hover:bg-muted/60'
-
-const EFFORT_NAMES: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'xHigh', max: 'Max' }
-export const effortName = (effort: string): string => EFFORT_NAMES[effort as Effort] ?? effort
 
 const same = (a: ModelOption, b: ModelOption) => a.resolved !== undefined && a.resolved === b.resolved
 
@@ -65,6 +64,10 @@ export function ModelMenu({
   onEffort: (effort: Effort) => void
 }) {
   const [open, setOpen] = useState(false)
+  const coarse = useCoarsePointer()
+  /** they are served here */
+  const own = models?.some((m) => m.from) ?? false
+  const level = current?.from ? levelOf(current, effort) : effort
   const { now, older } = byAge(models ?? [])
   const [all, setAll] = useState(false)
   const unfolded = all || (current !== undefined && older.includes(current))
@@ -92,15 +95,25 @@ export function ModelMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={cn(barButton, busy && 'animate-pulse')} aria-label="Model and effort" data-testid="model-menu" disabled={disabled !== undefined} title={disabled}>
+        <button type="button" className={cn(barButton, own && 'shrink', busy && 'animate-pulse')} aria-label="Model and effort" data-testid="model-menu" disabled={disabled !== undefined} title={disabled}>
           <span className="truncate text-foreground">{label}</span>
-          {effort && <span>{effortName(effort)}</span>}
+          {level && <span className="shrink-0">{effortName(level)}</span>}
           <ChevronDown className="size-3.5 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={12} className="w-80 max-w-[calc(100vw-1.5rem)] gap-0 p-1.5" data-testid="model-choices">
+      <PopoverContent align="end" collisionPadding={12} className={cn('max-w-[calc(100vw-1.5rem)] gap-0 p-1.5', own ? 'max-h-(--radix-popover-content-available-height) w-96' : 'w-80')} data-testid="model-choices" onOpenAutoFocus={(e) => own && coarse && e.preventDefault()}>
         {!models?.length ? (
           <p className="px-2.5 py-2 text-sm text-muted-foreground">{models ? 'The host didn’t say which models there are.' : 'Looking up the models…'}</p>
+        ) : own ? (
+          <ModelList
+            models={models}
+            current={current}
+            busy={busy}
+            onPick={(m) => {
+              setOpen(false)
+              if (m !== current) onModel(m)
+            }}
+          />
         ) : (
           <div role="radiogroup" aria-label="Model" className="max-h-[min(24rem,50vh)] overflow-y-auto">
             {now.map(row)}
@@ -114,30 +127,12 @@ export function ModelMenu({
           </div>
         )}
         {efforts.length > 0 && (
-          <div className="mt-1.5 border-t px-2.5 pt-2.5 pb-1.5">
-            <div className="mb-1.5 flex justify-between text-xs text-muted-foreground">
-              <span>Effort</span>
-              <span>higher is slower and thinks more</span>
-            </div>
-            <div role="radiogroup" aria-label="Effort" className="flex gap-0.5 rounded-lg bg-foreground/5 p-0.5">
-              {efforts.map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  role="radio"
-                  aria-checked={e === effort}
-                  disabled={busy}
-                  onClick={() => e !== effort && onEffort(e)}
-                  className={cn('h-7 flex-1 rounded-md px-1 text-xs text-muted-foreground transition-colors duration-150 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50', e === effort && 'bg-foreground/15 text-foreground')}
-                >
-                  {effortName(e)}
-                </button>
-              ))}
-            </div>
+          <div className={cn('shrink-0 border-t px-2.5 pt-2.5 pb-1.5', !own && 'mt-1.5')}>
+            <LevelPicker name={own ? 'Thinking' : 'Effort'} levels={efforts} value={level} disabled={busy} onChange={onEffort} />
           </div>
         )}
         {thinking && (
-          <div className="mt-1.5 flex items-center justify-between gap-3 border-t px-2.5 pt-2.5 pb-1.5">
+          <div className="mt-1.5 flex shrink-0 items-center justify-between gap-3 border-t px-2.5 pt-2.5 pb-1.5">
             <Label htmlFor="show-thinking" className="text-sm font-normal">
               Show thinking
             </Label>
