@@ -6,6 +6,7 @@ export interface Row {
   title: string
   cwd: string
   profile?: string
+  model?: string
   /** it can be written to in a terminal, runs here, or has ended */
   where: 'terminal' | 'here' | 'ended'
   /** the tmux session it runs in, or is open in as well */
@@ -51,6 +52,7 @@ export function toRows(terminals: TerminalSession[], own: SessionSummary[], past
         title: s.title,
         cwd: s.cwd,
         ...(s.profile ? { profile: s.profile } : {}),
+        ...(s.model ? { model: s.model } : {}),
         where: 'here',
         ...(s.window ? { tmux: s.window.session } : {}),
         state: s.asks ? 'needs' : s.state === 'running' || s.subagents ? 'working' : 'recent',

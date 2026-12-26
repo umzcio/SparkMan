@@ -71,7 +71,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, o
     enabled: view !== null,
     retry: false,
     staleTime: Infinity,
-    refetchInterval: features.localModels ? 30_000 : false,
+    refetchInterval: features.picksModel ? 30_000 : false,
     // not across logins: the account and its models are another one's
     placeholderData: (previous, query) => (query?.queryKey[3] === profile ? previous : undefined),
   })
@@ -96,7 +96,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, o
   const { mutate: decideNow } = decide
   const onDecide = useCallback((requestId: string, body: PermissionDecisionBody) => decideNow({ requestId, body }), [decideNow])
   const setMode = useMutation({ mutationFn: (mode: HostMode) => api.setMode(sessionId, mode), onSuccess: refreshList, onError })
-  const setModel = useMutation({ mutationFn: (model: string) => api.setModel(sessionId, model), onError })
+  const setModel = useMutation({ mutationFn: (model: string) => api.setModel(sessionId, model), onSuccess: refreshList, onError })
   const setEffort = useMutation({ mutationFn: (effort: Effort) => api.setEffort(sessionId, effort), onError })
   const setProfile = useMutation({ mutationFn: (name: string) => api.setProfile(sessionId, name), onSuccess: refreshList, onError })
   const setThinking = useMutation({ mutationFn: (enabled: boolean) => api.setThinking(sessionId, enabled), onError })
@@ -228,9 +228,9 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, o
               )}
               <PastSubagents agents={agents} onOpen={setAgentId} />
               {/* the name of one's own model can be long */}
-              <span className={cn('ml-auto flex min-w-0 items-center gap-0.5 @roomy:gap-1', features.localModels ? 'flex-1 justify-end' : 'shrink-0')}>
+              <span className={cn('ml-auto flex min-w-0 items-center gap-0.5 @roomy:gap-1', features.picksModel ? 'flex-1 justify-end' : 'shrink-0')}>
                 <ModelMenu
-                  label={model?.displayName ?? (view.model ? (features.localModels ? view.model.replace(/^\w+\//, '') : modelLabel(view.model)) : 'Model')}
+                  label={model?.displayName ?? (view.model ? (features.picksModel ? view.model.replace(/^\w+\//, '') : modelLabel(view.model)) : 'Model')}
                   effort={view.effort}
                   models={caps.data?.models ?? (caps.isError ? [] : undefined)}
                   current={model}
@@ -520,7 +520,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
           <>
             {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
             {/* on a phone the name of the open conversation needs the room */}
-            <PlanUsage profile={sessionId ? rowOf(sessionId)?.profile : undefined} className={cn(openTitle && 'hidden lg:flex')} />
+            <PlanUsage profile={sessionId ? rowOf(sessionId)?.profile : undefined} model={sessionId ? rowOf(sessionId)?.model : undefined} className={cn(openTitle && 'hidden lg:flex')} />
             {sessionId && <MuteButton sessionId={sessionId} className="hidden sm:inline-flex" />}
             {layouts}
             <Prompts box={active ? (boxes[active.key] ?? null) : null} />

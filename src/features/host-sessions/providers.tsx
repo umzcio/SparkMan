@@ -1,13 +1,14 @@
 import { createContext, useContext, type ComponentType } from 'react'
-import { claudeApi, codexApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
-import { CLAUDE_MODES, CODEX_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
+import { antigravityApi, claudeApi, codexApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
+import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
+import { AntigravityMark } from '@/components/antigravity-mark'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
 import { OmpMark } from '@/components/omp-mark'
 
 /** Everything that differs between the host agents the chat UI drives. */
 export interface AgentProvider {
-  id: 'claude' | 'codex' | 'omp'
+  id: 'claude' | 'codex' | 'omp' | 'antigravity'
   name: string
   /** the program itself, by its whole name */
   program: string
@@ -18,9 +19,9 @@ export interface AgentProvider {
   accent: string
   api: SessionApi
   modes: ModeOption[]
-  /** the no-guardrails mode, only offered when the host opts in */
-  optInMode: HostMode
-  optInConfirm: { title: string; body: string; action: string }
+  /** the no-guardrails mode, only offered when the host opts in; left out by an agent that has none */
+  optInMode?: HostMode
+  optInConfirm?: { title: string; body: string; action: string }
   /** mode for new sessions */
   defaultMode: HostMode
   features: {
@@ -36,8 +37,8 @@ export interface AgentProvider {
     mcp: boolean
     /** it signs in somewhere */
     account: boolean
-    /** its models are the ones served here: they come and go, and one is picked at the start */
-    localModels: boolean
+    /** its models are a list that can change, in groups, and one is picked at the start */
+    picksModel: boolean
     /** it has commands to type after a `/` */
     commands: boolean
     /** "Always allow" on approvals for the rest of the session */
@@ -55,6 +56,8 @@ export interface AgentProvider {
     terminals: boolean
     /** the host can say how much of its plan each login has used */
     planUsage: boolean
+    /** its plan has limits of their own for some models, instead of one row for each login */
+    limitsByModel: boolean
   }
   /** shown when the server has no API for this agent */
   setupHint: string
@@ -76,7 +79,7 @@ export const CLAUDE: AgentProvider = {
     action: 'Enable bypass',
   },
   defaultMode: 'default',
-  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: true, localModels: false, commands: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, planUsage: true },
+  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: true, picksModel: false, commands: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, planUsage: true, limitsByModel: false },
   setupHint: 'On the SparkMan host run pnpm server (or pnpm start), then reload.',
 }
 
@@ -96,7 +99,7 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
-  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, localModels: false, commands: false, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false },
+  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, picksModel: false, commands: false, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
 }
 
@@ -116,8 +119,22 @@ export const OMP: AgentProvider = {
     action: 'Never ask',
   },
   defaultMode: 'ask',
-  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: false, localModels: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false },
+  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install omp on the SparkMan host (omp.sh), then restart the SparkMan server. It needs no login: it uses the models the gateway serves.',
+}
+
+export const ANTIGRAVITY: AgentProvider = {
+  id: 'antigravity',
+  name: 'Antigravity',
+  program: 'Antigravity',
+  description: 'Google’s Antigravity CLI running on this SparkMan host — not the Spark nodes',
+  Mark: AntigravityMark,
+  accent: 'bg-foreground text-background hover:bg-foreground/85 hover:text-background dark:hover:bg-foreground/85',
+  api: antigravityApi,
+  modes: ANTIGRAVITY_MODES,
+  defaultMode: 'default',
+  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: true, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: true, limitsByModel: true },
+  setupHint: 'Install the Antigravity CLI on the SparkMan host (antigravity.google), sign in with agy login, then restart the SparkMan server.',
 }
 
 const ProviderContext = createContext<AgentProvider>(CLAUDE)

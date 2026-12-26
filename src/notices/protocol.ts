@@ -18,7 +18,7 @@ export interface Notice {
 }
 
 export interface NoticeSettings {
-  /** Claude, Codex or omp answered a message, and is done with what it started for that */
+  /** Claude, Codex, omp or Antigravity answered a message, and is done with what it started for that */
   answer: boolean
   /** it can't go on without an answer */
   asks: boolean

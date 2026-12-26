@@ -38,8 +38,19 @@ export const OMP_MODES: { value: OmpMode; label: string; hint: string }[] = [
 
 export const isOmpMode = (v: unknown): v is OmpMode => OMP_MODES.some((m) => m.value === v)
 
+/** Antigravity's own modes, by its own names. */
+export type AntigravityMode = 'default' | 'accept-edits' | 'plan'
+
+export const ANTIGRAVITY_MODES: { value: AntigravityMode; label: string; hint: string }[] = [
+  { value: 'default', label: 'Default', hint: 'Ask before edits and commands' },
+  { value: 'accept-edits', label: 'Accept edits', hint: 'Change files without asking; ask for commands' },
+  { value: 'plan', label: 'Plan', hint: 'Look around and write a plan first' },
+]
+
+export const isAntigravityMode = (v: unknown): v is AntigravityMode => ANTIGRAVITY_MODES.some((m) => m.value === v)
+
 /** An agent's permission mode. */
-export type HostMode = ClaudeMode | CodexMode | OmpMode
+export type HostMode = ClaudeMode | CodexMode | OmpMode | AntigravityMode
 
 export interface ModeOption {
   value: HostMode
@@ -244,7 +255,7 @@ export interface SessionSummary extends Listed {
   forkedFrom?: string
   /** set on forks until their first turn starts: the parent assistant message uuid to resume at */
   forkAt?: string
-  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in */
+  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in; Antigravity: its conversation */
   threadId?: string
   /** Claude: the login it runs as (none on sessions from before there was a choice: the host's own) */
   profile?: string
@@ -395,7 +406,7 @@ export interface CreateSessionBody {
   options?: SessionOptions
   /** Claude: the login to run as */
   profile?: string
-  /** omp: the model to start with */
+  /** omp and Antigravity: the model to start with */
   model?: string
   /** Codex and omp: open it in a tmux session of its own as well, by this name or the folder's */
   tmux?: { name?: string }
@@ -447,8 +458,8 @@ export interface ModelOption {
   supportedEffortLevels?: Effort[]
   /** how hard it thinks when nobody picked anything */
   defaultEffort?: Effort
-  /** for one that is served here: by whom */
-  from?: 'sparkman' | 'ollama'
+  /** the group it is listed in: who serves it here, or whose it is */
+  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'other'
   /** what a program asks for it by, where `displayName` is another one */
   id?: string
 }

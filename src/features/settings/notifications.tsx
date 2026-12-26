@@ -1,6 +1,6 @@
 import { useMutation, useQueries } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { claudeApi, codexApi, ompApi } from '@/host-sessions/session-api'
+import { antigravityApi, claudeApi, codexApi, ompApi } from '@/host-sessions/session-api'
 import { noticesApi } from '@/notices/api'
 import { setNoticesHere, useNoticesHere, type Here } from '@/notices/here'
 import type { NOTICE_SWITCHES } from '@/notices/protocol'
@@ -23,7 +23,7 @@ const HERE: Record<Here, string> = {
 }
 
 const SWITCHES: Array<{ key: (typeof NOTICE_SWITCHES)[number]; label: string; hint: string }> = [
-  { key: 'answer', label: 'An answer to you', hint: 'Claude, Codex or omp answered your message, and once more when everything it started for that is done. What it does by itself stays silent.' },
+  { key: 'answer', label: 'An answer to you', hint: 'Claude, Codex, omp or Antigravity answered your message, and once more when everything it started for that is done. What it does by itself stays silent.' },
   { key: 'asks', label: 'It needs you', hint: 'A question, or something that waits for your OK.' },
   { key: 'failed', label: 'It stopped with an error', hint: 'A limit was reached, a login ran out, or the connection broke for good.' },
   { key: 'critical', label: 'Critical incidents', hint: 'Several that open within two minutes of each other ring once.' },
@@ -37,6 +37,7 @@ function Muted({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => 
       { queryKey: ['claude', 'terminals'], queryFn: claudeApi.terminals, retry: false },
       { queryKey: ['codex', 'sessions'], queryFn: codexApi.listSessions, retry: false },
       { queryKey: ['omp', 'sessions'], queryFn: ompApi.listSessions, retry: false },
+      { queryKey: ['antigravity', 'sessions'], queryFn: antigravityApi.listSessions, retry: false },
     ],
     combine: (all) => new Map(all.flatMap((q) => (q.data ?? []).map((s) => [s.id, s.title] as const))),
   })

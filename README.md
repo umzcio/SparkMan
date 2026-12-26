@@ -46,7 +46,7 @@
 | **Benchmarks** | Decode (any temperature, thinking on or off), prefill, quality (GSM8K, MMLU, …) and tool-calling benches after [sparkDash](https://github.com/MiaAI-Lab/sparkDash). Benches a node, a tensor-parallel group through its head, or every copy of a model through the gateway with a per-copy breakdown. Quality runs with the same questions and scoring compare with a McNemar test. |
 | **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules whose limits you set, and incidents with timelines; **Jobs**, the long commands started on the host (engine builds, bench runs, quality suites): how far each is, how long it has left, its log as it is written, and a searchable history. |
 | **Maintain** | DGX OS, apt and firmware updates rolled out ring by ring with approval; settings. |
-| **Claude, Codex & omp** | Claude Code (Agent SDK), OpenAI Codex (`codex app-server`) and omp (with the models you serve yourself) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, attachments, rewind and fork. Claude Code sessions in terminals can be watched and taken over, and subagents read along with. |
+| **Claude, Codex, omp & Antigravity** | Claude Code (Agent SDK), OpenAI Codex (`codex app-server`), omp (with the models you serve yourself) and Google Antigravity (`agy acp`) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, attachments, rewind and fork. Claude Code sessions in terminals can be watched and taken over, and subagents read along with. |
 
 Every page's subtitle is a live status line — open incidents, the hottest node, errors in the last hour, nodes needing updates — instead of a description.
 
@@ -157,7 +157,7 @@ More in [`docs/screenshots`](docs/screenshots) (every page, light and dark).
 simulator.
 Areas without a backend show **Not connected yet** rather than simulated data.
 
-The **Claude**, **Codex** and **omp** pages drive the agents installed on the SparkMan host.
+The **Claude**, **Codex**, **omp** and **Antigravity** pages drive the agents installed on the SparkMan host.
 
 ## Run locally
 
@@ -166,7 +166,7 @@ Node 22+ and pnpm 10.
 ```bash
 pnpm install
 pnpm dev          # UI on http://localhost:5173
-pnpm server       # host agents (Claude, Codex, omp) on 127.0.0.1:4100 — Vite proxies /api/claude, /api/codex, /api/omp and /api/prompts
+pnpm server       # host agents (Claude, Codex, omp, Antigravity) on 127.0.0.1:4100 — Vite proxies /api/claude, /api/codex, /api/omp, /api/antigravity and /api/prompts
 pnpm server:fake  # scripted agents for UI work, no tokens spent
 ```
 
@@ -299,6 +299,8 @@ a fixed capability suite per model) and how two results are compared item by ite
 - **omp** ([oh-my-pi](https://omp.sh)) works with the models served here and no others: those of SparkMan's gateway, and those of an Ollama server if `SPARKMAN_OMP_OLLAMA` names one. Only models that can call tools are offered. SparkMan runs `omp --mode rpc`, one process per session, which ends after 10 minutes without work and comes back with the next message. It has a folder of its own (`omp/agent` in the data folder), so the omp in your terminal keeps its settings, and it gets no cloud keys from SparkMan's environment. The gateway key it uses is made with the first session and shows as *omp in SparkMan* under API Keys. Modes: Ask first (default; reading is free, except in folders with keys and logins), Accept edits, Never ask. What the list of sessions, side by side, replying, files, prompts and notifications do for Codex they do here, too. Not there yet: reading along with its helpers, and SparkMan's own lookups.
 - **omp sessions in tmux**: *New session* can start one in a tmux window, and *Open in tmux* moves any other there once it is done with its turn, with everything said so far. omp then runs in the window, not in SparkMan, and an extension SparkMan loads into it (`server/omp/bridge.ts`) connects the two over a socket that only SparkMan's user can open. The page and the window show the same conversation: messages, questions, approvals, the model, how hard it thinks and the mode from either side. It goes on when SparkMan restarts, with the mode you chose, and the page adds what it missed. Only the window can answer when omp wants something in a protected folder, and only there do omp's own commands work, except `/compact`. When omp is closed in the window, or goes on with another conversation there (`/new`, `/resume`), the session goes on in SparkMan with the next message.
 
+- **Antigravity** ([antigravity.google](https://antigravity.google)) is Google's coding agent, run as `agy acp`: the interface its CLI has for other programs. Install the CLI on the host and sign in once with `agy login`; SparkMan never reads that login, it only starts the CLI. The models are those of your Google plan, Gemini's and others', each with how hard it thinks. Modes: Default, Accept edits, Plan. Its commands and your skills are in the `/` menu. The ring at the top shows what is used of the plan: Gemini and the other models have limits of their own, and it shows the ones that count for the open conversation. A message written while it works is taken up after the step it is at. One process per session, which ends after 10 minutes without work and comes back with the next message; one that was told to do something later stays. Every command asks: the CLI offers other programs no "from now on". Not there yet: opening a session in tmux, and SparkMan's own lookups.
+
 ### Security model
 
 - The server binds to loopback only (it refuses other `SPARKMAN_HOST` values); publish it with `tailscale serve`.
@@ -317,12 +319,12 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_ALLOWED_HOSTS` | (empty) | Extra Host names to accept (loopback names and `*.ts.net` always are) |
 | `SPARKMAN_ALLOW_BYPASS` | (off) | `1` offers Claude's Bypass, Codex's Full access and omp's Never ask |
 | `SPARKMAN_PORT` / `SPARKMAN_HOST` | `4100` / `127.0.0.1` | Listen address (loopback only) |
-| `SPARKMAN_SESSION_CWD` | home dir | Default working directory for new Claude, Codex and omp sessions |
+| `SPARKMAN_SESSION_CWD` | home dir | Default working directory for new Claude, Codex, omp and Antigravity sessions |
 | `SPARKMAN_CLAUDE_MODE` | `default` | Default Claude permission mode |
 | `SPARKMAN_CLAUDE_MODEL` | Claude Code's default | Claude model override |
 | `SPARKMAN_CLAUDE_BIN` | `claude` on PATH | Claude Code to run; without one, the copy inside the Agent SDK, which may not know the newest models |
 | `SPARKMAN_CLAUDE_TOOLS` | (on) | `0` keeps Claude sessions, also those in terminals, from looking up the fleet in SparkMan |
-| `SPARKMAN_DATA_DIR` | `~/.sparkman/host-sessions` | Session index and event logs (Codex sessions in `codex/`, omp's in `omp/` inside it) |
+| `SPARKMAN_DATA_DIR` | `~/.sparkman/host-sessions` | Session index and event logs (Codex sessions in `codex/`, omp's in `omp/`, Antigravity's in `antigravity/` inside it) |
 | `SPARKMAN_CODEX_BIN` | `codex` on PATH | Codex CLI to run as `codex app-server` |
 | `SPARKMAN_CODEX_MODEL` | Codex's default | Model for new Codex threads |
 | `SPARKMAN_CODEX` | (on) | `0` hides the Codex page |
@@ -330,6 +332,8 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_OMP_BIN` | `omp` on PATH | omp to run as `omp --mode rpc` |
 | `SPARKMAN_OMP_OLLAMA` | (empty) | Address of an Ollama server whose models omp may use, such as `http://127.0.0.1:11434` |
 | `SPARKMAN_OMP` | (on) | `0` turns omp off |
+| `SPARKMAN_ANTIGRAVITY_BIN` | `agy` on PATH | Antigravity CLI to run as `agy acp` |
+| `SPARKMAN_ANTIGRAVITY` | (on) | `0` turns Antigravity off |
 | `SPARKMAN_FLEET_CONFIG` | `/etc/sparkman/fleet.json` | Site config; without it the console uses the simulator |
 | `SPARKMAN_FLEET` | (on) | `0` ignores the site config |
 | `SPARKMAN_FLEET_DB_DIR` | `~/.sparkman` | Fleet, logs and gateway SQLite files |
@@ -347,7 +351,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 
 ## Stack
 
-Vite · React 19 · TypeScript · Tailwind 4 · shadcn/ui · TanStack Router & Query · Recharts · Motion · Hono (host server) · Claude Agent SDK · Codex app-server · omp · Vitest · Playwright.
+Vite · React 19 · TypeScript · Tailwind 4 · shadcn/ui · TanStack Router & Query · Recharts · Motion · Hono (host server) · Claude Agent SDK · Codex app-server · omp · Antigravity CLI · Vitest · Playwright.
 
 ## Credits
 

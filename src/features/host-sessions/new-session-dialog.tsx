@@ -13,18 +13,18 @@ import { ModelField } from './model-picker'
 import { ProfileField, useProfiles } from './profile-picker'
 import { useProvider } from './providers'
 
-/** The models served here, with the one to start with: what somebody picked, or else the one used last. */
-function useLocalModels(open: boolean) {
+/** The models there are, with the one to start with: what somebody picked, or else the one used last. */
+function useModels(open: boolean) {
   const { api, id, features } = useProvider()
-  const { data: models } = useQuery({ queryKey: [id, 'models'], queryFn: api.models, enabled: open && features.localModels, retry: false })
-  const { data: sessions } = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, enabled: open && features.localModels, retry: false })
+  const { data: models, error } = useQuery({ queryKey: [id, 'models'], queryFn: api.models, enabled: open && features.picksModel, retry: false })
+  const { data: sessions } = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, enabled: open && features.picksModel, retry: false })
   const [picked, setModel] = useState<string | null>(null)
   const served = (m: string | null | undefined) => models?.some((x) => x.value === m)
   const model = served(picked) ? picked : (sessions?.find((s) => served(s.model))?.model ?? models?.[0]?.value ?? null)
-  return { models, model, setModel }
+  return { models, model, setModel, problem: error?.message }
 }
 
-const WHERE = { claude: 'sparkman.new-session-in', codex: 'sparkman.new-session-in.codex', omp: 'sparkman.new-session-in.omp' }
+const WHERE = { claude: 'sparkman.new-session-in', codex: 'sparkman.new-session-in.codex', omp: 'sparkman.new-session-in.omp', antigravity: 'sparkman.new-session-in.antigravity' }
 
 export function NewSessionDialog({
   open, onOpenChange, defaultCwd, windows = false, sandboxOff, sandboxNote, creating, onCreate,
@@ -48,7 +48,7 @@ export function NewSessionDialog({
   const profiles = useProfiles()
   const [picked, setPicked] = useState<string | null>(null)
   const profile = picked ?? profiles[0]?.name
-  const { models, model, setModel } = useLocalModels(open)
+  const { models, model, setModel, problem } = useModels(open)
   const [effort, setEffort] = useState<Effort | 'auto'>('auto')
   const [budget, setBudget] = useState('')
   const [tokens, setTokens] = useState('')
@@ -66,7 +66,7 @@ export function NewSessionDialog({
     setName('')
   }, [open, defaultCwd])
 
-  const efforts = provider.features.localModels ? (models?.find((m) => m.value === model)?.supportedEffortLevels ?? []) : EFFORTS
+  const efforts = provider.features.picksModel ? (models?.find((m) => m.value === model)?.supportedEffortLevels ?? []) : EFFORTS
 
   const options = (): SessionOptions | undefined => {
     const o: SessionOptions = {}
@@ -101,6 +101,8 @@ export function NewSessionDialog({
                 ? 'Runs on this SparkMan host with its Codex login, config.toml and AGENTS.md files.'
                 : provider.id === 'omp'
                 ? 'Runs on this SparkMan host with one of your own models, and the project’s AGENTS.md files.'
+                : provider.id === 'antigravity'
+                ? 'Runs on this SparkMan host with its Google login, Antigravity’s settings there and the project’s AGENTS.md files.'
                 : profiles.length > 1
                   ? 'Runs on this SparkMan host with the login you pick, its settings and CLAUDE.md files.'
                   : 'Runs on this SparkMan host with its Claude Code login, settings and CLAUDE.md files.'}
@@ -112,10 +114,10 @@ export function NewSessionDialog({
               <ProfileField id="session-profile" profiles={profiles} value={profile} onChange={setPicked} />
             </div>
           )}
-          {provider.features.localModels && (
+          {provider.features.picksModel && (
             <div className="flex flex-col gap-2">
               <Label htmlFor="session-model">Model</Label>
-              <ModelField id="session-model" models={models} model={models?.find((m) => m.value === model)} effort={effort === 'auto' ? null : effort} onModel={setModel} onEffort={setEffort} />
+              <ModelField id="session-model" models={models} problem={problem} model={models?.find((m) => m.value === model)} effort={effort === 'auto' ? null : effort} onModel={setModel} onEffort={setEffort} />
             </div>
           )}
           <div className="flex flex-col gap-2">
@@ -161,7 +163,7 @@ export function NewSessionDialog({
               </SelectContent>
             </Select>
           </div>
-          {!provider.features.localModels && <details className="group rounded-md border px-3 py-2 text-sm">
+          {!provider.features.picksModel && <details className="group rounded-md border px-3 py-2 text-sm">
             <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-3">
               Advanced — {tmux && provider.features.fallbackModel ? 'effort, fallback model, directories' : provider.features.budget ? 'effort, limits, fallback model, sandbox' : 'reasoning effort'}
             </summary>
@@ -239,7 +241,7 @@ export function NewSessionDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={creating || (provider.features.localModels && !model)}>
+            <Button type="submit" disabled={creating || (provider.features.picksModel && !model)}>
               {creating && tmux ? 'Starting…' : 'Start session'}
             </Button>
           </DialogFooter>

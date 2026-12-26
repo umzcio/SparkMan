@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlertsRouteImport } from './routes/alerts'
+import { Route as AntigravityRouteImport } from './routes/antigravity'
 import { Route as BenchmarksRouteImport } from './routes/benchmarks'
 import { Route as ClaudeRouteImport } from './routes/claude'
 import { Route as CodexRouteImport } from './routes/codex'
@@ -39,6 +40,11 @@ const IndexRoute = IndexRouteImport.update({
 const AlertsRoute = AlertsRouteImport.update({
   id: '/alerts',
   path: '/alerts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AntigravityRoute = AntigravityRouteImport.update({
+  id: '/antigravity',
+  path: '/antigravity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BenchmarksRoute = BenchmarksRouteImport.update({
@@ -140,6 +146,7 @@ const NodesNodeIdRoute = NodesNodeIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
+  '/antigravity': typeof AntigravityRoute
   '/benchmarks': typeof BenchmarksRoute
   '/claude': typeof ClaudeRoute
   '/codex': typeof CodexRoute
@@ -163,6 +170,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
+  '/antigravity': typeof AntigravityRoute
   '/benchmarks': typeof BenchmarksRoute
   '/claude': typeof ClaudeRoute
   '/codex': typeof CodexRoute
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
+  '/antigravity': typeof AntigravityRoute
   '/benchmarks': typeof BenchmarksRoute
   '/claude': typeof ClaudeRoute
   '/codex': typeof CodexRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/alerts'
+    | '/antigravity'
     | '/benchmarks'
     | '/claude'
     | '/codex'
@@ -235,6 +245,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/alerts'
+    | '/antigravity'
     | '/benchmarks'
     | '/claude'
     | '/codex'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/alerts'
+    | '/antigravity'
     | '/benchmarks'
     | '/claude'
     | '/codex'
@@ -282,6 +294,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AlertsRoute: typeof AlertsRoute
+  AntigravityRoute: typeof AntigravityRoute
   BenchmarksRoute: typeof BenchmarksRoute
   ClaudeRoute: typeof ClaudeRoute
   CodexRoute: typeof CodexRoute
@@ -317,6 +330,13 @@ declare module '@tanstack/react-router' {
       path: '/alerts'
       fullPath: '/alerts'
       preLoaderRoute: typeof AlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/antigravity': {
+      id: '/antigravity'
+      path: '/antigravity'
+      fullPath: '/antigravity'
+      preLoaderRoute: typeof AntigravityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/benchmarks': {
@@ -458,6 +478,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AlertsRoute: AlertsRoute,
+  AntigravityRoute: AntigravityRoute,
   BenchmarksRoute: BenchmarksRoute,
   ClaudeRoute: ClaudeRoute,
   CodexRoute: CodexRoute,

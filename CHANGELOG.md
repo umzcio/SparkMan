@@ -13,6 +13,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- **Antigravity**, a page for Google's coding agent beside Claude, Codex and omp, run by its own CLI (`agy`) with the
+  login it has on the host: approvals, questions, edits as diffs, the modes Default, Accept edits and Plan, the models of
+  your Google plan with how hard they think, its commands and your skills in the `/` menu, pictures and files, and what is
+  used of the plan at the top. A message written while it works is taken up after the step it is at.
 - Claude: a **new session can start in tmux**. *New session* asks where it runs, SparkMan or tmux, with a name for the tmux
   session. It opens on the page at once, can be used there and in a terminal on the host at the same time, and goes on when
   SparkMan restarts. What Claude Code asks before it is up, such as whether to trust the folder, stands on the page with its

@@ -20,6 +20,7 @@ import {
   MAX_TITLE,
   isClaudeMode,
   isCodexMode,
+  isAntigravityMode,
   isOmpMode,
   type HostMode,
   type PluginActionBody,
@@ -106,6 +107,8 @@ export interface AppConfig {
   codexWindows?: AgentWindows
   /** omp on the host (/api/omp), and the models it can use right now */
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows }
+  /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
+  antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]> }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -145,19 +148,22 @@ type Env = { Variables: { user: string | null } }
 /** Per-agent differences in the session API. */
 interface AgentRoutes {
   isMode: (v: unknown) => v is HostMode
-  /** the no-guardrails mode, only offered when SPARKMAN_ALLOW_BYPASS=1 */
-  optInMode: HostMode
-  optInLabel: string
+  /** the no-guardrails mode, only offered when SPARKMAN_ALLOW_BYPASS=1; left out by an agent that has none */
+  optInMode?: HostMode
+  optInLabel?: string
   canFork: boolean
   /** what a new session can start with, where that has to be picked */
   models?: () => Promise<ModelOption[]>
   /** its sessions can be open in tmux and here at the same time */
   windows?: AgentWindows
+  /** what is used of its plan; Claude's come from its logins */
+  plans?: (fresh: boolean) => Promise<PlanOfLogin[]>
 }
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: false }
 const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: false }
+const ANTIGRAVITY_ROUTES: AgentRoutes = { isMode: isAntigravityMode, canFork: false }
 
 /** What is wrong with the name for a new session; null also when there is none. */
 const nameError = (name: unknown): string | null =>
@@ -395,7 +401,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
-    const { models, windows } = agent
+    const { models, windows, plans } = agent
+    const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
     const sandbox = async (): Promise<SandboxState> => (base === '/api/claude' && (await cfg.sandbox?.())) || {}
     const lookups = () => base === '/api/claude' && cfg.lookups?.() === true
     app.get(`${base}/health`, async (c) => {
@@ -413,7 +420,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     }
     const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
 
-    if (models) app.get(`${base}/models`, async (c) => c.json<ModelOption[]>(await models()))
+    if (models) app.get(`${base}/models`, (c) => models().then((all) => c.json<ModelOption[]>(all), (err: unknown) => c.json({ error: reason(err) }, 500)))
+    if (plans) app.get(`${base}/plans`, (c) => plans(c.req.query('fresh') === '1').then((all) => c.json<PlanOfLogin[]>(all), (err: unknown) => c.json({ error: reason(err) }, 500)))
 
     app.post(`${base}/marks/:id`, async (c) => {
       const body: unknown = await c.req.json().catch(() => null)
@@ -482,7 +490,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const body = (await c.req.json().catch(() => ({}))) as CreateSessionBody
       const wrong = cannotStart(body)
       if (wrong) return c.json({ error: wrong }, 400)
-      if (body.model !== undefined && !(await agent.models?.())?.some((m) => m.value === body.model)) return c.json({ error: 'This model isn’t being served right now.' }, 400)
+      if (body.model !== undefined && !(await agent.models?.().catch(() => []))?.some((m) => m.value === body.model)) return c.json({ error: 'This model can’t be used right now.' }, 400)
       const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
       if (noSandbox) return c.json({ error: `The sandbox isn’t available: ${noSandbox}` }, 400)
       if (body.options?.lookupOnly && !lookups()) return c.json({ error: 'Nothing can be looked up in SparkMan here.' }, 400)
@@ -1026,6 +1034,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows })
+  if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

@@ -34,6 +34,9 @@ import { CodexHost } from './codex/host.ts'
 import { connectAppServer, spawnAppServer } from './codex/rpc.ts'
 import { CodexSession } from './codex/session.ts'
 import { CodexWindows } from './codex/windows.ts'
+import { createFakeAgy } from './antigravity/fake-agy.ts'
+import { createAntigravityHost } from './antigravity/host.ts'
+import { AntigravitySession } from './antigravity/session.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
 import { createOmpHost, gatewayKey, ompEnv } from './omp/host.ts'
 import { createFakeOmpTmux } from './omp/fake-window.ts'
@@ -234,8 +237,30 @@ if (ompWindows && ompStore)
   }
 const stopOmpWindows = ompWindows?.watch()
 const omp = ompHost && ompStore ? { store: ompStore, ...(ompWindows ? { windows: ompWindows } : {}), models: async () => (await ompHost.models()).map(toOption) } : undefined
+
+// Google's Antigravity CLI on the host, with the login it has there
+const agyDir = path.join(dataDir, 'antigravity')
+const agyBin = fake || env.SPARKMAN_ANTIGRAVITY === '0' ? null : findBinary(env.SPARKMAN_ANTIGRAVITY_BIN ?? 'agy')
+const agyHost = fake
+  ? createFakeAgy({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) })
+  : agyBin
+    ? await createAntigravityHost({ bin: agyBin, cwd: defaultCwd }).catch((err: unknown) => {
+        console.warn(`  Antigravity can’t be used: ${err instanceof Error ? err.message : String(err)}`)
+        return null
+      })
+    : null
+const agyStore: SessionStore | null = agyHost
+  ? new SessionStore({
+      dir: agyDir,
+      onEvent: ownSessions('/antigravity', notices, (id) => agyStore?.activity(id).tasks ?? 0),
+      defaultCwd,
+      defaultMode: 'default',
+      factory: (summary, events, hooks) => new AntigravitySession(summary, events, { ...hooks, host: agyHost }),
+    })
+  : null
+const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -244,6 +269,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   if (!fake) console.log(`  claude: ${claudeBin() ?? 'the one inside the SDK (no claude on PATH; set SPARKMAN_CLAUDE_BIN)'}`)
   console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}${codexSocket ? `, as a service at ${codexSocket}` : ''}`)
   console.log(`  omp: ${ompHost ? `${ompHost.version} (${ompBin ?? 'fake'})` : ompBin ? 'can’t be used' : 'not found (set SPARKMAN_OMP_BIN)'}`)
+  console.log(`  antigravity: ${agyHost ? `${agyHost.version} (${agyBin ?? 'fake'})` : agyBin ? 'can’t be used' : 'not found (set SPARKMAN_ANTIGRAVITY_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)
   if (allowedUsers.length === 0) console.warn('  SPARKMAN_ALLOWED_USERS is empty: tailnet requests will be rejected (local access only).')
@@ -264,6 +290,7 @@ function shutdown() {
   codexStore?.closeAll()
   stopOmpWindows?.()
   ompStore?.closeAll()
+  agyStore?.closeAll()
   codexHost?.close()
   server.close(() => process.exit(0))
   setTimeout(() => process.exit(0), 2000).unref()

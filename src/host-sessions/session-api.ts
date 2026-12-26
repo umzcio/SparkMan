@@ -54,7 +54,7 @@ const fileQuery = (ref: FileRef, agent?: string, download = false) =>
 
 const transcriptPath = (id: string, agent?: string) => `/transcripts/${id}${agent === undefined ? '' : `/agents/${agent}`}`
 
-/** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex, omp at /api/omp). */
+/** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex, omp at /api/omp, Antigravity at /api/antigravity). */
 export function createSessionApi(base: string) {
   const call = <T>(path: string, init?: RequestInit) => request<T>(base, path, init)
   const post = <T>(path: string, body: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body) })
@@ -62,7 +62,7 @@ export function createSessionApi(base: string) {
     health: () => call<HealthResponse>('/health'),
     /** Claude only: the logins on the host */
     profiles: () => call<ClaudeProfile[]>('/profiles'),
-    /** omp only: what is served right now */
+    /** omp and Antigravity: what a session can start with */
     models: () => call<ModelOption[]>('/models'),
     listSessions: () => call<SessionSummary[]>('/sessions'),
     createSession: (body: CreateSessionBody) => post<SessionSummary>('/sessions', body),
@@ -139,3 +139,4 @@ export type SessionApi = ReturnType<typeof createSessionApi>
 export const claudeApi = createSessionApi('/api/claude')
 export const codexApi = createSessionApi('/api/codex')
 export const ompApi = createSessionApi('/api/omp')
+export const antigravityApi = createSessionApi('/api/antigravity')

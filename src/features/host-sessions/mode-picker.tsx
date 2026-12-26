@@ -41,7 +41,7 @@ export function ModePicker({ mode, modes: only, title, disabled, allowBypass, on
           ))}
         </SelectContent>
       </Select>
-      <Dialog open={confirmOptIn} onOpenChange={setConfirmOptIn}>
+      {optInMode && optInConfirm && <Dialog open={confirmOptIn} onOpenChange={setConfirmOptIn}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{optInConfirm.title}</DialogTitle>
@@ -62,7 +62,7 @@ export function ModePicker({ mode, modes: only, title, disabled, allowBypass, on
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
     </>
   )
 }
