@@ -158,7 +158,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, tmux, window, o
           {view.cwd}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-          {features.terminals && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
+          {features.movesToTmux && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
           {window === null && <OpenInTmux sessionId={sessionId} />}
           <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
             {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
@@ -274,6 +274,8 @@ interface PaneProps {
   /** the host has said which there are */
   known: boolean
   own: SessionSummary | undefined
+  /** the session that is in a tmux window now */
+  inWindow: (pane: string) => string | undefined
   past: ReturnType<typeof usePast>
   allowBypass: boolean
   /** sessions can be open in tmux and here at the same time */
@@ -292,7 +294,7 @@ function NotStarted({ name }: { name: string }) {
 }
 
 /** One conversation, wherever it runs. */
-function Pane({ sessionId, terminals, known, own, past, allowBypass, windows, onSelect }: PaneProps) {
+function Pane({ sessionId, terminals, known, own, inWindow, past, allowBypass, windows, onSelect }: PaneProps) {
   const { features } = useProvider()
   const listed = terminals.find((t) => t.id === sessionId)
   // /clear and /resume go on with another conversation in the same tmux window: stay with the window
@@ -300,7 +302,10 @@ function Pane({ sessionId, terminals, known, own, past, allowBypass, windows, on
   const starting = listed?.starting ? listed.tmux?.session : undefined
   if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane || starting !== seen.starting)) setSeen({ id: listed.id, pane: listed.tmux?.pane, starting })
   const next = !listed && seen?.pane && seen.id === sessionId ? terminals.find((t) => t.tmux?.pane === seen.pane) : undefined
-  const nextId = next?.id
+  // the same for one that is open here as well
+  const [seenOpen, setSeenOpen] = useState<{ id: string; pane: string } | null>(null)
+  if (own?.window && (own.id !== seenOpen?.id || own.window.pane !== seenOpen.pane)) setSeenOpen({ id: own.id, pane: own.window.pane })
+  const nextId = next?.id ?? (own && !own.window && seenOpen?.id === own.id ? inWindow(seenOpen.pane) : undefined)
   useEffect(() => {
     if (nextId) onSelect(nextId)
   }, [nextId, onSelect])
@@ -642,6 +647,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
                             terminals={terminals}
                             known={known}
                             own={sessions.data?.find((s) => s.id === p.id)}
+                            inWindow={(pane) => sessions.data?.find((s) => s.window?.pane === pane)?.id}
                             past={past}
                             allowBypass={health.data.allowBypass}
                             windows={health.data.windows === true}
@@ -676,7 +682,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
           </div>
         </div>
       </PageBody>
-      <NewSessionDialog windows={health.data.windows} open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending || createInTmux.isPending} onCreate={(b, tmux) => (tmux && features.terminals ? createInTmux.mutate({ cwd: b.cwd, mode: b.mode, profile: b.profile, options: b.options, ...tmux }) : create.mutate({ ...b, ...(tmux ? { tmux } : {}) }))} />
+      <NewSessionDialog windows={health.data.windows} open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending || createInTmux.isPending} onCreate={(b, tmux) => (tmux && features.movesToTmux ? createInTmux.mutate({ cwd: b.cwd, mode: b.mode, profile: b.profile, options: b.options, ...tmux }) : create.mutate({ ...b, ...(tmux ? { tmux } : {}) }))} />
     </>
   )
 }

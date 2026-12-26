@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,6 +27,7 @@ afterEach(() => {
 function setup() {
   const kept = new Set<string>()
   const fake = createFakeAgyWindows({ delayMs: 4, home: path.join(dir, 'home'), freshMs: 0, tickMs: 5, everyMs: 10, typeMs: 3 })
+  ends.push(fake.quit)
   const sparkman = () => {
     const seen: AcpFrame[] = []
     const host = createFakeAgy({ kept, seen: (f) => seen.push(f) })
@@ -79,7 +80,12 @@ describe('an Antigravity session in tmux', () => {
     writeFileSync(path.join(dir, 'home', 'settings.json'), JSON.stringify({ model: 'x', permissions: { allow: ['command(git)'], deny: ['command(rm)'] } }))
     const s = await open(one, { mode: 'plan', model: 'gemini-4-carbon', options: { effort: 'low' } })
     const files = path.join(dir, 'files', s.id)
-    expect(one.windows.command(s.summary.threadId!)).toBe(`agy --conversation ${s.summary.threadId} --model gemini-4-carbon --effort low --mode plan --settings '${JSON.stringify({ trustedWorkspaces: [dir], permissions: { allow: ['command(git)', `read_file(${files})`], deny: ['command(rm)'] } })}'`)
+const file = path.join(dir, 'home', 'starts', `${s.summary.threadId}.json`)
+    expect(one.windows.command(s.summary.threadId!)).toBe(`agy --conversation ${s.summary.threadId} --model gemini-4-carbon --effort low --mode plan --settings ${file}`)
+    // the rules somebody saved are in a file that only this user can read
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ trustedWorkspaces: [dir], permissions: { allow: ['command(git)', `read_file(${files})`], deny: ['command(rm)'] } })
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(statSync(path.dirname(file)).mode & 0o777).toBe(0o700)
   })
 
   it('shows what is said there, takes messages and approvals from here, and says what a command gave', async () => {
@@ -258,11 +264,22 @@ describe('an Antigravity session in tmux', () => {
     const s = await open(one)
     s.send('edit the notes, I approve in tmux, then clear')
     await turns(s, 1)
-    await wait(() => one.windows.others(s.summary.threadId!).then((o) => expect(o).toBe(true)))
-    s.send('hello')
+    // by itself, before a message goes to the wrong one
     await wait(() => expect(said(s).findLast((e) => e.kind === 'notice')).toMatchObject({ text: expect.stringContaining('Another conversation') }))
-    expect(said(s).findLast((e) => e.kind === 'error')).toMatchObject({ message: expect.stringContaining('Send it again') })
     expect(one.windows.of(s.summary.threadId)).toBeUndefined()
+    s.send('a long one')
+    await turns(s, 2)
+    expect(one.prompts()).toBe(1)
+  })
+
+  it('says so when a message went into a window that had just changed to another conversation', async () => {
+    const { sparkman, fake } = setup()
+    const one = sparkman()
+    const s = await open(one)
+    fake.tui(s.summary.threadId!)!.clear()
+    s.send('hello')
+    await wait(() => expect(said(s).findLast((e) => e.kind === 'error')).toMatchObject({ message: expect.stringContaining('Send it again') }))
+    expect(said(s).findLast((e) => e.kind === 'notice')).toMatchObject({ text: expect.stringContaining('Another conversation') })
   })
 
   it('goes on while SparkMan is away, and is caught up with afterwards', async () => {

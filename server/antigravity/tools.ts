@@ -36,6 +36,10 @@ export function toCard(call: AcpCall, cwd: string): { name: string; input: Recor
     }
     case 'search_web':
       return { name: 'WebSearch', input: { query: args.query } }
+    case 'call_mcp_tool':
+      // as Claude Code names them
+      if (str(args.ServerName) && str(args.ToolName)) return { name: `mcp__${str(args.ServerName)}__${str(args.ToolName)}`, input: isObject(args.Arguments) ? args.Arguments : {} }
+      break
     case 'invoke_subagent':
       return { name: 'Agent', input: { description: str(args.Role) ?? 'a helper', prompt: args.Prompt } }
   }

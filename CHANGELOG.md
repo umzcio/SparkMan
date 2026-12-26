@@ -32,6 +32,13 @@ match, and the commit is tagged `v<version>`.
   approval can also say **Don't ask again** for a command, until the session is closed there. The model is changed in the
   window, because Antigravity keeps it for all new sessions as well. What SparkMan doesn't know on the screen is left to
   the window. API: `tmux` in `POST /api/antigravity/sessions`, and `POST /api/antigravity/sessions/<id>/window`.
+- Antigravity: **sessions that weren't started in SparkMan are in the list by themselves**, as Claude's are. One started with
+  `agy` in tmux can be read, answered and written to from both sides, and the page goes along when `/clear` or `/resume`
+  opens another conversation in its window. One in a terminal outside tmux can be read along with and **taken over**.
+  Earlier ones can be read and go on here or in tmux. Their **subagents** can be opened. API: `/api/antigravity/terminals`,
+  `/transcripts` and `/past`.
+- Antigravity: sessions that run in SparkMan can **look things up in SparkMan** without asking: Sparks, models, jobs,
+  temperatures and logs. The lookups only read. `SPARKMAN_CLAUDE_TOOLS=0` turns them off here, too.
 - The menu heading above Claude, Codex, omp and Antigravity is **Agents** now, not Host.
 - Codex: a **`/` menu**, as on the other pages. `/compact` summarizes the conversation to make room, `/review` looks through the
   changes that aren't committed yet, or what you describe after it, and `/goal` lets Codex work, one turn after the other,
@@ -446,6 +453,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Antigravity: **Open in tmux** failed with "command too long" once many approvals were saved in its settings. The settings
+  for the start now go through a private file.
 - In dark mode the row under the pointer, or picked with the arrow keys, can be seen again in the search, in the saved prompts and
   in omp's list of models: it had the color of the list itself.
 - Claude: *To tmux* keeps the permission mode *Default*. The session went on there in the mode of the user's own Claude Code

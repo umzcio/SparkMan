@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Tmux } from '../host-sessions/tmux.ts'
 import { FAKE_MODELS } from './fake-agy.ts'
+import { FakeRecords } from './fake-records.ts'
 import { AntigravityWindows, type AntigravityWindowsOptions } from './windows.ts'
 
 const WIDE = 100
@@ -36,7 +38,10 @@ export class FakeAgyTui {
   over = false
   /** takes some time to write down the first message, and puts the one after it in front */
   late = false
-  private readonly file: string
+  private file: string
+  private readonly home: string
+  private readonly records: FakeRecords
+  private readonly cwd: string
   private readonly wait: number
   private said: string[] = ['  Antigravity CLI 1.6.4', '']
   private draft = ''
@@ -47,18 +52,36 @@ export class FakeAgyTui {
   private step = 0
   private turn = 0
 
-  constructor(typed: string, home: string, wait: number) {
+  constructor(typed: string, records: FakeRecords, cwd: string, wait: number) {
+    const { home } = records
+    this.records = records
+    this.home = home
+    this.cwd = cwd
     const arg = (name: string) => new RegExp(`--${name} '?([^\\s']+)`).exec(typed)?.[1]
-    const id = arg('conversation')!
+    const id = arg('conversation') ?? randomUUID()
     this.wait = wait
     this.mode = arg('mode') ?? 'default'
     const m = FAKE_MODELS.find((x) => x.value === arg('model')) ?? FAKE_MODELS[0]
     this.model = m.displayName
     this.effort = arg('effort') ?? m.defaultEffort ?? ''
     this.held = [id]
-    const dir = path.join(home, 'brain', id, '.system_generated', 'logs')
+    this.file = this.fileOf(id)
+  }
+
+  private fileOf(id: string): string {
+    const dir = path.join(this.home, 'brain', id, '.system_generated', 'logs')
     mkdirSync(dir, { recursive: true })
-    this.file = path.join(dir, 'transcript_full.jsonl')
+    return path.join(dir, 'transcript_full.jsonl')
+  }
+
+  /** /clear: another conversation, with a record of its own once something is said. */
+  clear(id: string = randomUUID()): void {
+    this.turn++
+    this.working = ''
+    this.held.push(id)
+    this.file = this.fileOf(id)
+    this.step = 0
+    this.said = ['  Antigravity CLI 1.6.4', '']
   }
 
   // ---- what it shows ----
@@ -141,8 +164,8 @@ export class FakeAgyTui {
   // ---- what it does ----
 
   private write(line: Record<string, unknown>): void {
-    if (this.held.length === 1) appendFileSync(this.file, `${JSON.stringify({ step_index: this.step, status: 'DONE', ...line })}\n`)
-    this.step++
+    appendFileSync(this.file, `${JSON.stringify({ step_index: this.step, status: 'DONE', created_at: new Date().toISOString(), ...line })}\n`)
+    if (this.step++ === 0) this.records.write({ id: this.held.at(-1)!, title: this.said.at(-1)!.replace(/^> /, '').split('\n')[0], cwd: this.cwd })
   }
 
   private model_(line: Record<string, unknown>): void {
@@ -261,8 +284,7 @@ export class FakeAgyTui {
       this.over = true
     } else if (lower.includes('then clear')) {
       await this.nap(20)
-      this.held.push('another')
-      this.said = ['  Antigravity CLI 1.6.4', '']
+      this.clear()
     }
   }
 
@@ -270,9 +292,10 @@ export class FakeAgyTui {
 }
 
 /** A tmux whose windows know nothing but this. */
-export function createFakeAgyWindows(opts: { delayMs?: number; home?: string } & Partial<AntigravityWindowsOptions> = {}): { windows: AntigravityWindows; tmux: Tmux; tui: (id: string) => FakeAgyTui | undefined; again: () => AntigravityWindows } {
+export function createFakeAgyWindows(opts: { delayMs?: number; home?: string } & Partial<AntigravityWindowsOptions> = {}): { windows: AntigravityWindows; tmux: Tmux; tui: (id: string) => FakeAgyTui | undefined; again: () => AntigravityWindows; records: FakeRecords; byHand: (session: string, cwd: string) => FakeAgyTui; quit: () => void } {
   const { delayMs = 0, home = mkdtempSync(path.join(os.tmpdir(), 'sparkman-fake-agy-')), ...more } = opts
   const panes: { pane: string; session: string; cwd: string; mark: string; typed: string; tui: FakeAgyTui | null }[] = []
+  const records = new FakeRecords(home)
   const buffers = new Map<string, string>()
   const live = (p: (typeof panes)[number]) => (p.tui && !p.tui.over ? p.tui : null)
   const tmux: Tmux = async (args, input) => {
@@ -301,14 +324,22 @@ export function createFakeAgyWindows(opts: { delayMs?: number; home?: string } &
     else if (cmd === 'send-keys') {
       const key = args.at(-1)!
       if (tui) tui.key(key)
-      else if (key === 'Enter' && / --conversation /.test(at.typed)) at.tui = new FakeAgyTui(at.typed, home, delayMs)
+      else if (key === 'Enter' && / --conversation /.test(at.typed)) at.tui = new FakeAgyTui(at.typed, records, at.cwd, delayMs)
     }
     return ''
   }
-  const held = (pid: number) => {
+  const on = (pid: number) => {
     const p = panes[pid - 1000]
-    return p ? (live(p)?.held ?? []) : []
+    return (p && live(p)?.held.at(-1)) ?? null
   }
-  const again = () => new AntigravityWindows({ home, tmux, held, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
-  return { windows: again(), tmux, tui: (id) => panes.flatMap((p) => live(p) ?? []).find((t) => t.held[0] === id), again }
+  const again = () => new AntigravityWindows({ startsDir: path.join(home, 'starts'), home, tmux, on, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
+  /** somebody types `agy` in a tmux session of their own */
+  const byHand = (session: string, cwd: string) => {
+    const tui = new FakeAgyTui('agy', records, cwd, delayMs)
+    panes.push({ pane: `%${300 + panes.length}`, session, cwd, mark: '', typed: 'agy', tui })
+    return tui
+  }
+  /** nothing writes any more */
+  const quit = () => panes.forEach((p) => p.tui && (p.tui.over = true))
+  return { records, byHand, quit, windows: again(), tmux, tui: (id) => panes.flatMap((p) => live(p) ?? []).find((t) => t.held.includes(id)), again }
 }

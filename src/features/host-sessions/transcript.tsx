@@ -181,7 +181,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
         <div className="group flex items-center gap-3 text-xs text-muted-foreground" data-testid="turn-end">
           <span className={cn('h-px flex-1 origin-right bg-border', fresh && 'draw-x')} />
           <span className={cn('font-mono tabular-nums', fresh && 'enter-fade')}>
-            {item.isError ? 'stopped' : 'done'} · {formatDuration(item.durationMs)}
+            {item.isError ? 'stopped' : 'done'}{item.durationMs > 0 && ` · ${formatDuration(item.durationMs)}`}
             {/* a terminal's transcript doesn't say what a turn cost */}
             {item.tokens !== undefined && !features.cost ? ` · ${formatCompact(item.tokens)} tokens` : item.costUsd > 0 ? ` · ${formatUsd(item.costUsd)} total` : ''}
             {item.at && (

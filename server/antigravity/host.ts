@@ -19,6 +19,8 @@ export interface AntigravityHost {
   commands: readonly AcpCommand[]
   /** the terminals its sessions can be open in; none on a host that has no tmux */
   windows?: AntigravityWindows
+  /** what it can look up here, and the tools of that by name, which only read and so run without asking */
+  lookups?: () => { server: { name: string }; tools: readonly string[] } | null
 }
 
 /** The ones it brings itself, until it has said more. */

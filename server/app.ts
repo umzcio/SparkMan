@@ -108,7 +108,7 @@ export interface AppConfig {
   /** omp on the host (/api/omp), and the models it can use right now */
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows }
   /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
-  antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows }
+  antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -145,6 +145,22 @@ export interface AppConfig {
 
 type Env = { Variables: { user: string | null } }
 
+/** An agent's sessions on this host that weren't started here, as far as its own records tell; Claude's are in `Terminals`. */
+export interface AgentElsewhere {
+  /** in terminals outside tmux */
+  list(): TerminalSession[]
+  /** those that ended */
+  past(): PastSession[]
+  /** why a session can't be used here right now */
+  holds(id: string): string | null
+  feed(id: string, agent?: string): { all(): Promise<EventEnvelope[]>; eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void): () => void; model: string | null } | null
+  subagents(id: string): SubagentInfo[]
+  running(id: string): number
+  resume(id: string): HostSession
+  take(id: string, wait: boolean): Promise<void>
+  cancel(id: string): void
+}
+
 /** Per-agent differences in the session API. */
 interface AgentRoutes {
   isMode: (v: unknown) => v is HostMode
@@ -156,6 +172,8 @@ interface AgentRoutes {
   models?: () => Promise<ModelOption[]>
   /** its sessions can be open in tmux and here at the same time */
   windows?: AgentWindows
+  /** those of its sessions that weren't started here */
+  elsewhere?: AgentElsewhere
   /** what is used of its plan; Claude's come from its logins */
   plans?: (fresh: boolean) => Promise<PlanOfLogin[]>
 }
@@ -401,7 +419,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
-    const { models, windows, plans } = agent
+    const { models, windows, plans, elsewhere } = agent
     const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
     const sandbox = async (): Promise<SandboxState> => (base === '/api/claude' && (await cfg.sandbox?.())) || {}
     const lookups = () => base === '/api/claude' && cfg.lookups?.() === true
@@ -436,6 +454,9 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const { title } = (await c.req.json().catch(() => ({}))) as { title?: unknown }
       const name = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : ''
       if (!name || name.length > MAX_TITLE) return c.json({ error: `A name has 1 to ${MAX_TITLE} characters` }, 400)
+      if (elsewhere?.holds(id)) return c.json({ error: 'A session in a terminal outside tmux can’t be renamed from here.' }, 409)
+      // one that ended gets its name here, and is kept here for it
+      if (!store.has(id) && elsewhere?.past().some((s) => s.id === id)) elsewhere.resume(id)
       if (!store.has(id) && !terminals?.knows(id) && terminals?.startedAt(id) == null) return c.json({ error: 'No such session' }, 404)
       try {
         // first: a window that can't take it keeps its name, and then so does the list
@@ -450,7 +471,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
     app.get(`${base}/sessions`, async (c) => {
       await windows?.look()
-      const open = new Set(terminals?.list().map((t) => t.id))
+      const open = new Set((terminals ?? elsewhere)?.list().map((t) => t.id))
       if (terminals) store.yieldTo(terminals.open())
       return c.json(
         store
@@ -458,7 +479,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           .filter((x) => !open.has(x.id) || x.state === 'running')
           .map((x): SessionSummary => {
             const { asks, since } = store.activity(x.id)
-            const subagents = since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
+            const subagents = elsewhere ? elsewhere.running(x.id) : since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
             const line = store.lineOf(x.id)
             const working = x.state === 'running'
             const window = windows?.of(windows.keyOf(x))
@@ -539,6 +560,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         if (held) throw new BusyError(held)
         store.catchUp(id, events, feed?.terminal)
       }
+      const there = store.has(id) ? elsewhere?.holds(id) : null
+      if (there) throw new BusyError(there)
       return store.get(id)
     }
 
@@ -644,11 +667,11 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       own: cfg.ownPlaces ?? [],
       filesDir: (id) => store.filesDir(id),
       conversation: async (id, agent) => {
-        const own = agent === undefined && (terminals?.startedAt(id) ?? null) === null ? store.get(id) : null
+        const own = agent === undefined && (terminals?.startedAt(id) ?? null) === null && !elsewhere?.holds(id) ? store.get(id) : null
         if (own) return { events: own.allEvents(), cwd: own.summary.cwd }
-        const events = await terminals?.feed(id, agent)?.all()
+        const events = await (terminals ?? elsewhere)?.feed(id, agent)?.all()
         if (!events) return null
-        const known = [terminals?.list(), store.list(), cfg.past?.list(() => false)].flatMap((list) => list?.find((s) => s.id === id) ?? [])
+        const known = [(terminals ?? elsewhere)?.list(), store.list(), terminals ? cfg.past?.list(() => false) : elsewhere?.past()].flatMap((list) => list?.find((s) => s.id === id) ?? [])
         return { events, cwd: known[0]?.cwd ?? cfg.defaultCwd }
       },
     })
@@ -710,6 +733,73 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return c.json(session.summary)
       }),
     )
+
+    if (elsewhere) {
+      const attempt = async (c: Ctx, fn: () => Promise<Response>) => {
+        try {
+          return await fn()
+        } catch (err) {
+          return err instanceof BusyError ? c.json({ error: err.message }, 409) : fail(c, err)
+        }
+      }
+      const marked = <T extends TerminalSession | PastSession>(s: T, at: number): T => ({ ...s, ...store.marks.of(s.id, { at, saidAt: s.line?.at }) })
+      const inTerminals = () => elsewhere.list().map((t) => marked(t, t.since))
+      app.get(`${base}/terminals`, async (c) => {
+        await windows?.look()
+        return c.json<TerminalSession[]>(inTerminals())
+      })
+      app.post(`${base}/terminals/:id/take`, (c) =>
+        attempt(c, async () => {
+          const body = await readBody<TakeOverBody>(c)
+          if (typeof body.wait !== 'boolean') return c.json({ error: 'wait must be a boolean' }, 400)
+          await elsewhere.take(c.req.param('id'), body.wait)
+          return c.json({ ok: true })
+        }),
+      )
+      app.post(`${base}/terminals/:id/cancel`, (c) => {
+        elsewhere.cancel(c.req.param('id'))
+        return c.json({ ok: true })
+      })
+      app.get(`${base}/terminals/:id/subagents`, (c) => c.json<SubagentInfo[]>(elsewhere.subagents(c.req.param('id')).slice(0, 200)))
+      for (const route of [`${base}/transcripts/:id`, `${base}/transcripts/:id/agents/:agent`]) {
+        app.get(route, (c) =>
+          attempt(c, async () => {
+            const feed = elsewhere.feed(c.req.param('id') ?? '', c.req.param('agent'))
+            return feed ? c.json<TranscriptDetail>({ events: await feed.all() }) : c.json({ error: 'No such conversation on this host' }, 404)
+          }),
+        )
+        app.get(`${route}/stream`, (c) =>
+          attempt(c, async () => {
+            const feed = elsewhere.feed(c.req.param('id') ?? '', c.req.param('agent'))
+            if (!feed) return c.json({ error: 'No such conversation on this host' }, 404)
+            await feed.all()
+            return follow(c, feed, Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0))
+          }),
+        )
+      }
+      app.get(`${base}/past`, async (c) => {
+        await windows?.look()
+        return c.json<PastSession[]>(elsewhere.past().map((s) => marked(s, s.updatedAt)))
+      })
+      const resume = (id: string) => {
+        const cwd = elsewhere.past().find((s) => s.id === id)?.cwd
+        if (cwd && !isDirectory(cwd)) throw new BusyError(`Its folder is gone: ${cwd}`)
+        return elsewhere.resume(id)
+      }
+      app.post(`${base}/past/:id/resume`, (c) => attempt(c, async () => c.json(resume(c.req.param('id')).summary, 201)))
+      app.post(`${base}/past/:id/terminal`, (c) =>
+        attempt(c, async () => {
+          await windows?.check()
+          const session = resume(c.req.param('id'))
+          return c.json<TmuxWindow>(await openWindow(session, path.basename(session.summary.cwd)))
+        }),
+      )
+      app.get(`${base}/terminals/:id/context-window`, async (c) => {
+        const feed = elsewhere.feed(c.req.param('id'))
+        await feed?.all()
+        return c.json<ContextWindow>({ maxTokens: feed?.model?.startsWith('gemini-') ? 1_048_576 : null })
+      })
+    }
 
     if (terminals) {
       /** since when the session's process runs, in a terminal or here */
@@ -1034,7 +1124,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows })
-  if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows })
+  if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows, elsewhere: cfg.antigravity.elsewhere })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

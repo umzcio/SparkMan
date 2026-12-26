@@ -52,8 +52,10 @@ export interface AgentProvider {
     sandbox: boolean
     /** several logins on the host to choose from */
     profiles: boolean
-    /** its sessions in terminals can be watched and moved, and its subagents read along with */
+    /** its sessions in terminals can be watched and moved, those that ended are listed, and its subagents can be read along with */
     terminals: boolean
+    /** in tmux it runs there and not here, and a session moves from one to the other */
+    movesToTmux: boolean
     /** the host can say how much of its plan each login has used */
     planUsage: boolean
     /** its plan has limits of their own for some models, instead of one row for each login */
@@ -79,7 +81,7 @@ export const CLAUDE: AgentProvider = {
     action: 'Enable bypass',
   },
   defaultMode: 'default',
-  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: true, picksModel: false, commands: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, planUsage: true, limitsByModel: false },
+  features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: true, picksModel: false, commands: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, movesToTmux: true, planUsage: true, limitsByModel: false },
   setupHint: 'On the SparkMan host run pnpm server (or pnpm start), then reload.',
 }
 
@@ -99,7 +101,7 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
-  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, picksModel: false, commands: true, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false, limitsByModel: false },
+  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, picksModel: false, commands: true, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, movesToTmux: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
 }
 
@@ -119,7 +121,7 @@ export const OMP: AgentProvider = {
     action: 'Never ask',
   },
   defaultMode: 'ask',
-  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false, limitsByModel: false },
+  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, movesToTmux: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install omp on the SparkMan host (omp.sh), then restart the SparkMan server. It needs no login: it uses the models the gateway serves.',
 }
 
@@ -133,7 +135,7 @@ export const ANTIGRAVITY: AgentProvider = {
   api: antigravityApi,
   modes: ANTIGRAVITY_MODES,
   defaultMode: 'default',
-  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: true, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: true, limitsByModel: true },
+  features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: true, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: true, limitsByModel: true },
   setupHint: 'Install the Antigravity CLI on the SparkMan host (antigravity.google), sign in with agy login, then restart the SparkMan server.',
 }
 

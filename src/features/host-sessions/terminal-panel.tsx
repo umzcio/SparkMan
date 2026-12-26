@@ -41,7 +41,7 @@ export function useTerminals(): { terminals: TerminalSession[]; /** false until 
 }
 
 function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake }: { session: TerminalSession; subagents: number; open: boolean; taking: boolean; onOpenChange: (open: boolean) => void; onTake: (wait: boolean) => void }) {
-  const { name } = useProvider()
+  const { name, program } = useProvider()
   const busy = session.state !== 'idle' || subagents > 0
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -53,9 +53,9 @@ function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake
           </DialogDescription>
         </DialogHeader>
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
-          <li>Claude Code ends in its terminal.</li>
+          <li>{program} ends in its terminal.</li>
           <li>
-            The whole conversation goes on here, as <b>{session.profile}</b>. You can move it to tmux later, and then use it here and there.
+            The whole conversation goes on here{session.profile && <>, as <b>{session.profile}</b></>}. You can move it to tmux later, and then use it here and there.
           </li>
           {busy && (
             <li className="text-level-warn">
@@ -160,7 +160,7 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
 
 /** A session outside tmux: nothing can be typed into it from here, but it can move here. */
 function TakeOver({ session, view, past, subagents }: { session: TerminalSession; view: SessionView | null; past: ReactNode; subagents: number }) {
-  const { api, id } = useProvider()
+  const { api, id, name } = useProvider()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(false)
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: [id, 'terminals'] }), qc.invalidateQueries({ queryKey: [id, 'sessions'] })])
@@ -173,14 +173,14 @@ function TakeOver({ session, view, past, subagents }: { session: TerminalSession
     onError,
   })
   const cancel = useMutation({ mutationFn: () => api.cancelTake(session.id), onSuccess: refresh, onError })
-  if (useContext(SmallBox)) return <OneLine>{session.taking ? 'It moves here as soon as Claude is done.' : session.state === 'waiting' ? 'Claude waits for an answer.' : 'You’re watching.'}</OneLine>
+  if (useContext(SmallBox)) return <OneLine>{session.taking ? `It moves here as soon as ${name} is done.` : session.state === 'waiting' ? `${name} waits for an answer.` : 'You’re watching.'}</OneLine>
   return (
     <div className="shrink-0 px-2 pb-1.5 md:px-4 md:pb-2" data-box="full">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-surface-2 px-4 py-3 dark:bg-foreground/[0.09]">
         <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
           {session.taking
-            ? 'It moves here as soon as Claude is done.'
-            : `${session.state === 'waiting' ? 'Claude waits for an answer. Give it in the terminal, or take the session over.' : 'You’re watching. Answer it in its terminal, or take it over.'} Sessions in tmux can be written to from here.`}
+            ? `It moves here as soon as ${name} is done.`
+            : `${session.state === 'waiting' ? `${name} waits for an answer. Give it in the terminal, or take the session over.` : 'You’re watching. Answer it in its terminal, or take it over.'} Sessions in tmux can be written to from here.`}
         </p>
         {session.taking ? (
           <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
@@ -251,7 +251,7 @@ export function Place({ tmux, profile, cwd, also = false }: { tmux?: TmuxWindow;
 
 /** What Claude Code runs as and with in a terminal, as its last answer says; the mode is the one its window shows. */
 function TerminalBar({ session, view, past, change }: { session: TerminalSession; view: SessionView; past: ReactNode; /** only in tmux: `now` is on its way, `not` says why nothing can be changed */ change?: { not?: string; pick: Changing<PickModelBody>; mode: Changing<HostMode> } }) {
-  const { api, id } = useProvider()
+  const { api, id, features } = useProvider()
   const screen = useScreen(session).data
   const now = screen?.mode
   // a question covers it
@@ -260,20 +260,24 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
   const shown = change?.mode.now ?? now ?? mode ?? view.mode
   const pick = change?.pick
   const models = useQuery({ queryKey: [id, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: change !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
+  // those of an agent whose models have names of their own
+  const all = useQuery({ queryKey: [id, 'models'], queryFn: api.models, enabled: !change && features.picksModel, retry: false, staleTime: 10 * 60_000 })
   // the latest word on it: what is being changed, what was picked, and else what the last answer ran with
   const model = pick?.now?.model ?? view.picked?.model
-  const label = model ?? (view.model ? modelLabel(view.model) : 'Model')
   const effort = pick?.now?.effort ?? view.picked?.effort ?? (model ? null : view.effort)
-  const list = models.data ?? (models.isError ? [] : undefined)
+  const list = models.data ?? all.data ?? (models.isError ? [] : undefined)
   const current = model ? list?.find((m) => m.displayName === model) : view.model ? currentModel(list ?? [], view.model) : undefined
+  const label = model ?? (features.picksModel && current ? current.displayName : view.model ? modelLabel(view.model) : 'Model')
   return (
     <>
       <Place tmux={session.tmux} profile={session.profile} cwd={session.cwd} />
-      <span className="hidden min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground @roomy:flex" title="Profile">
-        <UserRound className="size-4 shrink-0" />
-        <span className="truncate">{session.profile}</span>
-      </span>
-      {change ? (
+      {session.profile && (
+        <span className="hidden min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground @roomy:flex" title="Profile">
+          <UserRound className="size-4 shrink-0" />
+          <span className="truncate">{session.profile}</span>
+        </span>
+      )}
+      {!features.profiles ? null : change ? (
         <ModePicker
           mode={shown}
           modes={MODES.filter((m) => m.value === shown || TERMINAL_MODES.some((t) => t === m.value && !screen?.lacks?.includes(t)))}

@@ -26,7 +26,7 @@ import {
 } from '../../src/host-sessions/protocol.ts'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
-import { callsIn, LogTail, openCalls, resultIn, wordsOf, type LogLine } from './log.ts'
+import { callsIn, LogTail, openCalls, resultIn, wordsOf, type LogLine, messageAfter } from './log.ts'
 import type { AgyScreen, ScreenAsk } from './screen.ts'
 import { BUILTIN, SIGN_IN, usageOf, type AntigravityHost } from './host.ts'
 import { AcpClient, AcpError } from './rpc.ts'
@@ -480,14 +480,16 @@ export class AntigravitySession implements HostSession {
     try {
       await client.request('initialize', { protocolVersion: 1, clientInfo: { name: 'SparkMan', version: '1' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } } })
       const kept = summary.threadId
+      const lookups = host.lookups?.()
+      const mcpServers = lookups ? [lookups.server] : []
       // all of it is already here: it only has to remember, not to say it again
       const resumed = kept
-        ? await client.request<AcpStarted>('session/resume', { sessionId: kept, cwd, mcpServers: [] }).catch((err: unknown) => {
+        ? await client.request<AcpStarted>('session/resume', { sessionId: kept, cwd, mcpServers }).catch((err: unknown) => {
             if (err instanceof AcpError && err.code < NO_LOGIN) return null
             throw err
           })
         : null
-      const started = resumed ?? (await client.request<AcpStarted>('session/new', { cwd, mcpServers: [] }))
+      const started = resumed ?? (await client.request<AcpStarted>('session/new', { cwd, mcpServers }))
       if (!resumed) {
         summary.threadId = started.sessionId
         if (kept && this.events.some((e) => e.event.kind === 'assistant_text')) this.emit({ kind: 'notice', level: 'warning', source: 'antigravity', text: 'Antigravity’s own record of this conversation is gone, so it doesn’t remember what was said before.' })
@@ -669,18 +671,19 @@ export class AntigravitySession implements HostSession {
   async follow(): Promise<void> {
     const { windows } = this.deps.host
     const { threadId } = this.summary
+    if (this.window && windows && threadId && !windows.of(threadId)) return this.left()
     if (this.window || this.closing || !windows || !threadId || this.turn || this.starting) return
     if (!windows.of(threadId)) await windows.look(true)
     if (this.window || this.closing) return
+    this.summary.transcriptSeq ??= this.known()
     if (!windows.of(threadId)) return this.catchUp()
     if (this.client) this.stop()
-    const window: AgyWindow | null = windows.join(threadId, this.summary.transcriptSeq ?? windows.written(threadId), {
+    const window: AgyWindow | null = windows.join(threadId, this.summary.transcriptSeq, {
       line: (l) => window === this.window && this.onLine(l),
       screen: (s) => window === this.window && this.onScreen(s),
       end: () => window === this.window && this.parted('Antigravity was closed in the terminal. This session goes on here.'),
     })
     if (!window) return
-    this.summary.transcriptSeq ??= windows.written(threadId)
     this.window = window
     this.openingAt = 0
     this.startedAt = this.now()
@@ -690,6 +693,20 @@ export class AntigravitySession implements HostSession {
     for (const c of this.made) this.calls.set(c.toolCallId, { denied: false })
     this.clearIdleTimer()
     this.emit({ kind: 'commands_changed' })
+    this.changed()
+  }
+
+  /** How much of its record is in here: somebody can have written in a terminal before anybody looked. */
+  private known(): number {
+    return messageAfter(this.deps.host.windows!.logOf(this.summary.threadId!), this.events.at(-1)?.ts ?? 0)
+  }
+
+  /** Somebody goes on with it in a terminal outside tmux: what is said there is added when it comes back. */
+  leave(): void {
+    if (this.window || !this.deps.host.windows || !this.summary.threadId || this.summary.transcriptSeq !== undefined) return
+    this.summary.transcriptSeq = this.known()
+    if (this.turn) this.end(true)
+    if (this.client) this.stop()
     this.changed()
   }
 
@@ -720,7 +737,7 @@ export class AntigravitySession implements HostSession {
     this.leaving = true
     try {
       if (await windows.others(threadId)) {
-        await windows.forget(threadId)
+        await windows.look(true)
         if (this.window) this.parted('Another conversation is open in its window by now. This one goes on here.')
       } else if (this.turn && this.sent.length > 0) {
         this.sent = []
@@ -1081,6 +1098,7 @@ export class AntigravitySession implements HostSession {
       answer({ outcome: o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' } })
     }
     const { name, input } = toCard(toolCall, this.summary.cwd)
+    if (this.deps.host.lookups?.()?.tools.includes(name)) return pick('allow_once')
     this.ask(toolCall.toolCallId, name, input, {
       allow: () => pick('allow_once'),
       deny: () => {

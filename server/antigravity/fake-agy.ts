@@ -118,6 +118,11 @@ export function createFakeAgy(opts: { delayMs?: number; seen?: (f: AcpFrame) => 
     async function script(text: string): Promise<void> {
       const lower = text.toLowerCase()
       if (lower.startsWith('/compact')) return void (await sleep(4))
+      if (lower.includes('sparks')) {
+        const said = '4 Sparks, 4 online.\nspark-1: online; GPU 96%, 78 °C, 61 W; memory 118 of 128 GB; serves Qwen3 (serving)'
+        const ok = await call({ name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool sparks', rawInput: { ServerName: 'sparkman', ToolName: 'sparks', Arguments: {} } }, { content: [{ type: 'content', content: { type: 'text', text: said } }], rawOutput: said }, true)
+        return ok ? say('All 4 Sparks are online.') : undefined
+      }
       if (lower.startsWith('/usage')) return say('Gemini models: 82% of the 5-hour limit is left.')
       if (lower.includes('ask me')) {
         const questions = [{ question: 'Which disk should I check?', options: ['Root', 'Data'] }, { question: 'What should I look at?', options: ['Space', 'Speed', 'Health'], is_multi_select: true }]

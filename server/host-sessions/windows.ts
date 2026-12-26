@@ -15,6 +15,8 @@ export interface AgentWindowsOptions {
   command: (key: string) => string
   /** whether its program is up in the window whose shell is `pid`; without this, one that has run for `stayMs` is */
   up?: (key: string, pid: number) => boolean
+  /** what a window that nobody opened from here has open, or one that went on with something else; undefined leaves it as it is */
+  found?: (pid: number, key: string) => string | undefined
   /** a window has just come up */
   opened?: (key: string) => Promise<void>
   tmux?: Tmux
@@ -55,7 +57,7 @@ export class AgentWindows {
     const lines = (await this.tmux(['list-panes', '-a', '-F', `#{${this.opts.mark}}\t#{pane_id}\t#{pane_current_command}\t#{session_name}\t#{pane_current_path}\t#{pane_pid}`]).catch(() => '')).split('\n')
     return lines.flatMap((line) => {
       const [key, pane, program = '', session, folder = '', pid] = line.split('\t')
-      return key && pane && session ? [{ key, window: { session, pane }, program, folder, pid: Number(pid) }] : []
+      return pane && session ? [{ key, window: { session, pane }, program, folder, pid: Number(pid) }] : []
     })
   }
 
@@ -63,7 +65,14 @@ export class AgentWindows {
   async look(force = false): Promise<void> {
     if (!force && Date.now() - this.lookedAt < (this.opts.freshMs ?? 1500)) return
     this.lookedAt = Date.now()
-    this.there = new Map((await this.panes()).filter((p) => !SHELL.test(p.program) && this.opts.up?.(p.key, p.pid) !== false).map((p) => [p.key, p.window]))
+    const panes = (await this.panes()).filter((p) => !SHELL.test(p.program))
+    for (const p of this.opts.found ? panes : []) {
+      const key = this.opts.found!(p.pid, p.key)
+      if (key === undefined || key === p.key) continue
+      p.key = key
+      await this.tmux(['set-option', '-p', '-t', p.window.pane, this.opts.mark, key]).catch(() => '')
+    }
+    this.there = new Map(panes.filter((p) => p.key && this.opts.up?.(p.key, p.pid) !== false).map((p) => [p.key, p.window]))
   }
 
   /** Throws when no window can be opened on this host. */

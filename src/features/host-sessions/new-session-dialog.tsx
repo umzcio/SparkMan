@@ -55,7 +55,7 @@ export function NewSessionDialog({
   const [fallback, setFallback] = useState<FallbackModel | 'none'>('none')
   const [sandbox, setSandbox] = useState(false)
   const [dirs, setDirs] = useState('')
-  const inTmux = provider.features.terminals || windows
+  const inTmux = provider.features.movesToTmux || windows
   const [picksTmux, setTmux] = useState(() => localStorage.getItem(WHERE[provider.id]) === 'tmux')
   const tmux = inTmux && picksTmux
   const [name, setName] = useState('')

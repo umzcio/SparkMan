@@ -206,6 +206,19 @@ export class SessionStore {
     this.adopt({ id, title, cwd, profile: known.profile ?? this.opts.profiles?.list()[0]?.name ?? 'claude', ...(tmux ? { tmux } : {}), events })
   }
 
+  /** Keeps a session that an agent's own records have, with what was said in it. */
+  bring(from: Pick<SessionSummary, 'id' | 'title' | 'cwd' | 'threadId' | 'transcriptSeq'> & { events: EventEnvelope[] }): HostSession {
+    const { events, ...known } = from
+    const now = (this.opts.now ?? Date.now)()
+    const summary: SessionSummary = { ...this.blank(from.id, from.cwd, events[0]?.ts ?? now), ...known, updatedAt: events.at(-1)?.ts ?? now }
+    this.index.set(from.id, summary)
+    writeFileSync(this.logPath(from.id), events.map((e) => `${JSON.stringify(e)}\n`).join(''))
+    this.lines.delete(from.id)
+    const session = this.makeSession(summary, [...events], true)
+    this.saveIndex()
+    return session
+  }
+
   /** Go on here with a session that was in a terminal. What was kept of it stays; what was said there since is added. */
   adopt(from: TakenOver): HostSession {
     const now = (this.opts.now ?? Date.now)()

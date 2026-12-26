@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 
@@ -24,13 +25,22 @@ export interface McpEntry {
 export class FleetMcp {
   private readonly key: Buffer
   private readonly make: () => McpSdkServerConfigWithInstance | null
+  private readonly url: string
+  private readonly keyFile: string
 
   constructor(opts: { dir: string; port: number; make: () => McpSdkServerConfigWithInstance | null }) {
     const file = path.join(opts.dir, KEY_FILE)
+    this.keyFile = file
     this.key = Buffer.from(readOrCreateKey(file))
     this.make = opts.make
-    const entry: McpEntry = { type: 'http', url: `http://127.0.0.1:${opts.port}${MCP_PATH}`, headersHelper: `cat '${file.replaceAll("'", `'\\''`)}'` }
+    this.url = `http://127.0.0.1:${opts.port}${MCP_PATH}`
+    const entry: McpEntry = { type: 'http', url: this.url, headersHelper: `cat '${file.replaceAll("'", `'\\''`)}'` }
     write(path.join(opts.dir, ENTRY_FILE), entry)
+  }
+
+  /** For agents other than Claude Code, which keep what they are given: a program that knows where the key is. */
+  bridge(name: string): { name: string; command: string; args: string[]; env: [] } {
+    return { name, command: process.execPath, args: [fileURLToPath(new URL('./fleet-bridge.mjs', import.meta.url)), this.url, this.keyFile], env: [] }
   }
 
   async handle(req: Request): Promise<Response> {

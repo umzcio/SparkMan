@@ -78,6 +78,23 @@ describe('AntigravitySession', () => {
     expect(sent('session/set_config_option')).toEqual([])
   })
 
+  it('looks things up in SparkMan without asking, and only there', async () => {
+    const { store, host, sent } = setup()
+    const server = { name: 'sparkman', command: 'node', args: ['bridge.mjs'], env: [] }
+    host.lookups = () => ({ server, tools: ['mcp__sparkman__sparks'] })
+    const s = store.create({})
+    s.send('How many Sparks are up?')
+    await idle(s)
+    expect(sent('session/new')[0]).toMatchObject({ mcpServers: [server] })
+    expect(said(s).filter((e) => e.kind === 'permission_request')).toEqual([])
+    expect(said(s)).toContainEqual(expect.objectContaining({ kind: 'tool_use', name: 'mcp__sparkman__sparks', input: {} }))
+    expect(said(s)).toContainEqual(expect.objectContaining({ kind: 'tool_result', content: expect.stringContaining('4 online'), isError: false }))
+    // another one of the same server isn't known to only read
+    host.lookups = () => ({ server, tools: ['mcp__sparkman__logs'] })
+    s.send('And how many Sparks now?')
+    expect((await waitFor(s, 'permission_request')).toolName).toBe('mcp__sparkman__sparks')
+  })
+
   it('says so when a command was denied, and goes on', async () => {
     const { store } = setup()
     const s = store.create()

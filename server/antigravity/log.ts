@@ -7,6 +7,7 @@ export interface LogLine {
   source?: string
   type?: string
   status?: string
+  created_at?: string
   model?: string
   input_tokens?: number
   cache_read_tokens?: number
@@ -103,4 +104,16 @@ export function openCalls(file: string, lines: number): AcpCall[] {
     else if (l.source === 'MODEL') open.shift()
   }
   return open
+}
+
+/** The place of the first message in a record that was sent after a time, in ms; its end when there is none. */
+export function messageAfter(file: string, time: number): number {
+  let lines: string[]
+  try {
+    lines = readFileSync(file, 'utf8').split('\n').slice(0, -1)
+  } catch {
+    return 0
+  }
+  const at = lines.findIndex((l) => read(l || '{}').some((x) => x.type === 'USER_INPUT' && Date.parse(x.created_at ?? '') > time))
+  return at < 0 ? lines.length : at
 }

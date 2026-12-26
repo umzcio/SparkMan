@@ -39,6 +39,8 @@ import { createAntigravityHost } from './antigravity/host.ts'
 import { AntigravitySession } from './antigravity/session.ts'
 import { createFakeAgyWindows } from './antigravity/fake-window.ts'
 import { AntigravityWindows } from './antigravity/windows.ts'
+import { AgyElsewhere } from './antigravity/elsewhere.ts'
+import { writeSome } from './antigravity/fake-records.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
 import { createOmpHost, gatewayKey, ompEnv } from './omp/host.ts'
 import { createFakeOmpTmux } from './omp/fake-window.ts'
@@ -252,12 +254,15 @@ const agyHost = fake
       })
     : null
 // its sessions in tmux windows, where SparkMan reads along and types
-const agyWindows = fake
-  ? createFakeAgyWindows({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }).windows
+const fakeAgyWindows = fake ? createFakeAgyWindows({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : null
+const agyWindows = fakeAgyWindows
+  ? fakeAgyWindows.windows
   : agyHost
-    ? new AntigravityWindows({ home: path.join(os.homedir(), '.gemini', 'antigravity-cli'), bin: env.SPARKMAN_ANTIGRAVITY_BIN })
+    ? new AntigravityWindows({ home: path.join(os.homedir(), '.gemini', 'antigravity-cli'), bin: env.SPARKMAN_ANTIGRAVITY_BIN, startsDir: path.join(agyDir, 'starts') })
     : undefined
 if (agyHost && agyWindows) agyHost.windows = agyWindows
+if (agyHost && fleetMcp) agyHost.lookups = () => (claudeTools() ? { server: fleetMcp.bridge(FLEET_SERVER), tools: FLEET_TOOLS } : null)
+if (agyHost && fake) agyHost.lookups = () => ({ server: { name: FLEET_SERVER }, tools: FLEET_TOOLS })
 const agyStore: SessionStore | null = agyHost
   ? new SessionStore({
       dir: agyDir,
@@ -267,15 +272,17 @@ const agyStore: SessionStore | null = agyHost
       factory: (summary, events, hooks) => new AntigravitySession(summary, events, { ...hooks, host: agyHost, filesDir: path.join(agyDir, 'files', summary.id) }),
     })
   : null
-if (agyWindows && agyStore) {
-  agyWindows.before = () => agyStore.list().flatMap((s) => (s.transcriptSeq !== undefined && s.threadId ? [s.threadId] : []))
-  agyWindows.follow = async (conversation) => {
-    const known = agyStore.list().find((s) => s.threadId === conversation)
-    if (known) await (agyStore.get(known.id) as AntigravitySession).follow()
-  }
+// one in a terminal, one that ended, and one somebody started in tmux
+const fakeAgyOpen = fakeAgyWindows && [{ pid: 1, conversation: writeSome(fakeAgyWindows.records, defaultCwd).open }]
+fakeAgyWindows?.byHand('by-hand', defaultCwd).type('How full is the root disk?')
+const agyElsewhere = agyWindows && agyStore ? new AgyElsewhere({ store: agyStore, records: agyWindows.records, windows: agyWindows, ...(fakeAgyOpen ? { processes: () => fakeAgyOpen, end: () => void fakeAgyOpen.pop(), alive: () => fakeAgyOpen.length > 0 } : {}) }) : undefined
+if (agyWindows && agyStore && agyElsewhere) {
+  agyWindows.before = () => agyStore.list().flatMap((s) => (s.threadId && (s.transcriptSeq !== undefined || agyWindows.records.writtenAt(s.threadId) > s.updatedAt + 1000) ? [s.threadId] : []))
+  agyWindows.follow = (conversation) => agyElsewhere.follow(conversation)
+  agyWindows.looked = () => agyElsewhere.look()
 }
 const stopAgyWindows = agyWindows?.watch()
-const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans, ...(agyWindows ? { windows: agyWindows } : {}) } : undefined
+const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans, ...(agyWindows ? { windows: agyWindows } : {}), ...(agyElsewhere ? { elsewhere: agyElsewhere } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
 const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
