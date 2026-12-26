@@ -68,8 +68,8 @@ export class CodexHost {
     })
     if (this.shared) client.onClose(() => this.reconnect(client))
     this.ready = (async () => {
-      // the settings of a thread are only told to those who ask for what is still experimental
-      const capabilities = this.shared ? { experimentalApi: true, requestAttestation: false } : null
+      // the settings of a thread are only for those who ask for what is still experimental
+      const capabilities = { experimentalApi: true, requestAttestation: false }
       const init = await client.request<{ userAgent?: string }>('initialize', { clientInfo: { name: 'sparkman', title: 'SparkMan', version: '0.1.0' }, capabilities })
       // "sparkman/0.160.1 (...)" → the Codex version
       this.version = /\/([\d.]+)/.exec(init.userAgent ?? '')?.[1] ?? 'unknown'

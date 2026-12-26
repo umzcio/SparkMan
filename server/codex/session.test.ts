@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventEnvelope, SessionSummary } from '../../src/host-sessions/protocol.ts'
 import { SessionStore } from '../host-sessions/store.ts'
 import { createApp } from '../app.ts'
@@ -23,9 +23,9 @@ afterEach(() => {
 })
 
 /** A Codex store on the fake app-server; `sent` records every client → server message. */
-function setup(opts: { allowBypass?: boolean } = {}) {
+function setup(opts: { allowBypass?: boolean; delayMs?: number } = {}) {
   const sent: RpcMessage[] = []
-  const fake = createFakeAppServer()
+  const fake = createFakeAppServer({ delayMs: opts.delayMs })
   const host = new CodexHost((): CodexTransport => {
     const t = fake()
     return { ...t, send: (m) => (sent.push(m), t.send(m)) }
@@ -160,6 +160,94 @@ describe('CodexSession', () => {
     expect(sent.some((m) => m.method === 'turn/interrupt')).toBe(true)
   })
 
+  it('/compact makes room, once there is something to summarize', async () => {
+    const { store, sent } = setup()
+    const s = store.create()
+    s.send('/compact')
+    expect(s.eventsAfter(0).at(-1)!.event).toMatchObject({ kind: 'notice', text: 'There is nothing to summarize yet.' })
+    expect(s.summary).toMatchObject({ title: 'New session', state: 'idle' })
+    const first = idle(s)
+    s.send('check the disk')
+    await first
+    const done = idle(s)
+    s.send('/compact')
+    const { seen } = await done
+    expect(seen.filter((e) => e.kind === 'compacting').map((e) => e.on)).toEqual([true, false])
+    expect(seen.filter((e) => e.kind === 'notice' && e.source === 'compact')).toHaveLength(1)
+    expect(sent.filter((m) => m.method === 'turn/start')).toHaveLength(1)
+  })
+
+  it('/review reviews what isn’t committed, or what is named, in the mode chosen last, and can be stopped', async () => {
+    const { store, sent } = setup({ delayMs: 5 })
+    const s = store.create()
+    await s.setMode('read-only')
+    const done = idle(s)
+    s.send('/review')
+    s.send('/review only the tests')
+    const { seen } = await done
+    expect(sent.filter((m) => m.method === 'review/start').map((m) => (m.params as { target: unknown }).target)).toEqual([{ type: 'uncommittedChanges' }, { type: 'custom', instructions: 'only the tests' }])
+    expect(sent.find((m) => m.method === 'thread/settings/update')?.params).toMatchObject({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } })
+    // the message Codex begins a review with isn't the user's
+    expect(s.eventsAfter(0).flatMap(({ event: e }) => (e.kind === 'user' ? [e.text] : []))).toEqual(['/review', '/review only the tests'])
+    expect(seen.filter((e) => e.kind === 'assistant_text' && e.text.includes('[P1]'))).toHaveLength(2)
+
+    const stopped = idle(s)
+    const at = waitFor(s, 'tool_use')
+    s.send('/review')
+    await at
+    await s.interrupt()
+    expect((await stopped).seen.find((e) => e.kind === 'turn_end')).toMatchObject({ stopped: true })
+  })
+
+  it('/goal works on until it is reached, and says so once', async () => {
+    const { store, sent } = setup()
+    const s = store.create()
+    s.send('/goal')
+    await waitFor(s, 'notice', (e) => e.text.startsWith('No goal is set'))
+    const done = waitFor(s, 'notice', (e) => e.text === 'The goal is reached.')
+    s.send('/goal All tests pass')
+    const { seen } = await done
+    expect(s.summary.title).toBe('All tests pass')
+    expect(seen.filter((e) => e.kind === 'notice').map((e) => e.text)).toEqual([expect.stringContaining('“All tests pass”'), 'The goal is reached.'])
+    expect(seen.filter((e) => e.kind === 'assistant_text')).toHaveLength(2)
+    expect(sent.some((m) => m.method === 'turn/start')).toBe(false)
+    await vi.waitFor(() => expect(s.summary.state).toBe('idle'))
+    const shown = waitFor(s, 'notice')
+    s.send('/goal')
+    expect((await shown).event.text).toBe('Goal: “All tests pass”, reached (2 min, 4,800 tokens so far).')
+    const dropped = waitFor(s, 'notice')
+    s.send('/goal clear')
+    expect((await dropped).event.text).toBe('The goal is dropped.')
+  })
+
+  it('Stop holds the goal, too, until /goal resume', async () => {
+    const { store } = setup({ delayMs: 5 })
+    const s = store.create()
+    const at = waitFor(s, 'text_delta')
+    s.send('/goal All tests pass')
+    await at
+    const held = waitFor(s, 'notice', (e) => e.text.startsWith('The goal is paused'))
+    await s.interrupt()
+    await held
+    const done = waitFor(s, 'notice', (e) => e.text === 'The goal is reached.')
+    s.send('/goal resume')
+    expect((await done).seen.some((e) => e.kind === 'notice' && e.text === 'Codex goes on with the goal.')).toBe(true)
+  })
+
+  it('hands a skill on as one, and any other text that starts with a slash as it is', async () => {
+    const { store, sent } = setup()
+    const s = store.create()
+    const done = idle(s)
+    s.send('/deploy-check node 2')
+    s.send('/etc/hosts has what in it?')
+    await done
+    expect(sent.filter((m) => m.method === 'turn/start').map((m) => (m.params as { input: unknown[] }).input)).toEqual([
+      [{ type: 'skill', name: 'deploy-check', path: '/home/codex/.codex/skills/deploy-check/SKILL.md' }, { type: 'text', text: '$deploy-check node 2', text_elements: [] }],
+      [{ type: 'text', text: '/etc/hosts has what in it?', text_elements: [] }],
+    ])
+    expect(s.eventsAfter(0).find((e) => e.event.kind === 'user')?.event).toMatchObject({ text: '/deploy-check node 2' })
+  })
+
   it('resumes its thread after a SparkMan restart', async () => {
     const { store, make, sent, host } = setup()
     const s = store.create()
@@ -184,7 +272,7 @@ describe('CodexSession', () => {
     expect(caps.models.map((m) => m.value)).toEqual(['gpt-6.1-sol', 'gpt-6.1-mini'])
     expect(caps.account).toMatchObject({ email: 'ops@example.com', subscriptionType: 'ChatGPT edu' })
     expect(caps.skills).toEqual(['deploy-check'])
-    expect(caps.commands).toEqual([])
+    expect(caps.commands.map((c) => c.name)).toEqual(['compact', 'review', 'goal', 'deploy-check'])
     expect((await s.planUsage()).windows.map((w) => [w.label, w.utilization])).toEqual([
       ['Current session (5-hour)', 21],
       ['Weekly', 8],

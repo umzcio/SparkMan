@@ -26,6 +26,10 @@ match, and the commit is tagged `v<version>`.
   mode can come from either. For this Codex runs as a service of its own, `sparkman-codex`, which `deploy/install.sh` sets up
   (`SPARKMAN_CODEX_SOCKET`). With it, **Codex goes on when SparkMan restarts**, and the page adds what it missed. Without
   it, everything stays as it was. API: `tmux` in `POST /api/codex/sessions`, and `POST /api/codex/sessions/<id>/window`.
+- Codex: a **`/` menu**, as on the other pages. `/compact` summarizes the conversation to make room, `/review` looks through the
+  changes that aren't committed yet, or what you describe after it, and `/goal` lets Codex work, one turn after the other,
+  until what you wrote is reached (`/goal pause`, `resume` and `clear` change it, and **Stop** holds it). Your Codex skills are
+  in the menu, too.
 - omp: a new **model picker**, also when you start a session. The models are listed under SparkMan and Ollama, each with a short
   name and, below it, the one a program asks the gateway for; a field finds one by name. *Thinking* below the list shows how hard
   the model thinks (High unless you pick another level), and models that don't think have no such choice.

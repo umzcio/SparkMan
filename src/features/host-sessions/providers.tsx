@@ -99,7 +99,7 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
-  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, picksModel: false, commands: false, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false, limitsByModel: false },
+  features: { cost: false, rewind: false, fork: false, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, picksModel: false, commands: true, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
 }
 

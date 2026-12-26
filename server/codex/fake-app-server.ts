@@ -13,6 +13,7 @@ interface FakeThread {
   active: boolean
   followers: Set<Client>
   tokens: number
+  goal: { objective: string; status: string; tokensUsed: number; timeUsedSeconds: number } | null
 }
 
 interface Client {
@@ -25,7 +26,7 @@ const POLICY: Record<string, string> = { 'read-only': 'readOnly', 'workspace-wri
  * Scripted stand-in for `codex app-server` so tests and the e2e suite never call OpenAI.
  * A default turn streams a sentence, runs `df -h /` (asking first in "Ask every time" or read-only)
  * and reports token usage. Keywords script other paths: "ask me" request_user_input ·
- * "edit" a file change · "plan" plan updates.
+ * "edit" a file change · "plan" plan updates. A goal takes two turns; one with "stuck" in it isn't reached.
  * Every transport is one more program on the same server, like a window in a terminal.
  */
 export function createFakeAppServer(opts: { delayMs?: number } = {}): () => CodexTransport {
@@ -137,6 +138,63 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
     finish(threadId, turnId, interrupted.has(turnId) ? 'interrupted' : 'completed')
   }
 
+  /** One that Codex begins by itself. */
+  function begin(t: FakeThread): string {
+    const turnId = `turn_fake_${++turnSeq}`
+    t.active = true
+    t.turns.push({ id: turnId, status: 'inProgress', error: null, durationMs: null, completedAt: null })
+    notify('thread/status/changed', { threadId: t.id, status: statusOf(t) })
+    return turnId
+  }
+
+  async function compact(t: FakeThread, turnId: string) {
+    notify('turn/started', { threadId: t.id, turn: { id: turnId, status: 'inProgress', error: null, durationMs: null, items: [] } })
+    const item = { type: 'contextCompaction', id: `${turnId}-k` }
+    notify('item/started', { threadId: t.id, turnId, item })
+    await sleep(6)
+    notify('item/completed', { threadId: t.id, turnId, item })
+    t.tokens = 0
+    finish(t.id, turnId, interrupted.has(turnId) ? 'interrupted' : 'completed')
+  }
+
+  /** The turn that is told about, and can be stopped, has another name than the one it all belongs to. */
+  async function review(t: FakeThread, turnId: string, instructions: string | undefined) {
+    const threadId = t.id
+    const inner = `${turnId}-inner`
+    notify('item/completed', { threadId, turnId, item: { type: 'enteredReviewMode', id: `${turnId}-e`, review: instructions ?? 'current changes' } })
+    notify('turn/started', { threadId, turn: { id: inner, rootTurnId: turnId, status: 'inProgress', error: null, durationMs: null, items: [] } })
+    await sleep()
+    notify('item/completed', { threadId, turnId, item: { type: 'userMessage', id: `${turnId}-u`, clientId: null, content: [{ type: 'text', text: instructions ?? 'Review the current code changes (staged, unstaged, and untracked files) and provide prioritized findings.' }] } })
+    const cmd = { type: 'commandExecution', id: `${turnId}-c`, command: 'git diff', cwd: '/srv', status: 'inProgress', aggregatedOutput: null, exitCode: null }
+    notify('item/started', { threadId, turnId, item: cmd })
+    await sleep(3)
+    notify('item/completed', { threadId, turnId, item: { ...cmd, status: 'completed', exitCode: 0, aggregatedOutput: '-replicas: 2\n+replicas: 0' } })
+    const stopped = interrupted.has(inner)
+    const text = stopped ? 'Review was interrupted. Please re-run /review and wait for it to complete.' : 'The change stops the service.\n\nReview comment:\n\n- [P1] Keep at least one replica — /srv/sparkman/notes.md:1-1\n  With no replica left, every request fails until somebody changes it back.'
+    notify('item/completed', { threadId, turnId, item: { type: 'exitedReviewMode', id: `${turnId}-x`, review: text } })
+    notify('item/completed', { threadId, turnId, item: { type: 'agentMessage', id: `${turnId}-a`, text } })
+    finish(threadId, turnId, stopped ? 'interrupted' : 'completed')
+  }
+
+  const tellGoal = (t: FakeThread) => notify('thread/goal/updated', { threadId: t.id, turnId: null, goal: { ...t.goal } })
+
+  async function pursue(t: FakeThread) {
+    for (let round = 1; t.goal?.status === 'active' && !t.active; round++) {
+      const turnId = begin(t)
+      notify('turn/started', { threadId: t.id, turn: { id: turnId, status: 'inProgress', error: null, durationMs: null, items: [] } })
+      await say(t.id, turnId, `${turnId}-a`, round === 1 ? 'I’ll take the first step toward it.' : 'That was the last step.')
+      await sleep(3)
+      if (t.goal?.status === 'active') {
+        t.goal = { ...t.goal, tokensUsed: t.goal.tokensUsed + 2400, timeUsedSeconds: t.goal.timeUsedSeconds + 65, status: round < 2 ? 'active' : t.goal.objective.includes('stuck') ? 'blocked' : 'complete' }
+        tellGoal(t)
+      }
+      const stopped = interrupted.has(turnId)
+      finish(t.id, turnId, stopped ? 'interrupted' : 'completed')
+      if (stopped && t.goal?.status !== 'active') return
+      await sleep()
+    }
+  }
+
   function finish(threadId: string, turnId: string, status: string) {
     const t = threads.get(threadId)!
     t.tokens += 2400
@@ -181,7 +239,7 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
       case 'account/rateLimits/read':
         return { rateLimits: { primary: { usedPercent: 21, windowDurationMins: 300, resetsAt: 1_791_605_306 }, secondary: { usedPercent: 8, windowDurationMins: 10_080, resetsAt: 1_792_192_106 }, planType: 'edu' } }
       case 'skills/list':
-        return { data: [{ cwd: (p.cwds as string[] | undefined)?.[0] ?? '/', skills: [{ name: 'deploy-check', description: 'Check a Spark node is ready to deploy', enabled: true }], errors: [] }] }
+        return { data: [{ cwd: (p.cwds as string[] | undefined)?.[0] ?? '/', skills: [{ name: 'deploy-check', description: 'Check a Spark node is ready to deploy', path: '/home/codex/.codex/skills/deploy-check/SKILL.md', enabled: true }], errors: [] }] }
       case 'mcpServerStatus/list':
         return { data: [{ name: 'github', runtimeStatus: 'connected', serverInfo: { version: '1.4.0' }, tools: { create_issue: { name: 'create_issue', description: 'Create an issue' } }, toolsError: null, authStatus: 'oAuth' }], nextCursor: null }
       case 'config/mcpServer/reload':
@@ -200,13 +258,13 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
       case 'thread/start': {
         const id = `thr_fake_${++threadSeq}_${Math.random().toString(36).slice(2, 8)}`
         const settings = { model: (p.model as string) ?? 'gpt-6.1-sol', approvalPolicy: String(p.approvalPolicy ?? 'on-request'), sandboxPolicy: { type: POLICY[String(p.sandbox)] ?? 'workspaceWrite' }, effort: null }
-        threads.set(id, { id, name: null, settings, turns: [], items: [], asked: null, active: false, followers: new Set([client]), tokens: 0 })
+        threads.set(id, { id, name: null, settings, turns: [], items: [], asked: null, active: false, followers: new Set([client]), tokens: 0, goal: null })
         return { thread: { id, model: settings.model }, model: settings.model, cwd: p.cwd ?? '/' }
       }
       case 'thread/resume': {
         const id = String(p.threadId)
         // the simulator can be restarted: what it said before is gone, the session isn't
-        const t: FakeThread = threads.get(id) ?? { id, name: 'before', settings: { model: 'gpt-6.1-sol', approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' }, effort: null }, turns: [], items: [], asked: null, active: false, followers: new Set(), tokens: 0 }
+        const t: FakeThread = threads.get(id) ?? { id, name: 'before', settings: { model: 'gpt-6.1-sol', approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' }, effort: null }, turns: [], items: [], asked: null, active: false, followers: new Set(), tokens: 0, goal: null }
         if (t.items.length === 0 && t.name === null) throw new Error(`no rollout found for thread id ${id}`)
         threads.set(id, t)
         t.followers.add(client)
@@ -251,6 +309,34 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
           void runTurn(t.id, turnId, text, { ...p, approvalPolicy: t.settings.approvalPolicy, sandboxPolicy: t.settings.sandboxPolicy })
         }, 0)
         return { turn: { id: turnId, status: 'inProgress', error: null, durationMs: null, items: [] } }
+      }
+      case 'thread/compact/start': {
+        const t = threads.get(String(p.threadId))!
+        const turnId = begin(t)
+        setTimeout(() => void compact(t, turnId), 0)
+        return {}
+      }
+      case 'review/start': {
+        const t = threads.get(String(p.threadId))!
+        const turnId = begin(t)
+        setTimeout(() => void review(t, turnId, (p.target as { instructions?: string }).instructions), 0)
+        return { turn: { id: turnId, status: 'inProgress', error: null, durationMs: null, items: [] }, reviewThreadId: t.id }
+      }
+      case 'thread/goal/get':
+        return { goal: threads.get(String(p.threadId))?.goal ?? null }
+      case 'thread/goal/set': {
+        const t = threads.get(String(p.threadId))!
+        t.goal = p.objective ? { objective: String(p.objective), status: 'active', tokensUsed: 0, timeUsedSeconds: 0 } : { ...t.goal!, status: String(p.status) }
+        queueMicrotask(() => tellGoal(t))
+        setTimeout(() => void pursue(t), 0)
+        return { goal: t.goal }
+      }
+      case 'thread/goal/clear': {
+        const t = threads.get(String(p.threadId))!
+        const cleared = t.goal !== null
+        t.goal = null
+        if (cleared) queueMicrotask(() => notify('thread/goal/cleared', { threadId: t.id }))
+        return { cleared }
       }
       case 'turn/interrupt': {
         interrupted.add(String(p.turnId))

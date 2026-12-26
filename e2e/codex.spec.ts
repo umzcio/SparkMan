@@ -79,6 +79,25 @@ test('Codex session panel lists models, plan limits, MCP and installs plugins; f
   await expect(github).not.toContainText('installed')
 })
 
+test('Codex has a / menu: a skill, a review, a goal that takes two turns, and compacting', async ({ page }) => {
+  await newSession(page)
+  const box = page.getByRole('textbox', { name: 'Message Codex' })
+  await box.fill('/')
+  const menu = page.getByTestId('slash-menu')
+  await expect(menu.getByRole('option')).toHaveText([/^\/compact/, /^\/review/, /^\/goal/, /^\/deploy-check/])
+  await box.fill('/dep')
+  await box.press('Tab')
+  await expect(box).toHaveValue('/deploy-check ')
+  await send(page, '/review')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('Keep at least one replica')
+  await expect(page.getByTestId('user-message')).toHaveCount(1)
+  await send(page, '/goal Three replicas are up')
+  await expect(page.getByTestId('notice').last()).toHaveText(/The goal is reached\./)
+  await expect(page.getByTestId('turn-end')).toHaveCount(3)
+  await send(page, '/compact')
+  await expect(page.getByTestId('notice').last()).toContainText('Context compacted')
+})
+
 test('Codex plan updates replace the plan card instead of stacking', async ({ page }) => {
   await newSession(page)
   await send(page, 'make a plan')

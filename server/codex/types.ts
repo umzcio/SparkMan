@@ -8,7 +8,7 @@ export type SandboxPolicy =
   | { type: 'readOnly'; networkAccess: boolean }
   | { type: 'workspaceWrite'; writableRoots: string[]; networkAccess: boolean; excludeTmpdirEnvVar: boolean; excludeSlashTmp: boolean }
 
-export type UserInput = { type: 'text'; text: string; text_elements: [] } | { type: 'image'; url: string }
+export type UserInput = { type: 'text'; text: string; text_elements: [] } | { type: 'image'; url: string } | { type: 'skill'; name: string; path: string }
 
 export type ThreadStatus = { type: 'notLoaded' | 'idle' | 'systemError' } | { type: 'active'; activeFlags: ('waitingOnApproval' | 'waitingOnUserInput')[] }
 
@@ -145,8 +145,18 @@ export interface PluginMarketplaceEntry {
 export interface SkillMetadata {
   name: string
   description: string
-  shortDescription?: string
+  shortDescription?: string | null
+  interface?: { shortDescription?: string | null } | null
+  path: string
   enabled: boolean
+}
+
+/** What a thread works on until it is reached, one turn after the other. */
+export interface ThreadGoal {
+  objective: string
+  status: 'active' | 'paused' | 'blocked' | 'usageLimited' | 'budgetLimited' | 'complete'
+  tokensUsed: number
+  timeUsedSeconds: number
 }
 
 export interface McpServerStatus {

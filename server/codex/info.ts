@@ -1,4 +1,5 @@
 import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, PluginInfo } from '../../src/host-sessions/protocol.ts'
+import { toCommands } from './commands.ts'
 import type { Account, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, RateLimitWindow, SkillMetadata, ThreadTokenUsage } from './types.ts'
 
 /** Maps from app-server responses to the UI wire protocol. */
@@ -7,8 +8,7 @@ const EFFORTS = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max'])
 
 export function toCapabilities(models: Model[], account: Account | null, skills: SkillMetadata[]): Capabilities {
   return {
-    // Codex's slash commands live in its TUI; the app-server has none to run
-    commands: [],
+    commands: toCommands(skills),
     terminalCommands: [],
     skills: skills.map((s) => s.name),
     models: models

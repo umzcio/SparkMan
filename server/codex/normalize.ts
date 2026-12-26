@@ -73,6 +73,7 @@ export function normalizeCodex(method: string, params: Record<string, unknown>, 
     case 'item/started': {
       const item = params.item as ThreadItem
       ctx.items.set(item.id, item)
+      if (item.type === 'contextCompaction') return [{ kind: 'compacting', on: true }]
       const ev = toolUse(item)
       if (ev) ctx.started.add(item.id)
       return ev ? [ev] : []
@@ -85,7 +86,7 @@ export function normalizeCodex(method: string, params: Record<string, unknown>, 
         const text = (item.summary.length ? item.summary : item.content).join('\n\n').trim()
         return text ? [{ kind: 'thinking', messageId: item.id, text }] : []
       }
-      if (item.type === 'contextCompaction') return [{ kind: 'notice', level: 'info', source: 'compact', text: 'Context compacted: earlier conversation was summarized to free up room.' }]
+      if (item.type === 'contextCompaction') return [{ kind: 'compacting', on: false }, { kind: 'notice', level: 'info', source: 'compact', text: 'Context compacted: earlier conversation was summarized to free up room.' }]
       const out: AgentEvent[] = []
       // items that completed without a started event (fast tools) still get their card
       const use = toolUse(item)

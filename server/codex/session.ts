@@ -23,10 +23,11 @@ import {
   type SessionSummary,
 } from '../../src/host-sessions/protocol.ts'
 import { UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
+import { commandIn, GOAL_WORDS, goalNews, goalSummary, isBuiltin, NO_GOAL } from './commands.ts'
 import type { CodexHost, ThreadListener } from './host.ts'
 import { toCapabilities, toContextUsage, toMcpServers, toPlanUsage, toPlugins } from './info.ts'
 import { normalizeCodex, type CodexNormalizeContext } from './normalize.ts'
-import type { Account, AskForApproval, ListedItem, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, SandboxMode, SandboxPolicy, SkillMetadata, ThreadItem, ThreadResumeResponse, ThreadSettings, ThreadStartResponse, ThreadTokenUsage, Turn, UserInput, UserInputQuestion } from './types.ts'
+import type { Account, AskForApproval, ListedItem, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, SandboxMode, SandboxPolicy, SkillMetadata, ThreadGoal, ThreadItem, ThreadResumeResponse, ThreadSettings, ThreadStartResponse, ThreadTokenUsage, Turn, UserInput, UserInputQuestion } from './types.ts'
 
 export interface CodexSessionDeps extends SessionHooks {
   host: CodexHost
@@ -37,6 +38,14 @@ export interface CodexSessionDeps extends SessionHooks {
   window?: () => string | undefined
   /** shared: how long an idle one that nobody looks at is still followed */
   restMs?: number
+}
+
+interface Message {
+  text: string
+  images: ImageAttachment[]
+  uuid: string
+  /** not for the model: a request of its own */
+  command?: { name: 'compact' | 'review'; args: string }
 }
 
 interface Pending {
@@ -76,9 +85,13 @@ export class CodexSession implements HostSession, ThreadListener {
   private listeners = new Set<(env: EventEnvelope) => void>()
   private pending = new Map<string, Pending>()
   /** messages waiting for the current turn to finish (Codex runs one turn at a time) */
-  private queue: { text: string; images: ImageAttachment[]; uuid: string }[] = []
+  private queue: Message[] = []
   private turnId: string | null = null
   private turnStarting = false
+  /** a review asked for here: Codex puts its own message at the start of it */
+  private reviewing = false
+  /** as last told */
+  private goal: ThreadGoal | null = null
   /** serialises thread start and turn start */
   private ops: Promise<unknown> = Promise.resolve()
   private ctx: CodexNormalizeContext = { items: new Map(), started: new Set(), planToolUseId: null, turnTokens: 0 }
@@ -145,12 +158,54 @@ export class CodexSession implements HostSession, ThreadListener {
     const trimmed = text.trim()
     const { pictures, files } = saved
     if (!trimmed && images.length + files.length === 0) throw new Error('Message is empty')
-    this.entitle(trimmed || files[0]?.name)
+    const typed = commandIn(trimmed)
+    const command = typed && isBuiltin(typed.name) ? { name: typed.name, args: withFiles(typed.args, files) } : null
+    if (command?.name === 'goal') this.entitle(GOAL_WORDS.has(typed!.args.toLowerCase()) ? undefined : typed!.args)
+    else if (command?.name !== 'compact') this.entitle(trimmed || files[0]?.name)
     const uuid = randomUUID()
     this.emit({ kind: 'user', text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) })
-    this.queue.push({ text: withFiles(trimmed, files), images, uuid })
+    if (command && images.length) this.say(`Pictures can’t go along with /${command.name}, so Codex didn’t get ${images.length === 1 ? 'this one' : 'these'}.`, 'warning')
+    if (command?.name === 'goal') {
+      this.serial(() => this.setGoal(command.args)).catch((err: unknown) => this.emit({ kind: 'error', message: err instanceof Error ? err.message : String(err) }))
+      return
+    }
+    if (command?.name === 'compact' && !this.events.some((e) => e.event.kind === 'assistant_text')) return this.say('There is nothing to summarize yet.')
+    this.queue.push({ text: withFiles(trimmed, files), images, uuid, ...(command ? { command: { name: command.name as 'compact' | 'review', args: command.args } } : {}) })
     this.setState('running')
     this.pumpQueue()
+  }
+
+  private say(text: string, level: 'info' | 'warning' = 'info'): void {
+    this.emit({ kind: 'notice', level, source: 'codex', text })
+  }
+
+  /** `/goal`: at once, also while Codex is at work. What comes of it is told by `thread/goal/updated`. */
+  private async setGoal(args: string): Promise<void> {
+    const { host } = this.deps
+    const word = args.toLowerCase()
+    if (!GOAL_WORDS.has(word)) {
+      const threadId = await this.ensureThread()
+      await this.settle(threadId)
+      await host.request('thread/goal/set', { threadId, objective: args, status: 'active', origin: 'user' })
+      return
+    }
+    const threadId = this.summary.threadId ? await this.ensureThread() : null
+    const goal = threadId ? (await host.request<{ goal: ThreadGoal | null }>('thread/goal/get', { threadId })).goal : null
+    if (!threadId || !goal) return this.say(NO_GOAL)
+    if (!args) return this.say(goalSummary(goal))
+    this.goal ??= goal
+    if (word === 'clear') await host.request('thread/goal/clear', { threadId })
+    else {
+      if (word === 'resume') await this.settle(threadId)
+      await host.request('thread/goal/set', { threadId, status: word === 'pause' ? 'paused' : 'active', origin: 'user' })
+    }
+  }
+
+  /** What Codex starts by itself goes by the thread's settings, not by those that come with a message. */
+  private async settle(threadId: string): Promise<void> {
+    const { approval, policy } = MODE_POLICY[this.mode]
+    const { model, options } = this.summary
+    await this.deps.host.request('thread/settings/update', { threadId, approvalPolicy: approval, sandboxPolicy: policy, ...(model ? { model } : {}), ...(options.effort ? { effort: options.effort } : {}) })
   }
 
   private entitle(title: string | undefined): void {
@@ -221,7 +276,12 @@ export class CodexSession implements HostSession, ThreadListener {
     this.queue = []
     this.denyAllPending()
     const threadId = this.summary.threadId
-    if (threadId && this.turnId) await this.deps.host.request('turn/interrupt', { threadId, turnId: this.turnId })
+    if (threadId && this.turnId) {
+      await this.deps.host.request('turn/interrupt', { threadId, turnId: this.turnId })
+      // otherwise Codex goes on with it after the next message
+      const { goal } = await this.deps.host.request<{ goal: ThreadGoal | null }>('thread/goal/get', { threadId }).catch(() => ({ goal: null }))
+      if (goal?.status === 'active') await this.deps.host.request('thread/goal/set', { threadId, status: 'paused', origin: 'user' })
+    }
     else if (!this.turnStarting) this.setState('idle')
   }
 
@@ -339,8 +399,19 @@ export class CodexSession implements HostSession, ThreadListener {
       this.turnStarting = false
       this.setState('running')
     }
+    if (method === 'thread/goal/updated') {
+      const goal = params.goal as ThreadGoal
+      const news = goalNews(goal, this.goal)
+      this.goal = goal
+      if (news) this.emit(news)
+    }
+    if (method === 'thread/goal/cleared') {
+      this.goal = null
+      this.emit({ kind: 'notice', level: 'info', source: 'goal', text: 'The goal is dropped.' })
+    }
     for (const ev of normalizeCodex(method, params, this.ctx)) this.emit(ev)
     if (method === 'turn/completed') {
+      this.reviewing = false
       this.turnId = null
       this.denyAllPending()
       this.forget()
@@ -356,7 +427,8 @@ export class CodexSession implements HostSession, ThreadListener {
       const item = params.item as ThreadItem
       if (this.done.has(nameOf(item)) || (method === 'item/started' && this.ctx.started.has(item.id))) return true
       if (item.type !== 'userMessage') return false
-      if (method === 'item/completed') this.emitMessage(item)
+      if (this.reviewing && !('clientId' in item && item.clientId)) this.done.add(item.id)
+      else if (method === 'item/completed') this.emitMessage(item)
       return true
     }
     if (method === 'thread/settings/updated') this.adopt(params.threadSettings as ThreadSettings)
@@ -493,6 +565,7 @@ export class CodexSession implements HostSession, ThreadListener {
     this.turnStarting = true
     this.serial(() => this.startTurn(next)).catch((err: unknown) => {
       this.turnStarting = false
+      this.reviewing = false
       if (!this.closing) this.emit({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
       if (this.queue.length) this.pumpQueue()
       else this.setState('idle')
@@ -609,7 +682,7 @@ export class CodexSession implements HostSession, ThreadListener {
     else if (e.kind === 'permission_resolved') for (const [item, id] of this.unanswered) if (id === e.requestId) this.unanswered.delete(item)
   }
 
-  private async startTurn(msg: { text: string; images: ImageAttachment[]; uuid: string }): Promise<void> {
+  private async startTurn(msg: Message): Promise<void> {
     const threadId = await this.ensureThread()
     if (this.turnId) {
       // a window was faster: after that one
@@ -617,10 +690,23 @@ export class CodexSession implements HostSession, ThreadListener {
       this.turnStarting = false
       return
     }
+    if (msg.command) {
+      const { name, args } = msg.command
+      await this.settle(threadId)
+      this.reviewing = name === 'review'
+      // it has begun with `turn/started`, which has the name to stop it by
+      if (name === 'compact') await this.deps.host.request('thread/compact/start', { threadId })
+      else await this.deps.host.request('review/start', { threadId, target: args ? { type: 'custom', instructions: args } : { type: 'uncommittedChanges' } })
+      return
+    }
+    const typed = commandIn(msg.text)
+    const skill = typed && (await this.listSkills(false).catch(() => [] as SkillMetadata[])).find((s) => s.name === typed.name)
+    const text = skill ? `$${skill.name}${typed.args ? ` ${typed.args}` : ''}` : msg.text
     const policy = MODE_POLICY[this.mode]
     const input: UserInput[] = [
+      ...(skill ? [{ type: 'skill' as const, name: skill.name, path: skill.path }] : []),
       ...msg.images.map((i): UserInput => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` })),
-      ...(msg.text ? [{ type: 'text' as const, text: msg.text, text_elements: [] as [] }] : []),
+      ...(text ? [{ type: 'text' as const, text, text_elements: [] as [] }] : []),
     ]
     this.ctx.planToolUseId = null
     const res = await this.deps.host.request<{ turn: Turn }>('turn/start', {
