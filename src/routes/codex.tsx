@@ -17,5 +17,5 @@ export const Route = createFileRoute('/codex')({
 function CodexRoute() {
   const open = Route.useSearch()
   const navigate = Route.useNavigate()
-  return <SessionPage provider={CODEX} open={open} onOpen={(search) => void navigate({ search })} />
+  return <SessionPage provider={CODEX} open={open} onOpen={(search, replace) => void navigate({ search, replace })} />
 }

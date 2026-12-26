@@ -1,20 +1,31 @@
+import { idsIn, isUsual, MOST, read, usual, write, type Tree } from './layout'
+
 /** The conversations that are open, as the address says it. */
 export interface Open {
   session?: string
-  /** the others, with a dot between them: on the right, below that one, below the first */
+  /** the others, with a dot between them */
   beside?: string
+  /** how they share the screen, where it isn't as usual: see `write` in layout.ts */
+  layout?: string
 }
 
-/** as many as go on one screen */
-export const MOST = 4
-
-const as = ([session, ...others]: string[]): Open => ({ session, beside: others.length > 0 ? others.join('.') : undefined })
 const once = (ids: string[]) => [...new Set(ids)]
+const idsOf = ({ session, beside }: Open): string[] => [session, ...(beside?.split('.') ?? [])].filter((id) => id !== undefined)
+const as = ([session, ...others]: string[]): Open => ({ session, beside: others.length > 0 ? others.join('.') : undefined })
 
 export const openFrom = (s: Record<string, unknown>): Open => {
-  const ids = (v: unknown) => (typeof v === 'string' ? v.split('.').filter(Boolean) : [])
-  return as(once([...ids(s.session), ...ids(s.beside)]).slice(0, MOST))
+  const words = (v: unknown) => (typeof v === 'string' ? v.split('.').filter(Boolean) : [])
+  const ids = once([...words(s.session), ...words(s.beside)]).slice(0, MOST)
+  const layout = typeof s.layout === 'string' && ids.length > 1 && read(s.layout, ids) ? s.layout : undefined
+  return { ...as(ids), ...(layout ? { layout } : {}) }
 }
+
+export function treeOf(open: Open): Tree | null {
+  const ids = idsOf(open)
+  return (open.layout ? read(open.layout, ids) : null) ?? usual(ids)
+}
+
+export const toOpen = (t: Tree | null): Open => ({ ...as(idsIn(t)), ...(t !== null && !isUsual(t) ? { layout: write(t) } : {}) })
 
 /** The places they are shown at. One keeps its key while another comes or goes, and with it what was being written there. */
 export interface Places {
@@ -33,11 +44,9 @@ export interface Place {
 }
 export const NOWHERE: Places = { shown: [], active: 0, last: 0, next: 1 }
 
-const idsOf = (shown: Place[]) => shown.map((p) => p.id)
-
 /** The same places after the address changed; the very same when it didn't. */
-export function follow(now: Places, { session, beside }: Open): Places {
-  const ids = [session, ...(beside?.split('.') ?? [])].filter((id) => id !== undefined)
+export function follow(now: Places, open: Open): Places {
+  const ids = idsIn(treeOf(open))
   if (ids.length === now.shown.length && ids.every((id, i) => id === now.shown[i].id)) return now
   let { active, next, want } = now
   const shown = ids.map((id, i) => {
@@ -63,26 +72,8 @@ export function look(now: Places, id: string): Places {
   return there.key === now.active ? now : { ...now, active: there.key, last: now.active }
 }
 
-/** Those that are on screen where this many have room. */
-export function seen({ shown, active, last }: Places, room: number): Place[] {
-  if (shown.length <= room) return shown
-  const others = shown.filter((p) => p.key !== active).sort((a, b) => Number(b.key === last) - Number(a.key === last))
-  const stay = others.slice(0, room - 1)
-  return shown.filter((p) => p.key === active || stay.includes(p))
-}
-
-/** `to` instead of `from`. */
-export const replace = ({ shown }: Places, from: string, to: string): Open => as(once(idsOf(shown).map((id) => (id === from ? to : id))))
-
-/** One more; where there is no room for it, in the place of the other one. */
-export function besides(places: Places, id: string, room: number): Open {
-  const other = seen(places, 2).find((p) => p.key !== places.active)
-  return places.shown.length < room || !other ? as([...idsOf(places.shown), id]) : replace(places, other.id, id)
-}
-
-/** One less: the last one takes its place, so that the others stay where they are. */
-export function without({ shown }: Places, id: string): Open {
-  const ids = idsOf(shown)
-  const last = ids.pop()
-  return as(last === undefined || last === id ? ids : ids.map((other) => (other === id ? last : other)))
+/** The active one, the one before it, and the others: where not all have room, the first ones stay. */
+export function order({ shown, active, last }: Places): string[] {
+  const rank = (p: Place) => (p.key === active ? 0 : p.key === last ? 1 : 2)
+  return [...shown].sort((a, b) => rank(a) - rank(b)).map((p) => p.id)
 }

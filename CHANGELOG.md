@@ -47,12 +47,16 @@ match, and the commit is tagged `v<version>`.
 - Claude: **plan usage** at the top of the page, for the login of the open conversation: a ring with its fullest limit, orange
   from 75% and red from 90%. A click shows the 5-hour and the weekly limit of every login, and when each starts over. API:
   `GET /api/claude/plans`.
-- Claude and Codex: **up to four conversations at once.** Point at a session in the list and click the button on it, or
-  right-click it and pick Open beside: two go side by side, a third and a fourth below them. The one used last is marked,
-  and the list, the prompts and the bell are about that one. With three or four open, the message boxes of the others are
-  down to one line until you click in them. Each has a button that gives it all the room and back, and an X. Drag the lines
-  between them to change widths and heights. The address has all of them, so a reload or a bookmark brings them back. A low
-  window shows two of them at a time, and one narrower than 1280 pixels shows one.
+- Claude, Codex and omp: **up to six conversations at once, arranged as you like.** Drag a session from the list to an edge of
+  a conversation to split it there, or to its middle to open it in its place. Drag a conversation by its title to move it;
+  dropped in the middle of another one, the two change places. What you see while dragging is where it goes, and Escape leaves
+  everything as it was. The title has buttons to split to the right or down, with another session or a new one, to give one all
+  the room and back, and to close it; Open beside in the list still picks a place by itself. **Layout** at the top has seven
+  ready-made ones, equal parts, and an undo. Drag the lines between conversations to change sizes, double-click one for equal
+  parts. The one used last is marked, and the list, the prompts and the bell are about that one; where one is below another,
+  the message boxes of the others are down to one line until you click in them. The address has the whole layout, so a reload,
+  a bookmark or the browser's Back brings it back. A smaller window shows those used last, and one narrower than 1280 pixels
+  shows one.
 - The page tells the Mac app which conversations are on screen, so that an app that asks doesn't notify you about one you
   are looking at, however many are open.
 - Claude and Codex: every message says **when it was sent**, in your time zone; point at the time for the date and the

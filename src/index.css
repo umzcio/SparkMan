@@ -412,3 +412,10 @@
   table[data-stack] td[data-label=""]:not(:first-child) { justify-content: flex-end; }
   table[data-stack] > tbody > tr > td:empty { display: none; }
 }
+
+/* somebody drags a conversation to another place */
+[data-dragging],
+[data-dragging] * {
+  cursor: grabbing !important;
+  user-select: none;
+}

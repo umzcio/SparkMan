@@ -1,12 +1,11 @@
 import { Columns2, Maximize2, Minimize2, X } from 'lucide-react'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import type { StartDrag } from './layout-view'
 
 /** As wide as a window must be for two conversations; below that the others are there, but not seen. */
 export const WIDE = '(min-width: 80rem)'
-/** and as high for two rows of them */
-export const TALL = '(min-height: 46rem)'
 
 /** Whether the message box is down to one line, for more of the conversation: that of the ones beside the one somebody is in. */
 export const SmallBox = createContext(false)
@@ -22,31 +21,25 @@ export function OneLine({ children }: { children: ReactNode }) {
   )
 }
 
-const LINE = '1rem'
-const parted = (share: string) => `calc((100% - ${LINE}) * var(${share}, 0.5)) ${LINE} minmax(0, 1fr)`
-const WHOLE = 'minmax(0, 1fr)'
-/** Row and column for each of so many: side by side, two in the right column, two in each. */
-const AREAS = [[], ['1 / 1'], ['1 / 1', '1 / 3'], ['1 / 1 / 4', '1 / 3', '3 / 3'], ['1 / 1', '1 / 3', '3 / 3', '3 / 1']]
-
-export const gridFor = (many: number): CSSProperties => ({ gridTemplateColumns: many > 1 ? parted('--split') : WHOLE, gridTemplateRows: many > 2 ? parted('--split-rows') : WHOLE })
-export const areaFor = (many: number, at: number): CSSProperties => ({ gridArea: AREAS[many]?.[at] })
-
 /** What the list of sessions knows about those that are open. */
 interface Shown {
   active: string | null
   open: string[]
   /** puts one next to those that are open; null where there is none, or no room */
   beside: ((id: string) => void) | null
+  /** begins to drag one to the others; null where only one has room */
+  drag: StartDrag | null
 }
-const Context = createContext<Shown>({ active: null, open: [], beside: null })
+const Context = createContext<Shown>({ active: null, open: [], beside: null, drag: null })
 export const ShownSessions = Context.Provider
 export const useShown = () => useContext(Context)
 
 /** Around a session in a list: brings the button that opens it beside the other. */
 export function SessionRow({ id, title, quiet = false, children }: { id: string; title: string; /** without that button */ quiet?: boolean; children: ReactNode }) {
-  const { open, beside } = useContext(Context)
+  const { open, beside, drag } = useContext(Context)
   return (
-    <div className="group/row relative" data-session={id}>
+    // a finger scrolls the list, or rests on one for its menu
+    <div className="group/row relative" data-session={id} onPointerDown={(e) => !quiet && e.pointerType !== 'touch' && drag?.(e, id, title)}>
       {children}
       {beside && !quiet && !open.includes(id) && (
         <Button
@@ -71,13 +64,16 @@ export function useRowLook(): (id: string) => string | false {
 }
 
 /** Above each of several conversations: which one it is. */
-export function PaneTitle({ title, active, state, big, onBig, onClose }: { title: string; active: boolean; state: ReactNode; /** it has all the room for itself */ big: boolean; onBig: () => void; onClose: () => void }) {
+export function PaneTitle({ title, active, state, big, splits, onDrag, onBig, onClose }: { title: string; active: boolean; state: ReactNode; /** it has all the room for itself */ big: boolean; /** what splits it */ splits: ReactNode; onDrag: (e: PointerEvent) => void; onBig: () => void; onClose: () => void }) {
   const size = big ? 'Show the others again' : 'Enlarge'
   return (
-    <div className={cn('flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-4 transition-colors duration-150', active ? 'bg-secondary/60' : 'text-muted-foreground')} data-testid="pane-title">
+    <div
+      onPointerDown={(e) => !(e.target as Element).closest('button') && onDrag(e)}
+      className={cn('flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-4 transition-colors duration-150 select-none', !big && 'cursor-grab touch-none', active ? 'bg-secondary/60' : 'text-muted-foreground')} data-testid="pane-title">
       {state}
       <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
       <span className="flex shrink-0">
+        {!big && splits}
         <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" onClick={onBig} aria-label={big ? size : `${size} ${title}`} title={size}>
           {big ? <Minimize2 /> : <Maximize2 />}
         </Button>
@@ -85,73 +81,6 @@ export function PaneTitle({ title, active, state, big, onBig, onClose }: { title
           <X />
         </Button>
       </span>
-    </div>
-  )
-}
-
-/** What a line between conversations changes: the widths, or the heights. */
-const LINES = {
-  widths: { share: '--split', key: 'sparkman.split', least: 320, less: 'ArrowLeft', more: 'ArrowRight' },
-  heights: { share: '--split-rows', key: 'sparkman.split-rows', least: 200, less: 'ArrowUp', more: 'ArrowDown' },
-} as const
-const EVEN = 0.5
-const stored = (key: string) => {
-  const n = Number(localStorage.getItem(key))
-  return n > 0 && n < 1 ? n : EVEN
-}
-
-/** Between conversations: whoever drags it changes how much of the room the left ones have, or the upper ones. The grid around it has that as a variable. */
-export function Divider({ of, area }: { of: keyof typeof LINES; area: string }) {
-  const { share: name, key, least: px, less, more } = LINES[of]
-  const wide = of === 'widths'
-  const line = useRef<HTMLDivElement>(null)
-  const [share, setShare] = useState(() => stored(key))
-  useLayoutEffect(() => line.current?.parentElement?.style.setProperty(name, String(share)), [name, share])
-
-  /** without the line itself */
-  const room = () => {
-    const [box, own] = [line.current!.parentElement!.getBoundingClientRect(), line.current!.getBoundingClientRect()]
-    return wide ? { from: box.left + own.width / 2, size: box.width - own.width } : { from: box.top + own.height / 2, size: box.height - own.height }
-  }
-  const change = (to: number) => {
-    const least = Math.min(EVEN, px / Math.max(1, room().size))
-    const next = Math.max(least, Math.min(1 - least, to))
-    setShare(next)
-    localStorage.setItem(key, next.toFixed(4))
-  }
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== less && e.key !== more) return
-    e.preventDefault()
-    change(share + (e.key === less ? -0.02 : 0.02))
-  }
-  return (
-    <div
-      ref={line}
-      role="separator"
-      aria-orientation={wide ? 'vertical' : 'horizontal'}
-      aria-label={wide ? 'Width of the conversations' : 'Height of the conversations'}
-      aria-valuenow={Math.round(share * 100)}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      tabIndex={0}
-      title={`Drag to change the ${of}, double-click for equal halves`}
-      style={{ gridArea: area }}
-      className={cn('group/line flex touch-none justify-center outline-none', wide ? 'cursor-col-resize py-3' : 'cursor-row-resize flex-col px-3')}
-      onKeyDown={onKeyDown}
-      onDoubleClick={() => change(EVEN)}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return
-        // nothing gets selected on the way
-        e.preventDefault()
-        e.currentTarget.setPointerCapture(e.pointerId)
-      }}
-      onPointerMove={(e) => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-        const { from, size } = room()
-        change(((wide ? e.clientX : e.clientY) - from) / size)
-      }}
-    >
-      <span className={cn('rounded-full bg-transparent transition-colors duration-150 group-hover/line:bg-foreground/20 group-focus-visible/line:bg-ring group-active/line:bg-brand', wide ? 'w-1' : 'h-1')} />
     </div>
   )
 }

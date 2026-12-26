@@ -17,5 +17,5 @@ export const Route = createFileRoute('/omp')({
 function OmpRoute() {
   const open = Route.useSearch()
   const navigate = Route.useNavigate()
-  return <SessionPage provider={OMP} open={open} onOpen={(search) => void navigate({ search })} />
+  return <SessionPage provider={OMP} open={open} onOpen={(search, replace) => void navigate({ search, replace })} />
 }

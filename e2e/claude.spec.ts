@@ -704,11 +704,11 @@ test.describe('sessions in terminals', () => {
 
   test('takes over a session outside tmux as soon as Claude is done, and moves it to tmux', async ({ page }) => {
     await page.goto('/claude')
-    await page.getByTestId('terminal-item').filter({ hasText: 'log-rotation' }).click()
-    // beside two others, what says so is down to a line until somebody goes there
+    await page.getByTestId('terminal-item').filter({ hasText: 'nightly-suite' }).click()
+    // with another one below it, what says so is down to a line until somebody goes there
     const size = page.viewportSize()!
     await page.setViewportSize({ width: 1440, height: 900 })
-    for (const name of ['nightly-suite', 'docs']) {
+    for (const name of ['log-rotation', 'docs']) {
       const other = page.locator('[data-session]').filter({ has: page.getByTestId('terminal-item').filter({ hasText: name }) })
       await other.hover()
       await other.getByRole('button', { name: /beside$/ }).click()

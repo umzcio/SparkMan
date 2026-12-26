@@ -28,7 +28,7 @@ it('each page has its own, and a tab prefers its own to that of another', () => 
 it('comes back to the conversation somebody was in, and to the one before it', () => {
   const open = { session: 'a', beside: 'b.c.d' }
   keep('claude', { open, active: 'c', last: 'b', big: true })
-  expect(at(comeBack('claude', open))).toEqual(['abcd', 'c', 'b', true])
+  expect(at(comeBack('claude', open))).toEqual(['adbc', 'c', 'b', true])
   // another address is about something else
   expect(at(comeBack('claude', { session: 'a', beside: 'c' }))).toEqual(['ac', 'a', undefined, false])
   expect(at(comeBack('claude', { session: 'c' }))).toEqual(['c', 'c', undefined, false])
