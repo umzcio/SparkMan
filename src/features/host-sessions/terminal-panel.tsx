@@ -41,7 +41,7 @@ export function useTerminals(): { terminals: TerminalSession[]; /** false until 
 }
 
 function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake }: { session: TerminalSession; subagents: number; open: boolean; taking: boolean; onOpenChange: (open: boolean) => void; onTake: (wait: boolean) => void }) {
-  const { name, program } = useProvider()
+  const { name, program, outlivesSparkMan } = useProvider()
   const busy = session.state !== 'idle' || subagents > 0
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -62,7 +62,7 @@ function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake
               {subagents > 0 ? `If you stop it now, its ${subagents === 1 ? 'subagent ends' : `${subagents} subagents end`} too, with anything else it runs in the background.` : 'If you stop it now, anything it runs in the background ends too.'}
             </li>
           )}
-          <li>Here, a restart of SparkMan interrupts it. In tmux it doesn’t.</li>
+          <li>{outlivesSparkMan ? 'A restart of SparkMan doesn’t interrupt it here.' : 'Here, a restart of SparkMan interrupts it. In tmux it doesn’t.'}</li>
         </ul>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -160,7 +160,7 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
 
 /** A session outside tmux: nothing can be typed into it from here, but it can move here. */
 function TakeOver({ session, view, past, subagents }: { session: TerminalSession; view: SessionView | null; past: ReactNode; subagents: number }) {
-  const { api, id, name } = useProvider()
+  const { api, id, name, reachable } = useProvider()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(false)
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: [id, 'terminals'] }), qc.invalidateQueries({ queryKey: [id, 'sessions'] })])
@@ -180,7 +180,7 @@ function TakeOver({ session, view, past, subagents }: { session: TerminalSession
         <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
           {session.taking
             ? `It moves here as soon as ${name} is done.`
-            : `${session.state === 'waiting' ? `${name} waits for an answer. Give it in the terminal, or take the session over.` : 'You’re watching. Answer it in its terminal, or take it over.'} Sessions in tmux can be written to from here.`}
+            : `${session.state === 'waiting' ? `${name} waits for an answer. Give it in the terminal, or take the session over.` : 'You’re watching. Answer it in its terminal, or take it over.'} ${reachable}`}
         </p>
         {session.taking ? (
           <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>

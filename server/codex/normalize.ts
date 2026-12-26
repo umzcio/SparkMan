@@ -32,6 +32,9 @@ function toolUse(item: ThreadItem): AgentEvent | null {
     case 'dynamicToolCall':
       if (!('tool' in item)) return null
       return { kind: 'tool_use', toolUseId: item.id, name: item.tool, input: asRecord(item.arguments) }
+    case 'collabAgentToolCall':
+      if (!('prompt' in item) || item.tool !== 'spawnAgent') return null
+      return { kind: 'tool_use', toolUseId: item.id, name: 'Agent', input: { description: (item.prompt ?? '').split('\n')[0].slice(0, 80), prompt: item.prompt ?? '' } }
     case 'webSearch':
       if (!('query' in item)) return null
       return { kind: 'tool_use', toolUseId: item.id, name: 'WebSearch', input: { query: item.query } }
@@ -58,6 +61,9 @@ function toolResult(item: ThreadItem): AgentEvent | null {
     }
     case 'dynamicToolCall':
       return 'status' in item ? { kind: 'tool_result', toolUseId: item.id, content: String(item.status), isError: item.status === 'failed' } : null
+    case 'collabAgentToolCall':
+      if (!('prompt' in item) || item.tool !== 'spawnAgent') return null
+      return { kind: 'tool_result', toolUseId: item.id, content: item.receiverThreadIds.length > 0 ? `Started ${item.receiverThreadIds.join(', ')}` : 'It didn’t start.', isError: item.status === 'failed' }
     case 'webSearch':
       return { kind: 'tool_result', toolUseId: item.id, content: 'Searched.', isError: false }
     default:

@@ -294,7 +294,7 @@ describe('CodexSession', () => {
     expect((await s.plugins()).find((p) => p.id === 'github@openai-curated')?.installed).toBe(false)
   })
 
-  it('is served under /api/codex with Codex modes, 501s for unsupported actions, and no fork', async () => {
+  it('is served under /api/codex with Codex modes, and 501s for unsupported actions', async () => {
     const { store: codexStore } = setup()
     const claude = new SessionStore({ dir: path.join(dir, 'claude'), queryFn: (() => { throw new Error('unused') }) as never, defaultCwd: '/srv' })
     cleanup.push(() => claude.closeAll())
@@ -306,7 +306,7 @@ describe('CodexSession', () => {
     const s = (await (await app.request('/api/codex/sessions', json({ mode: 'untrusted' }))).json()) as SessionSummary
     expect(s.mode).toBe('untrusted')
     expect((await app.request(`/api/codex/sessions/${s.id}/rewind`, json({ userUuid: 'u', dryRun: true }))).status).toBe(501)
-    expect((await app.request(`/api/codex/sessions/${s.id}/fork`, json({ atUuid: 'x' }))).status).toBe(501)
+    expect((await app.request(`/api/codex/sessions/${s.id}/fork`, json({ atUuid: 'x' }))).status).toBe(400)
     expect((await app.request(`/api/codex/sessions/${s.id}/plugins`)).status).toBe(200)
     expect((await app.request(`/api/claude/sessions/${s.id}`)).status).toBe(404)
     expect((await app.request(`/api/claude/sessions/${s.id}/plugins`)).status).toBe(404)

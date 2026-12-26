@@ -1,4 +1,4 @@
-import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanUsage, PluginInfo } from '../../src/host-sessions/protocol.ts'
+import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanOfLogin, PlanUsage, PluginInfo } from '../../src/host-sessions/protocol.ts'
 import { toCommands } from './commands.ts'
 import type { Account, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, RateLimitWindow, SkillMetadata, ThreadTokenUsage } from './types.ts'
 
@@ -40,7 +40,8 @@ const MCP_STATUS: Record<NonNullable<McpServerStatus['runtimeStatus']>, McpServe
 }
 
 export const toMcpServers = (servers: McpServerStatus[]): McpServerInfo[] =>
-  servers.map((s) => ({
+  // the one every Codex window has for itself isn't one somebody set up
+  servers.filter((s) => s.name !== 'codex_tui').map((s) => ({
     name: s.name,
     status: s.authStatus === 'notLoggedIn' ? 'needs-auth' : s.runtimeStatus ? MCP_STATUS[s.runtimeStatus] : 'pending',
     ...(s.toolsError ? { error: s.toolsError } : {}),
@@ -74,11 +75,19 @@ export function toContextUsage(usage: ThreadTokenUsage | null, model: string): C
 const windowLabel = (w: RateLimitWindow, fallback: string) =>
   w.windowDurationMins === 300 ? 'Current session (5-hour)' : w.windowDurationMins === 10_080 ? 'Weekly' : w.windowDurationMins ? `${Math.round(w.windowDurationMins / 60)}-hour window` : fallback
 
+const windowKey = (w: RateLimitWindow) => (w.windowDurationMins === 300 ? { key: 'five_hour' } : w.windowDurationMins === 10_080 ? { key: 'seven_day' } : {})
+
 export function toPlanUsage(r: RateLimitSnapshot): PlanUsage {
   const windows = [r.primary && { w: r.primary, label: windowLabel(r.primary, 'Primary') }, r.secondary && { w: r.secondary, label: windowLabel(r.secondary, 'Secondary') }]
     .filter((x): x is { w: RateLimitWindow; label: string } => !!x)
-    .map(({ w, label }) => ({ label, utilization: Math.min(100, Math.max(0, w.usedPercent)), resetsAt: w.resetsAt ? w.resetsAt * 1000 : null }))
+    .map(({ w, label }) => ({ ...windowKey(w), label, utilization: Math.min(100, Math.max(0, w.usedPercent)), resetsAt: w.resetsAt ? w.resetsAt * 1000 : null }))
   return { available: windows.length > 0, subscriptionType: r.planType, windows }
+}
+
+/** The one login Codex has here, with what it has used. */
+export function toPlans(r: RateLimitSnapshot): PlanOfLogin[] {
+  const usage = toPlanUsage(r)
+  return usage.available ? [{ profile: '', ...(r.planType ? { plan: `ChatGPT ${r.planType}` } : {}), usage }] : []
 }
 
 export const toPlugins = (markets: PluginMarketplaceEntry[]): PluginInfo[] =>

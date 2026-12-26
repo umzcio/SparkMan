@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import net from 'node:net'
 import readline from 'node:readline'
 import { WebSocket } from 'ws'
@@ -58,10 +59,19 @@ export function spawnAppServer(bin = 'codex', args: string[] = []): CodexTranspo
   }
 }
 
+/** Codex keeps a link at the place it is looked for, because the name of a socket can't be long. */
+const whereIs = (socket: string): string => {
+  try {
+    return realpathSync(socket)
+  } catch {
+    return socket
+  }
+}
+
 /** A `codex app-server --listen unix://PATH` that runs on its own: other programs can be connected to it as well. */
 export function connectAppServer(socket: string): CodexTransport {
   // no compression: Codex doesn't offer any
-  const ws = new WebSocket('ws://localhost/', { createConnection: () => net.connect(socket), perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 })
+  const ws = new WebSocket('ws://localhost/', { createConnection: () => net.connect(whereIs(socket)), perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 })
   const onMsg: ((m: RpcMessage) => void)[] = []
   const onEnd: ((r: string) => void)[] = []
   const early: string[] = []

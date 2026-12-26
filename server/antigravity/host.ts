@@ -1,3 +1,4 @@
+import { kept } from '../host-sessions/kept.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { AccountSummary, Effort, ModelOption, PlanOfLogin, PlanUsage } from '../../src/host-sessions/protocol.ts'
@@ -93,20 +94,6 @@ const MODELS_MS = 10 * 60_000
 const USAGE_MS = 5 * 60_000
 /** when somebody looks at it */
 const FRESH_MS = 20_000
-
-/** Asked for anew after a while; one that failed is forgotten at once. */
-function kept<T>(get: () => Promise<T>): (maxAge: number) => Promise<T> {
-  let last: { at: number; value: Promise<T> } | null = null
-  return (maxAge) => {
-    if (last && Date.now() - last.at < maxAge) return last.value
-    const mine = { at: Date.now(), value: get() }
-    last = mine
-    mine.value.catch(() => {
-      if (last === mine) last = null
-    })
-    return mine.value
-  }
-}
 
 /** Google's Antigravity CLI on this host, with the login and the settings it has there. */
 export async function createAntigravityHost(opts: { bin: string; cwd: string; env?: NodeJS.ProcessEnv }): Promise<AntigravityHost> {

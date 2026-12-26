@@ -470,7 +470,7 @@ export interface ModelOption {
 /** `claude-opus-5-5` → "Opus 5.5" */
 export function modelLabel(model: string): string {
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(model)
-  if (!m) return model.charAt(0).toUpperCase() + model.slice(1)
+  if (!m) return model.startsWith('gpt-') ? model.replace(/^gpt|-[a-z]/g, (x) => x.toUpperCase()) : model.charAt(0).toUpperCase() + model.slice(1)
   return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
 }
 

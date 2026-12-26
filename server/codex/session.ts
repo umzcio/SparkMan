@@ -27,7 +27,8 @@ import { commandIn, GOAL_WORDS, goalNews, goalSummary, isBuiltin, NO_GOAL } from
 import type { CodexHost, ThreadListener } from './host.ts'
 import { toCapabilities, toContextUsage, toMcpServers, toPlanUsage, toPlugins } from './info.ts'
 import { normalizeCodex, type CodexNormalizeContext } from './normalize.ts'
-import type { Account, AskForApproval, ListedItem, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, SandboxMode, SandboxPolicy, SkillMetadata, ThreadGoal, ThreadItem, ThreadResumeResponse, ThreadSettings, ThreadStartResponse, ThreadTokenUsage, Turn, UserInput, UserInputQuestion } from './types.ts'
+import { endOf, listItems, listTurns, messageIn, nameOf, newContext } from './past-items.ts'
+import type { Account, AskForApproval, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, SandboxMode, SandboxPolicy, SkillMetadata, ThreadGoal, ThreadItem, ThreadResumeResponse, ThreadSettings, ThreadStartResponse, ThreadTokenUsage, Turn, UserInput, UserInputQuestion } from './types.ts'
 
 export interface CodexSessionDeps extends SessionHooks {
   host: CodexHost
@@ -67,9 +68,6 @@ export const MODE_POLICY: Record<CodexMode, { sandbox: SandboxMode; approval: As
 const modeOf = ({ approvalPolicy, sandboxPolicy }: Pick<ThreadSettings, 'approvalPolicy' | 'sandboxPolicy'>): CodexMode | undefined =>
   (Object.keys(MODE_POLICY) as CodexMode[]).find((m) => MODE_POLICY[m].approval === approvalPolicy && MODE_POLICY[m].policy.type === sandboxPolicy.type)
 
-/** What an item is called in what is kept here: a message by the name its sender gave it. */
-const nameOf = (item: ThreadItem): string => (item.type === 'userMessage' && 'clientId' in item && item.clientId ? item.clientId : item.id)
-
 /** What was said and done, not what this program notes down beside it. */
 const SAID = new Set<AgentEvent['kind']>(['user', 'assistant_text', 'thinking', 'tool_use', 'tool_result', 'permission_request', 'permission_resolved', 'turn_end'])
 /** Something can be on its way while the connection ends. */
@@ -94,7 +92,7 @@ export class CodexSession implements HostSession, ThreadListener {
   private goal: ThreadGoal | null = null
   /** serialises thread start and turn start */
   private ops: Promise<unknown> = Promise.resolve()
-  private ctx: CodexNormalizeContext = { items: new Map(), started: new Set(), planToolUseId: null, turnTokens: 0 }
+  private ctx: CodexNormalizeContext = newContext()
   private tokenUsage: ThreadTokenUsage | null = null
   private closing = false
   /** shared: the names of the items that are all in `events` */
@@ -111,6 +109,8 @@ export class CodexSession implements HostSession, ThreadListener {
     this.events = events
     this.deps = deps
     this.seq = events.at(-1)?.seq ?? 0
+    // it is a thread of its own as soon as something is said in it
+    if (summary.forkAt) delete summary.threadId
     if (!isCodexMode(summary.mode) || (summary.mode === 'full-access' && deps.allowBypass !== true)) summary.mode = 'auto'
     if (deps.host.shared) for (const { event } of events) this.note(event)
   }
@@ -406,10 +406,12 @@ export class CodexSession implements HostSession, ThreadListener {
       if (news) this.emit(news)
     }
     if (method === 'thread/goal/cleared') {
+      // the service says so, too, when there was none
+      if (this.goal) this.emit({ kind: 'notice', level: 'info', source: 'goal', text: 'The goal is dropped.' })
       this.goal = null
-      this.emit({ kind: 'notice', level: 'info', source: 'goal', text: 'The goal is dropped.' })
     }
-    for (const ev of normalizeCodex(method, params, this.ctx)) this.emit(ev)
+    const { threadId } = this.summary
+    for (const ev of method === 'turn/completed' && threadId ? endOf(threadId, params.turn as Turn, this.ctx) : normalizeCodex(method, params, this.ctx)) this.emit(ev)
     if (method === 'turn/completed') {
       this.reviewing = false
       this.turnId = null
@@ -450,11 +452,10 @@ export class CodexSession implements HostSession, ThreadListener {
 
   /** A message from somewhere else than this page. */
   private emitMessage(item: ThreadItem, ts?: number): void {
-    const content = ('content' in item && Array.isArray(item.content) ? item.content : []) as { type: string; text?: string }[]
-    const text = content.flatMap((c) => (c.type === 'text' && c.text ? [c.text] : [])).join('\n').trim()
-    const images = content.filter((c) => /image/i.test(c.type)).length
-    this.entitle(text)
-    if (text || images) this.emit({ kind: 'user', text, uuid: nameOf(item), ...(images ? { images } : {}) }, ts)
+    const said = messageIn(item)
+    if (!said) return
+    this.entitle(said.text)
+    this.emit(said, ts)
   }
 
   /** What the thread goes on with now, wherever that was chosen. */
@@ -583,13 +584,18 @@ export class CodexSession implements HostSession, ThreadListener {
       return threadId
     }
     const base = { cwd: this.summary.cwd, approvalPolicy: policy.approval, sandbox: policy.sandbox }
+    const { forkAt } = this.summary
+    const [from, lastTurnId] = forkAt?.split('/') ?? []
     const res = threadId
       ? await host.request<ThreadStartResponse>('thread/resume', { threadId, ...base })
+      : from && lastTurnId
+      ? await host.request<ThreadStartResponse>('thread/fork', { threadId: from, lastTurnId, excludeTurns: true, ...base, ...(this.summary.model ? { model: this.summary.model } : {}) })
       : await host.request<ThreadStartResponse>('thread/start', { ...base, ...(this.summary.model ?? this.deps.model ? { model: this.summary.model ?? this.deps.model } : {}) })
     const id = res.thread.id
     host.attach(id, this)
     if (this.summary.threadId !== id) {
       this.summary.threadId = id
+      delete this.summary.forkAt
       this.changed()
     }
     this.summary.model = this.summary.model ?? res.model
@@ -614,13 +620,14 @@ export class CodexSession implements HostSession, ThreadListener {
       })
       let turns: Turn[] = []
       try {
-        turns = (await host.request<{ data: Turn[] }>('thread/turns/list', { threadId, limit: 50, sortDirection: 'desc' })).data
+        turns = await listTurns(host, threadId)
         await this.makeUp(threadId, turns)
       } catch (err) {
         // it can go on without
         this.emit({ kind: 'notice', level: 'warning', source: 'codex', text: `What was said in this session elsewhere couldn’t be read: ${err instanceof Error ? err.message : String(err)}` })
       }
-      if (inUse) this.adopt({ model: res.model, approvalPolicy: res.approvalPolicy, sandboxPolicy: res.sandbox, effort: res.reasoningEffort })
+      // so does one that was only just found
+      if (inUse || !this.summary.model) this.adopt({ model: res.model, approvalPolicy: res.approvalPolicy, sandboxPolicy: res.sandbox, effort: res.reasoningEffort })
       const { status } = res.thread
       const active = status?.type === 'active' ? status : null
       // what was asked before and isn't any more
@@ -648,19 +655,12 @@ export class CodexSession implements HostSession, ThreadListener {
     const kept = this.events.findLast((e) => SAID.has(e.event.kind))
     // nothing was said here yet: then it is all new
     const after = (kept?.ts ?? 0) - SLACK_MS
-    const fresh: ListedItem[] = []
-    for (let cursor: string | null = null, pages = 0; pages < 20; pages++) {
-      const page: { data: ListedItem[]; nextCursor: string | null } = await this.deps.host.request('thread/items/list', { threadId, limit: 100, sortDirection: 'desc', ...(cursor ? { cursor } : {}) })
-      const late = page.data.filter((i) => (i.completedAtMs ?? i.startedAtMs ?? 0) > after)
-  fresh.push(...late.filter((i) => !this.done.has(nameOf(i.item)) && (i.completedAtMs || !this.ctx.started.has(i.item.id))))
-      cursor = page.nextCursor
-      if (!cursor || late.length < page.data.length) break
-    }
-    fresh.reverse()
+    const late = await listItems(this.deps.host, threadId, (i) => (i.completedAtMs ?? i.startedAtMs ?? 0) > after)
+    const fresh = late.filter((i) => !this.done.has(nameOf(i.item)) && (i.completedAtMs || !this.ctx.started.has(i.item.id)))
     const end = (turnId: string | undefined) => {
       const turn = turns.find((t) => t.id === turnId)
       if (!turn || turn.status === 'inProgress') return
-      for (const ev of normalizeCodex('turn/completed', { turn }, this.ctx)) this.emit(ev, turn.completedAt ? turn.completedAt * 1000 : undefined)
+      for (const ev of endOf(threadId, turn, this.ctx)) this.emit(ev, turn.completedAt ? turn.completedAt * 1000 : undefined)
     }
     fresh.forEach(({ turnId, item, startedAtMs, completedAtMs }, i) => {
       const ts = completedAtMs ?? startedAtMs ?? undefined

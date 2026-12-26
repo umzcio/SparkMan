@@ -5,6 +5,14 @@ import { RpcClient, type CodexTransport, type RpcMessage } from './rpc.ts'
 interface FakeThread {
   id: string
   name: string | null
+  cwd: string
+  /** the thread it is a subagent of */
+  parent: string | null
+  /** somebody started it in a window */
+  byHand?: boolean
+  /** open in the service */
+  loaded: boolean
+  at: number
   settings: { model: string; approvalPolicy: string; sandboxPolicy: { type: string }; effort: string | null }
   turns: { id: string; status: string; error: null; durationMs: number | null; completedAt: number | null }[]
   items: { turnId: string; item: Record<string, unknown> & { id: string }; startedAtMs: number; completedAtMs: number | null }[]
@@ -20,6 +28,20 @@ interface Client {
   out(m: RpcMessage): void
 }
 
+/** A new program on the server each time it is called. */
+export interface FakeAppServer {
+  (): CodexTransport
+  /** What somebody did in terminals before: one that ended, with a subagent, and one that is open without the service. */
+  some(cwd: string): { pid: number; threadId: string }[]
+  /** `codex`, started by hand: what is typed at its prompt goes to a thread of its own */
+  byHand(cwd: string): { threadId: string; type(text: string): void }
+}
+
+/** Where the window of the one started by hand listens. */
+export const FAKE_WINDOW_PORT = 41_234
+
+const DAY = 24 * 3600_000
+
 const POLICY: Record<string, string> = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', 'danger-full-access': 'dangerFullAccess' }
 
 /**
@@ -29,7 +51,7 @@ const POLICY: Record<string, string> = { 'read-only': 'readOnly', 'workspace-wri
  * "edit" a file change · "plan" plan updates. A goal takes two turns; one with "stuck" in it isn't reached.
  * Every transport is one more program on the same server, like a window in a terminal.
  */
-export function createFakeAppServer(opts: { delayMs?: number } = {}): () => CodexTransport {
+export function createFakeAppServer(opts: { delayMs?: number } = {}): FakeAppServer {
   const delay = opts.delayMs ?? 0
   const sleep = (n = 1) => (delay > 0 ? new Promise((r) => setTimeout(r, delay * n)) : Promise.resolve())
   // plugin install state survives app-server restarts, like the real ~/.codex
@@ -37,8 +59,15 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
   const installed = new Set(['documents@openai-primary-runtime', 'linear@openai-curated'])
 
   const threads = new Map<string, FakeThread>()
+  const blank = (id: string, cwd: string): FakeThread => ({ id, name: null, cwd, parent: null, loaded: true, at: Date.now(), settings: { model: 'gpt-6.1-sol', approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' }, effort: null }, turns: [], items: [], asked: null, active: false, followers: new Set(), tokens: 0, goal: null })
+  const preview = (t: FakeThread) => (t.items.find((i) => i.item.type === 'userMessage')?.item.content as { text?: string }[] | undefined)?.map((c) => c.text ?? '').join(' ') ?? ''
+  const listed = (t: FakeThread) => ({
+    id: t.id, name: t.name, preview: preview(t), cwd: t.cwd, model: t.settings.model, ephemeral: false, parentThreadId: t.parent, agentNickname: t.parent ? 'Ada' : null, agentRole: null,
+    source: t.parent ? { subAgent: { thread_spawn: { parent_thread_id: t.parent } } } : 'cli', status: t.loaded ? statusOf(t) : { type: 'notLoaded' }, createdAt: t.at / 1000 - 60, updatedAt: t.at / 1000,
+  })
   const clients = new Set<Client>()
   let threadSeq = 0
+  const newId = () => `thr_fake_${++threadSeq}_${Math.random().toString(36).slice(2, 8)}`
   let turnSeq = 0
   let reqSeq = 0
 
@@ -68,6 +97,18 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
     }
     notify('item/completed', { threadId, turnId, item: { type: 'agentMessage', id: itemId, text } })
   }
+
+  /** One where everything was said before. */
+  const written = (id: string, cwd: string, at: number, items: Record<string, unknown>[], parent: string | null = null) => {
+    const turnId = `${id}-t`
+    threads.set(id, {
+      ...blank(id, cwd), parent, at, loaded: false,
+      turns: [{ id: turnId, status: 'completed', error: null, durationMs: 4000, completedAt: at / 1000 }],
+      items: items.map((item, i) => ({ turnId, item: { id: `${id}-${i}`, ...item }, startedAtMs: at - (items.length - i) * 1000, completedAtMs: at - (items.length - i) * 1000 })),
+    })
+  }
+  const words = (text: string) => ({ type: 'userMessage', clientId: null, content: [{ type: 'text', text }] })
+  const answer = (text: string) => ({ type: 'agentMessage', text })
 
   const ask = (method: string, params: Record<string, unknown>) =>
     new Promise<Record<string, unknown>>((resolve) => {
@@ -241,7 +282,7 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
       case 'skills/list':
         return { data: [{ cwd: (p.cwds as string[] | undefined)?.[0] ?? '/', skills: [{ name: 'deploy-check', description: 'Check a Spark node is ready to deploy', path: '/home/codex/.codex/skills/deploy-check/SKILL.md', enabled: true }], errors: [] }] }
       case 'mcpServerStatus/list':
-        return { data: [{ name: 'github', runtimeStatus: 'connected', serverInfo: { version: '1.4.0' }, tools: { create_issue: { name: 'create_issue', description: 'Create an issue' } }, toolsError: null, authStatus: 'oAuth' }], nextCursor: null }
+        return { data: [...(threads.get(String(p.threadId))?.byHand ? [{ name: 'codex_tui', runtimeStatus: 'connected', serverInfo: null, httpOrigin: `http://127.0.0.1:${FAKE_WINDOW_PORT}`, tools: {}, toolsError: null }] : []), { name: 'github', runtimeStatus: 'connected', serverInfo: { version: '1.4.0' }, tools: { create_issue: { name: 'create_issue', description: 'Create an issue' } }, toolsError: null, authStatus: 'oAuth' }], nextCursor: null }
       case 'config/mcpServer/reload':
         return {}
       case 'plugin/list':
@@ -256,23 +297,42 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
         installed.delete(String(p.pluginId))
         return {}
       case 'thread/start': {
-        const id = `thr_fake_${++threadSeq}_${Math.random().toString(36).slice(2, 8)}`
+        const id = newId()
         const settings = { model: (p.model as string) ?? 'gpt-6.1-sol', approvalPolicy: String(p.approvalPolicy ?? 'on-request'), sandboxPolicy: { type: POLICY[String(p.sandbox)] ?? 'workspaceWrite' }, effort: null }
-        threads.set(id, { id, name: null, settings, turns: [], items: [], asked: null, active: false, followers: new Set([client]), tokens: 0, goal: null })
+        threads.set(id, { ...blank(id, String(p.cwd ?? '/')), settings, followers: new Set([client]) })
         return { thread: { id, model: settings.model }, model: settings.model, cwd: p.cwd ?? '/' }
       }
       case 'thread/resume': {
         const id = String(p.threadId)
         // the simulator can be restarted: what it said before is gone, the session isn't
-        const t: FakeThread = threads.get(id) ?? { id, name: 'before', settings: { model: 'gpt-6.1-sol', approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' }, effort: null }, turns: [], items: [], asked: null, active: false, followers: new Set(), tokens: 0, goal: null }
-        if (t.items.length === 0 && t.name === null) throw new Error(`no rollout found for thread id ${id}`)
+        const t: FakeThread = threads.get(id) ?? { ...blank(id, String(p.cwd ?? '/')), name: 'before' }
+        if (t.items.length === 0 && t.name === null && p.name === undefined) throw new Error(`no rollout found for thread id ${id}`)
         threads.set(id, t)
+        t.loaded = true
         t.followers.add(client)
         settle(t, { approvalPolicy: p.approvalPolicy as string, model: p.model as string, ...(p.sandbox ? { sandboxPolicy: { type: POLICY[String(p.sandbox)] } } : {}) })
         const { asked } = t
         // it is asked again, after the answer to this
         if (asked) queueMicrotask(() => client.out({ id: asked.id, method: asked.method, params: asked.params }))
         return { thread: { id, model: t.settings.model, status: statusOf(t) }, model: t.settings.model, cwd: p.cwd ?? '/', approvalPolicy: t.settings.approvalPolicy, sandbox: t.settings.sandboxPolicy, reasoningEffort: t.settings.effort }
+      }
+      case 'thread/fork': {
+        const from = threads.get(String(p.threadId))
+        const end = from?.turns.findIndex((t) => t.id === p.lastTurnId) ?? -1
+        if (!from || end < 0) throw new Error(`no turn ${String(p.lastTurnId)}`)
+        const turns = from.turns.slice(0, end + 1).map((t) => ({ ...t }))
+        const t = { ...blank(newId(), from.cwd), settings: { ...from.settings }, turns, items: from.items.filter((i) => turns.some((x) => x.id === i.turnId)).map((i) => ({ ...i })), followers: new Set([client]) }
+        threads.set(t.id, t)
+        return { thread: { id: t.id, model: t.settings.model }, model: t.settings.model, cwd: t.cwd }
+      }
+      case 'thread/list': {
+        const agents = Array.isArray(p.sourceKinds)
+        return { data: [...threads.values()].filter((t) => (t.parent !== null) === agents).sort((a, b) => b.at - a.at).map(listed), nextCursor: null }
+      }
+      case 'thread/read': {
+        const t = threads.get(String(p.threadId))
+        if (!t) throw new Error('no such thread')
+        return { thread: listed(t) }
       }
       case 'thread/unsubscribe':
         threads.get(String(p.threadId))?.followers.delete(client)
@@ -289,11 +349,11 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
         return {}
       }
       case 'thread/loaded/list':
-        return { data: [...threads.keys()], nextCursor: null }
+        return { data: [...threads.values()].filter((t) => t.loaded).map((t) => t.id), nextCursor: null }
       case 'thread/items/list':
         return { data: [...(threads.get(String(p.threadId))?.items ?? [])].reverse(), nextCursor: null }
       case 'thread/turns/list':
-        return { data: [...(threads.get(String(p.threadId))?.turns ?? [])].reverse(), nextCursor: null }
+        return { data: [...(threads.get(String(p.threadId))?.turns ?? [])].reverse().map((t) => ({ ...t, items: threads.get(String(p.threadId))!.items.filter((i) => i.turnId === t.id).map((i) => ({ ...i.item, completedAtMs: i.completedAtMs })) })), nextCursor: null }
       case 'turn/start': {
         const turnId = `turn_fake_${++turnSeq}`
         const t = threads.get(String(p.threadId))!
@@ -301,6 +361,7 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
         const text = input.map((i) => i.text ?? '').join(' ')
         settle(t, { model: p.model as string, effort: p.effort as string, approvalPolicy: p.approvalPolicy as string, sandboxPolicy: p.sandboxPolicy as { type: string } })
         t.active = true
+        t.at = Date.now()
         t.turns.push({ id: turnId, status: 'inProgress', error: null, durationMs: null, completedAt: null })
         notify('thread/status/changed', { threadId: t.id, status: statusOf(t) })
         const message = { type: 'userMessage', id: `${turnId}-u`, clientId: p.clientUserMessageId ?? null, content: input }
@@ -349,7 +410,7 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
     }
   }
 
-  return () => {
+  const connect = (): CodexTransport => {
     const onMsg: ((m: RpcMessage) => void)[] = []
     const onEnd: ((r: string) => void)[] = []
     let closed = false
@@ -383,13 +444,33 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): () => Code
       },
     }
   }
+
+  return Object.assign(connect, {
+    some(cwd: string) {
+      written('thr_past_1', cwd, Date.now() - DAY, [
+        words('Did the backup run last night? Let a helper read the log.'),
+        { type: 'collabAgentToolCall', tool: 'spawnAgent', status: 'completed', prompt: 'Read the backup log and say how it ended.', receiverThreadIds: ['thr_past_helper_00001'] },
+        answer('It ran: the log says it ended **without errors** at 2:14 AM.'),
+      ])
+      written('thr_past_helper_00001', cwd, Date.now() - DAY, [words('Read the backup log and say how it ended.'), answer('It ended without errors at 2:14 AM.')], 'thr_past_1')
+      written('thr_open_1', cwd, Date.now() - 600_000, [words('Which page had the most errors today?'), answer('The search page: 12 of 19 errors.')])
+      return [{ pid: 1, threadId: 'thr_open_1' }]
+    },
+    byHand(cwd: string) {
+      const codex = new RpcClient(connect())
+      const threadId = newId()
+      threads.set(threadId, { ...blank(threadId, cwd), byHand: true })
+      const up = codex.request('thread/resume', { threadId, sandbox: 'workspace-write', name: 'x' }).catch(() => undefined)
+      return { threadId, type: (text: string) => void up.then(() => codex.request('turn/start', { threadId, input: [{ type: 'text', text }] })) }
+    },
+  })
 }
 
 /**
  * tmux with nothing but Codex windows in it, and somebody at the keyboard: approves what is asked when the message says
  * "approve in tmux", and after one that says "then you" writes something there.
  */
-export function createFakeCodexTmux(connect: () => CodexTransport): Tmux {
+export function createFakeCodexTmux(connect: () => CodexTransport, open: { session: string; cwd: string }[] = []): Tmux {
   return createFakeTmux('codex', (typed, ended) => {
     const thread = /resume (\S+)/.exec(typed)?.[1]
     if (!thread) return null
@@ -403,5 +484,5 @@ export function createFakeCodexTmux(connect: () => CodexTransport): Tmux {
     codex.onServerRequest(() => new Promise((resolve) => said.includes('approve in tmux') && setTimeout(() => resolve({ decision: 'accept' }), 900)))
     codex.request('thread/resume', { threadId: thread }).catch(ended)
     return {}
-  })
+  }, open)
 }

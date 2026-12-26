@@ -137,8 +137,8 @@ test('plan usage is that of the login of the open conversation, and one click sh
   await expect(page.getByTestId('plan-table').getByRole('img')).toHaveCount(1)
 })
 
-test('Codex has the same list, without plan usage', async ({ page }) => {
-  await page.goto('/codex')
+test('omp has the same list, without plan usage', async ({ page }) => {
+  await page.goto('/omp')
   await expect(find(page)).toBeVisible()
   await expect(page.getByTestId('plan-ring')).toHaveCount(0)
 })

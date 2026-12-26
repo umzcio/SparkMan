@@ -105,6 +105,10 @@ export interface AppConfig {
   codexStore?: SessionStore
   /** Codex runs as a service of its own: its sessions can be opened in tmux, too */
   codexWindows?: AgentWindows
+  /** Codex's sessions in terminals, those that ended, and subagents */
+  codexElsewhere?: AgentElsewhere
+  /** what is used of Codex's plan */
+  codexPlans?: (fresh: boolean) => Promise<PlanOfLogin[]>
   /** omp on the host (/api/omp), and the models it can use right now */
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows }
   /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
@@ -179,7 +183,7 @@ interface AgentRoutes {
 }
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
-const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: false }
+const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: true }
 const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: false }
 const ANTIGRAVITY_ROUTES: AgentRoutes = { isMode: isAntigravityMode, canFork: false }
 
@@ -1122,7 +1126,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
 
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
-  if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows })
+  if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows, elsewhere: cfg.codexElsewhere, plans: cfg.codexPlans })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows })
   if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows, elsewhere: cfg.antigravity.elsewhere })
   if (cfg.prompts) mountPrompts(cfg.prompts)

@@ -32,6 +32,13 @@ match, and the commit is tagged `v<version>`.
   approval can also say **Don't ask again** for a command, until the session is closed there. The model is changed in the
   window, because Antigravity keeps it for all new sessions as well. What SparkMan doesn't know on the screen is left to
   the window. API: `tmux` in `POST /api/antigravity/sessions`, and `POST /api/antigravity/sessions/<id>/window`.
+- Codex: **sessions that weren't started in SparkMan are in the list by themselves**. A plain `codex` in any terminal of the
+  host now shares Codex's service with the page: messages and approvals work from both sides. One that works without the
+  service can be read along with and **taken over**. Earlier sessions can be read and go on here or in tmux, and
+  **subagents** can be opened. API: `/api/codex/terminals`, `/transcripts` and `/past`. The service has to listen in
+  Codex's own folder for this: run `deploy/install.sh` again, or change the unit and `SPARKMAN_CODEX_SOCKET` as
+  `deploy/sparkman-codex.service` has it.
+- Codex: **fork** from the end of a turn, the **plan ring** in the header, and SparkMan's **lookups** in every session.
 - Antigravity: **sessions that weren't started in SparkMan are in the list by themselves**, as Claude's are. One started with
   `agy` in tmux can be read, answered and written to from both sides, and the page goes along when `/clear` or `/resume`
   opens another conversation in its window. One in a terminal outside tmux can be read along with and **taken over**.

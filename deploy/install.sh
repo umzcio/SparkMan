@@ -23,16 +23,24 @@ say "Building the UI"
 pnpm build
 
 # Codex runs as a service of its own, so that its sessions can be open in tmux and in SparkMan, and outlast a restart of
-# SparkMan. codex_service <unit folder> <target> <env file> <socket> <systemctl ...>
+# SparkMan. It listens where every codex on this host looks for it. codex_service <unit folder> <target> <env file> <systemctl ...>
 codex_service() {
-  local units="$1" wanted="$2" env_file="$3" socket="$4" codex; shift 4
+  local units="$1" wanted="$2" env_file="$3" codex socket data port; shift 3
   codex="$(command -v codex)" || return 0
   say "Installing Codex's service"
-  sed -e "s#@CODEX@#$codex#g" -e "s#@PATH@#$PATH#g" -e "s#@WANTED@#$wanted#g" deploy/sparkman-codex.service > "$units/sparkman-codex.service"
+  socket="${CODEX_HOME:-$HOME/.codex}/app-server-control/app-server-control.sock"
+  data="$(sed -n 's/^SPARKMAN_DATA_DIR=//p' "$env_file" | tail -1)"
+  port="$(sed -n 's/^SPARKMAN_PORT=//p' "$env_file" | tail -1)"
+  sed -e "s#@CODEX@#$codex#g" -e "s#@PATH@#$PATH#g" -e "s#@WANTED@#$wanted#g" -e "s#@NODE@#$(command -v node)#g" -e "s#@DIR@#$DIR#g" \
+    -e "s#@PORT@#${port:-4100}#g" -e "s#@DATA@#${data:-$HOME/.sparkman/host-sessions}#g" deploy/sparkman-codex.service > "$units/sparkman-codex.service"
   "$@" daemon-reload
   # never restarted from here: that would end what Codex is doing
   "$@" enable --now sparkman-codex
-  grep -q '^SPARKMAN_CODEX_SOCKET=' "$env_file" || echo "SPARKMAN_CODEX_SOCKET=$socket" >> "$env_file"
+  if grep -q '^SPARKMAN_CODEX_SOCKET=' "$env_file"; then
+    grep -qxF "SPARKMAN_CODEX_SOCKET=$socket" "$env_file" || warn "Codex's service has moved: set SPARKMAN_CODEX_SOCKET=$socket in $env_file, then restart sparkman-codex and sparkman when Codex isn't at work"
+  else
+    echo "SPARKMAN_CODEX_SOCKET=$socket" >> "$env_file"
+  fi
 }
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -47,7 +55,7 @@ if [ "$(id -u)" -eq 0 ]; then
   say "Installing the systemd system service (runs as root)"
   sed -e "s#@DIR@#$DIR#g" -e "s#@PATH@#$PATH#g" -e "s#@PNPM@#$PNPM#g" deploy/sparkman-system.service > /etc/systemd/system/sparkman.service
   sed -e "s#@DIR@#$DIR#g" -e "s#@PATH@#$PATH#g" -e "s#@PNPM@#$PNPM#g" deploy/sparkman-gateway-system.service > /etc/systemd/system/sparkman-gateway.service
-  codex_service /etc/systemd/system multi-user.target "$ENV_FILE" /run/sparkman-codex/codex.sock systemctl
+  codex_service /etc/systemd/system multi-user.target "$ENV_FILE" systemctl
   systemctl daemon-reload
   systemctl enable sparkman sparkman-gateway
   systemctl restart sparkman sparkman-gateway
@@ -69,7 +77,7 @@ fi
 
 say "Installing the systemd user service"
 sed -e "s#@DIR@#$DIR#g" -e "s#@PATH@#$PATH#g" -e "s#@PNPM@#$PNPM#g" deploy/sparkman.service > "$HOME/.config/systemd/user/sparkman.service"
-codex_service "$HOME/.config/systemd/user" default.target "$ENV_FILE" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/sparkman-codex/codex.sock" systemctl --user
+codex_service "$HOME/.config/systemd/user" default.target "$ENV_FILE" systemctl --user
 systemctl --user daemon-reload
 systemctl --user enable --now sparkman
 # keep it running when you're logged out

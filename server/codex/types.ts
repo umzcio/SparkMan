@@ -18,6 +18,25 @@ export interface Thread {
   status?: ThreadStatus
 }
 
+/** One of `thread/list`, or what `thread/read` gives. */
+export interface ListedThread extends Thread {
+  name: string | null
+  /** mostly the first message */
+  preview: string
+  cwd: string
+  /** a title being made, for example: never kept */
+  ephemeral: boolean
+  /** the thread that started this one as its subagent */
+  parentThreadId: string | null
+  agentNickname: string | null
+  agentRole: string | null
+  /** a word, or an object for what Codex started itself */
+  source: string | Record<string, unknown>
+  /** in seconds */
+  createdAt: number
+  updatedAt: number
+}
+
 export interface ThreadStartResponse {
   thread: Thread
   model: string
@@ -72,6 +91,7 @@ export type ThreadItem =
   | { type: 'fileChange'; id: string; changes: FileUpdateChange[]; status: string }
   | { type: 'mcpToolCall'; id: string; server: string; tool: string; status: string; arguments: unknown; result?: unknown; error?: { message: string } | null }
   | { type: 'dynamicToolCall'; id: string; tool: string; arguments: unknown; status: string }
+  | { type: 'collabAgentToolCall'; id: string; tool: string; status: string; prompt: string | null; receiverThreadIds: string[] }
   | { type: 'webSearch'; id: string; query: string }
   | { type: 'contextCompaction'; id: string }
   | { type: string; id: string }

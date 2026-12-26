@@ -10,6 +10,7 @@ import { PastSessions } from './claude/past.ts'
 import { FleetMcp } from './claude/fleet-mcp.ts'
 import { FLEET_SERVER, FLEET_TOOLS, TERMINAL_SERVER, fleetServer, fleetView } from './claude/fleet-tools.ts'
 import { checkSandbox, type SandboxState } from './claude/sandbox.ts'
+import { kept } from './host-sessions/kept.ts'
 import { PromptStore } from './host-sessions/prompts.ts'
 import { IncidentNotices } from './notices/incidents.ts'
 import { Notices } from './notices/notices.ts'
@@ -29,10 +30,15 @@ import { LogStore } from './fleet/logs.ts'
 import { GatewayDb } from './gateway/store.ts'
 import { FleetService } from './fleet/service.ts'
 import { createSshRunner } from './fleet/ssh.ts'
-import { createFakeAppServer, createFakeCodexTmux } from './codex/fake-app-server.ts'
+import { createFakeAppServer, createFakeCodexTmux, FAKE_WINDOW_PORT } from './codex/fake-app-server.ts'
+import { CodexElsewhere } from './codex/elsewhere.ts'
 import { CodexHost } from './codex/host.ts'
+import { toPlans } from './codex/info.ts'
+import { codexHome, codexProcesses } from './codex/processes.ts'
+import { CodexScreens } from './codex/screens.ts'
 import { connectAppServer, spawnAppServer } from './codex/rpc.ts'
 import { CodexSession } from './codex/session.ts'
+import type { RateLimitSnapshot } from './codex/types.ts'
 import { CodexWindows } from './codex/windows.ts'
 import { createFakeAgy } from './antigravity/fake-agy.ts'
 import { createAntigravityHost } from './antigravity/host.ts'
@@ -120,11 +126,16 @@ const codexBin = env.SPARKMAN_CODEX === '0' ? null : fake ? 'fake' : findBinary(
 // a service of its own (deploy/sparkman-codex.service) goes on without SparkMan, and windows in tmux use it too
 const codexSocket = codexBin && !fake ? env.SPARKMAN_CODEX_SOCKET || null : null
 const fakeCodex = fake ? createFakeAppServer({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : null
-const codexHost = codexBin ? new CodexHost(fakeCodex ?? (codexSocket ? () => connectAppServer(codexSocket) : () => spawnAppServer(codexBin)), { shared: fake || codexSocket !== null }) : null
+/** SparkMan's own tools for a Codex that runs inside of it; the service gets them in its unit file. */
+const codexLookups = () => {
+  const b = fleetMcp?.bridge('sparkman')
+  return b ? ['-c', `mcp_servers.sparkman.command=${JSON.stringify(b.command)}`, '-c', `mcp_servers.sparkman.args=${JSON.stringify(b.args)}`] : []
+}
+const codexHost = codexBin ? new CodexHost(fakeCodex ?? (codexSocket ? () => connectAppServer(codexSocket) : () => spawnAppServer(codexBin, codexLookups())), { shared: fake || codexSocket !== null }) : null
 const codexWindows = fakeCodex
-  ? new CodexWindows({ socket: '/run/sparkman-codex/codex.sock', tmux: createFakeCodexTmux(fakeCodex), stayMs: 300, freshMs: 200 })
+  ? new CodexWindows({ socket: '/run/sparkman-codex/codex.sock', tmux: createFakeCodexTmux(fakeCodex, [{ session: 'by-hand', cwd: defaultCwd }]), screens: new CodexScreens(codexHost!, (pid) => (pid === 100 ? [FAKE_WINDOW_PORT] : [])), stayMs: 300, freshMs: 200 })
   : codexSocket
-    ? new CodexWindows({ socket: codexSocket, bin: env.SPARKMAN_CODEX_BIN })
+    ? new CodexWindows({ socket: codexSocket, bin: env.SPARKMAN_CODEX_BIN, screens: new CodexScreens(codexHost!) })
     : undefined
 const codexStore = codexHost
   ? new SessionStore({
@@ -137,12 +148,17 @@ const codexStore = codexHost
         new CodexSession(summary, events, { ...hooks, host: codexHost, allowBypass, model: env.SPARKMAN_CODEX_MODEL || undefined, window: () => codexWindows?.of(summary.threadId)?.session }),
     })
   : null
-if (codexHost?.shared && codexStore) {
-  // one that is at work in a window, or was when SparkMan ended, goes on here as well
-  codexHost.onThread = (threadId) => {
-    const known = codexStore.list().find((s) => s.threadId === threadId)
-    if (known) (codexStore.get(known.id) as CodexSession | null)?.follow().catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
-  }
+// those in terminals, those that ended, and subagents
+fakeCodex?.byHand(defaultCwd).type('Look at the disk of this host')
+const fakeCodexOpen = fakeCodex ? fakeCodex.some(defaultCwd) : null
+const codexElsewhere = codexHost && codexStore
+  ? new CodexElsewhere({ host: codexHost, store: codexStore, ...(fakeCodexOpen ? { processes: () => fakeCodexOpen, end: () => void fakeCodexOpen.pop(), alive: () => fakeCodexOpen.length > 0, tickMs: 300 } : { processes: () => codexProcesses(codexHome(env, os.homedir())) }) })
+  : undefined
+const stopCodexElsewhere = codexElsewhere?.watch()
+const codexUsage = codexHost ? kept(async () => toPlans((await codexHost.request<{ rateLimits: RateLimitSnapshot }>('account/rateLimits/read', {})).rateLimits)) : undefined
+if (codexHost?.shared && codexElsewhere) {
+  // one that is at work in a terminal, or was when SparkMan ended, goes on here as well
+  codexHost.onThread = (threadId) => void codexElsewhere.found(threadId).catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
   codexHost.rpc().catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
 }
 // Live fleet (phase 2): only with a site config (/etc/sparkman/fleet.json); fake/e2e runs keep the simulator.
@@ -284,7 +300,7 @@ if (agyWindows && agyStore && agyElsewhere) {
 const stopAgyWindows = agyWindows?.watch()
 const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans, ...(agyWindows ? { windows: agyWindows } : {}), ...(agyElsewhere ? { elsewhere: agyElsewhere } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -311,6 +327,7 @@ function shutdown() {
   terminals.close()
   store.closeAll()
   fleet?.stop()
+  stopCodexElsewhere?.()
   codexStore?.closeAll()
   stopOmpWindows?.()
   stopAgyWindows?.()
