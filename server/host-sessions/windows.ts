@@ -13,8 +13,8 @@ export interface AgentWindowsOptions {
   keyOf: (s: SessionSummary) => string | undefined
   /** what opens a session in any terminal of this host */
   command: (key: string) => string
-  /** whether its program is up; without this, one that has run for `stayMs` is */
-  up?: (key: string) => boolean
+  /** whether its program is up in the window whose shell is `pid`; without this, one that has run for `stayMs` is */
+  up?: (key: string, pid: number) => boolean
   /** a window has just come up */
   opened?: (key: string) => Promise<void>
   tmux?: Tmux
@@ -34,7 +34,7 @@ const nap = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 export class AgentWindows {
   readonly otherwise: string
   readonly keyOf: AgentWindowsOptions['keyOf']
-  private readonly tmux: Tmux
+  protected readonly tmux: Tmux
   private readonly opts: AgentWindowsOptions
   private there = new Map<string, TmuxWindow>()
   private lookedAt = 0
@@ -51,11 +51,11 @@ export class AgentWindows {
     return key === undefined ? undefined : this.there.get(key)
   }
 
-  private async panes(): Promise<{ key: string; window: TmuxWindow; program: string; folder: string }[]> {
-    const lines = (await this.tmux(['list-panes', '-a', '-F', `#{${this.opts.mark}}\t#{pane_id}\t#{pane_current_command}\t#{session_name}\t#{pane_current_path}`]).catch(() => '')).split('\n')
+  private async panes(): Promise<{ key: string; window: TmuxWindow; program: string; folder: string; pid: number }[]> {
+    const lines = (await this.tmux(['list-panes', '-a', '-F', `#{${this.opts.mark}}\t#{pane_id}\t#{pane_current_command}\t#{session_name}\t#{pane_current_path}\t#{pane_pid}`]).catch(() => '')).split('\n')
     return lines.flatMap((line) => {
-      const [key, pane, program = '', session, folder = ''] = line.split('\t')
-      return key && pane && session ? [{ key, window: { session, pane }, program, folder }] : []
+      const [key, pane, program = '', session, folder = '', pid] = line.split('\t')
+      return key && pane && session ? [{ key, window: { session, pane }, program, folder, pid: Number(pid) }] : []
     })
   }
 
@@ -63,12 +63,17 @@ export class AgentWindows {
   async look(force = false): Promise<void> {
     if (!force && Date.now() - this.lookedAt < (this.opts.freshMs ?? 1500)) return
     this.lookedAt = Date.now()
-    this.there = new Map((await this.panes()).filter((p) => !SHELL.test(p.program) && this.opts.up?.(p.key) !== false).map((p) => [p.key, p.window]))
+    this.there = new Map((await this.panes()).filter((p) => !SHELL.test(p.program) && this.opts.up?.(p.key, p.pid) !== false).map((p) => [p.key, p.window]))
   }
 
   /** Throws when no window can be opened on this host. */
   async check(): Promise<void> {
     await tmuxSessions(this.tmux)
+  }
+
+  /** The sessions that have a window, as of the last look. */
+  keys(): string[] {
+    return [...this.there.keys()]
   }
 
   command(key: string): string {
@@ -97,11 +102,11 @@ export class AgentWindows {
     const { tickMs = 200, upMs = 10_000, stayMs = 1500, up } = this.opts
     let since: number | null = null
     for (const end = Date.now() + upMs; Date.now() < end; await nap(tickMs)) {
-      const program = await this.tmux(['display-message', '-p', '-t', to.pane, '#{pane_current_command}']).catch(() => '')
+      const [program, pid] = (await this.tmux(['display-message', '-p', '-t', to.pane, '#{pane_current_command}\t#{pane_pid}']).catch(() => '')).split('\t')
       if (!program) break
       if (!SHELL.test(program)) since ??= Date.now()
       else if (since !== null) break
-      if (since !== null && (up ? up(key) : Date.now() - since >= stayMs)) {
+      if (since !== null && (up ? up(key, Number(pid)) : Date.now() - since >= stayMs)) {
         await this.opts.opened?.(key)
         await this.look(true)
         return to

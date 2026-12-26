@@ -108,7 +108,7 @@ export interface AppConfig {
   /** omp on the host (/api/omp), and the models it can use right now */
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows }
   /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
-  antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]> }
+  antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -1034,7 +1034,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows })
-  if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans })
+  if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

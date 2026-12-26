@@ -1,6 +1,6 @@
 import { Check, MessageCircleQuestion, NotebookPen, ShieldAlert, X } from 'lucide-react'
 import { useState } from 'react'
-import { ELICITATION, type AlwaysAllow } from '@/host-sessions/protocol'
+import { ELICITATION, ON_SCREEN, type AlwaysAllow } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -47,7 +47,7 @@ function ToolPermission({ toolName, input, reason, always, onlyThere, remembered
   return (
     <Shell
       icon={<ShieldAlert className={iconCls(pending)} />}
-      title={`${subagent ? `Subagent “${subagent}”` : name} wants to ${toolName === SANDBOX_NETWORK ? 'reach a website from the sandbox' : `use ${toolName}`}`}
+      title={`${subagent ? `Subagent “${subagent}”` : name} ${toolName === ON_SCREEN ? 'asks something in its window' : `wants to ${toolName === SANDBOX_NETWORK ? 'reach a website from the sandbox' : `use ${toolName}`}`}`}
       pending={pending}
       resolution={resolution}
       labels={remembered ? ['Approved, won’t ask again', 'Denied'] : undefined}

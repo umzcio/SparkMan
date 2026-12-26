@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { AgentEvent } from '../../src/host-sessions/protocol.ts'
+import type { Picked } from './window.ts'
 import type { AcpCall, AcpField, AcpForm } from './types.ts'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
@@ -101,3 +102,41 @@ export function fillIn(form: AcpForm, questions: FormQuestion[], answers: Record
   }
   return content
 }
+
+export interface ListedQuestion {
+  question: string
+  multiSelect: boolean
+  options: { label: string }[]
+}
+
+/** The questions in a call of its own tool for them, as its record has them. */
+export function listOf(call: AcpCall): ListedQuestion[] {
+  const all = call.rawInput?.questions
+  if (!Array.isArray(all)) return []
+  const seen = new Set<string>()
+  return all.filter(isObject).map((q, i) => {
+    let question = str(q.question) ?? `Question ${i + 1}`
+    // the answers are told apart by the question
+    if (seen.has(question)) question = `${question} (${i + 1})`
+    seen.add(question)
+    return { question, multiSelect: q.is_multi_select === true, options: (Array.isArray(q.options) ? q.options : []).map((o) => ({ label: String(o) })) }
+  })
+}
+
+/** What was picked on the card, by the place of each option, with what somebody wrote beside them. */
+export const picks = (questions: ListedQuestion[], answers: Record<string, unknown>): Picked[] =>
+  questions.map((q) => {
+    let left = str(answers[q.question])?.trim() ?? ''
+    const options: number[] = []
+    // the choices stand in front, joined with commas, and can have some in them
+    for (;;) {
+      const rest = left
+      const hit = q.options
+        .map(({ label }, n) => ({ label, n }))
+        .filter((o) => !options.includes(o.n) && (rest === o.label || (q.multiSelect && rest.startsWith(`${o.label}, `))))
+        .sort((a, b) => b.label.length - a.label.length)[0]
+      if (!rest || !hit) return { options, ...(rest ? { words: rest } : {}) }
+      options.push(hit.n)
+      left = rest.slice(hit.label.length).replace(/^, /, '')
+    }
+  })

@@ -77,6 +77,8 @@ export class AcpClient {
   private readonly waiting = new Map<number | string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   private nextId = 1
   private ended: string | null = null
+  /** it has ended, and saved what it had to */
+  readonly over: Promise<void>
 
   constructor(transport: AcpTransport, on: { update: (params: unknown) => void; ask: (method: string, params: unknown, answer: (result: unknown) => void) => boolean; end: (reason: string) => void }) {
     this.transport = transport
@@ -93,7 +95,10 @@ export class AcpClient {
         else w?.resolve(f.result)
       }
     })
+    let gone = () => {}
+    this.over = new Promise((resolve) => (gone = resolve))
     transport.onEnd((reason) => {
+      gone()
       this.ended = reason
       for (const w of this.waiting.values()) w.reject(new AcpError(`Antigravity stopped: ${reason}`))
       this.waiting.clear()

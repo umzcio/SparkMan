@@ -136,6 +136,9 @@ export interface AlwaysAllow {
   lasts: 'session' | 'folder' | 'host'
 }
 
+/** The name goes with what a window in tmux shows, when it isn't known which tool that is about: `text` has it. */
+export const ON_SCREEN = 'OnScreen'
+
 /** The name an MCP server's request for input goes by among the permission requests. */
 export const ELICITATION = 'McpElicitation'
 
@@ -175,7 +178,7 @@ export type AgentEvent =
   | { kind: 'assistant_text'; messageId: string; text: string }
   | { kind: 'tool_use'; toolUseId: string; name: string; input: Record<string, unknown> }
   | { kind: 'tool_result'; toolUseId: string; content: string; isError: boolean; /** names of the pictures in it, which are asked for like those of a message */ pictures?: string[] }
-  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string; /** what can be allowed for good along with it */ always?: AlwaysAllow; /** omp in tmux: only somebody at the window can answer */ onlyThere?: boolean }
+  | { kind: 'permission_request'; requestId: string; toolUseId: string; toolName: string; input: Record<string, unknown>; reason?: string; /** the subagent that asks */ agentId?: string; /** what can be allowed for good along with it */ always?: AlwaysAllow; /** in tmux: only somebody at the window can answer */ onlyThere?: boolean }
   | { kind: 'permission_resolved'; requestId: string; behavior: 'allow' | 'deny'; /** it won't be asked again */ always?: boolean; /** answered in another program, and what the answer was isn't known here */ elsewhere?: boolean }
   | { kind: 'mode'; mode: HostMode }
   | { kind: 'status'; state: SessionState }
@@ -261,13 +264,13 @@ export interface SessionSummary extends Listed {
   profile?: string
   /** Claude: the tmux window it was taken over from */
   tmux?: TmuxWindow
-  /** Codex and omp: the tmux window it is open in as well (only in the list) */
+  /** Codex, omp and Antigravity: the tmux window it is open in as well (only in the list) */
   window?: TmuxWindow
   /** Claude: its conversation went on in a terminal, so what is kept here is out of date */
   inTerminal?: boolean
   /** Claude: sent to tmux, and not seen running there yet */
   starting?: boolean
-  /** Claude: how far its transcript had been read when it last came from a terminal */
+  /** Claude: how far its transcript had been read when it last came from a terminal; Antigravity: how many lines of its record are here, while a terminal has it */
   transcriptSeq?: number
   /** Claude: subagents at work right now (only in the list) */
   subagents?: number
@@ -408,7 +411,7 @@ export interface CreateSessionBody {
   profile?: string
   /** omp and Antigravity: the model to start with */
   model?: string
-  /** Codex and omp: open it in a tmux session of its own as well, by this name or the folder's */
+  /** Codex, omp and Antigravity: open it in a tmux session of its own as well, by this name or the folder's */
   tmux?: { name?: string }
 }
 
@@ -604,7 +607,7 @@ export interface HealthResponse {
   allowBypass: boolean
   /** Claude: sessions can look things up in SparkMan */
   lookups?: boolean
-  /** Codex and omp: sessions can be open in tmux and here at the same time */
+  /** Codex, omp and Antigravity: sessions can be open in tmux and here at the same time */
   windows?: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string

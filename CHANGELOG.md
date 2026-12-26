@@ -26,6 +26,12 @@ match, and the commit is tagged `v<version>`.
   mode can come from either. For this Codex runs as a service of its own, `sparkman-codex`, which `deploy/install.sh` sets up
   (`SPARKMAN_CODEX_SOCKET`). With it, **Codex goes on when SparkMan restarts**, and the page adds what it missed. Without
   it, everything stays as it was. API: `tmux` in `POST /api/codex/sessions`, and `POST /api/codex/sessions/<id>/window`.
+- Antigravity: a session can be **open in tmux and on the page at the same time**, too. *New session* asks for it, and
+  **Open in tmux** moves any other there once it is done, with everything said so far. Messages, questions, approvals, Stop
+  and the mode work from either side, and what is said there stands on the page one finished step at a time. In tmux an
+  approval can also say **Don't ask again** for a command, until the session is closed there. The model is changed in the
+  window, because Antigravity keeps it for all new sessions as well. What SparkMan doesn't know on the screen is left to
+  the window. API: `tmux` in `POST /api/antigravity/sessions`, and `POST /api/antigravity/sessions/<id>/window`.
 - Codex: a **`/` menu**, as on the other pages. `/compact` summarizes the conversation to make room, `/review` looks through the
   changes that aren't committed yet, or what you describe after it, and `/goal` lets Codex work, one turn after the other,
   until what you wrote is reached (`/goal pause`, `resume` and `clear` change it, and **Stop** holds it). Your Codex skills are

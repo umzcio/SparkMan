@@ -37,6 +37,8 @@ import { CodexWindows } from './codex/windows.ts'
 import { createFakeAgy } from './antigravity/fake-agy.ts'
 import { createAntigravityHost } from './antigravity/host.ts'
 import { AntigravitySession } from './antigravity/session.ts'
+import { createFakeAgyWindows } from './antigravity/fake-window.ts'
+import { AntigravityWindows } from './antigravity/windows.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
 import { createOmpHost, gatewayKey, ompEnv } from './omp/host.ts'
 import { createFakeOmpTmux } from './omp/fake-window.ts'
@@ -249,16 +251,31 @@ const agyHost = fake
         return null
       })
     : null
+// its sessions in tmux windows, where SparkMan reads along and types
+const agyWindows = fake
+  ? createFakeAgyWindows({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }).windows
+  : agyHost
+    ? new AntigravityWindows({ home: path.join(os.homedir(), '.gemini', 'antigravity-cli'), bin: env.SPARKMAN_ANTIGRAVITY_BIN })
+    : undefined
+if (agyHost && agyWindows) agyHost.windows = agyWindows
 const agyStore: SessionStore | null = agyHost
   ? new SessionStore({
       dir: agyDir,
       onEvent: ownSessions('/antigravity', notices, (id) => agyStore?.activity(id).tasks ?? 0),
       defaultCwd,
       defaultMode: 'default',
-      factory: (summary, events, hooks) => new AntigravitySession(summary, events, { ...hooks, host: agyHost }),
+      factory: (summary, events, hooks) => new AntigravitySession(summary, events, { ...hooks, host: agyHost, filesDir: path.join(agyDir, 'files', summary.id) }),
     })
   : null
-const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans } : undefined
+if (agyWindows && agyStore) {
+  agyWindows.before = () => agyStore.list().flatMap((s) => (s.transcriptSeq !== undefined && s.threadId ? [s.threadId] : []))
+  agyWindows.follow = async (conversation) => {
+    const known = agyStore.list().find((s) => s.threadId === conversation)
+    if (known) await (agyStore.get(known.id) as AntigravitySession).follow()
+  }
+}
+const stopAgyWindows = agyWindows?.watch()
+const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans, ...(agyWindows ? { windows: agyWindows } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
 const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
@@ -289,6 +306,7 @@ function shutdown() {
   fleet?.stop()
   codexStore?.closeAll()
   stopOmpWindows?.()
+  stopAgyWindows?.()
   ompStore?.closeAll()
   agyStore?.closeAll()
   codexHost?.close()

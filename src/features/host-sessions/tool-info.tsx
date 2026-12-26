@@ -1,3 +1,4 @@
+import { ON_SCREEN } from '@/host-sessions/protocol'
 import { Bot, CheckCircle2, Circle, CircleDot, FilePen, FileText, Globe, ListTodo, MessageCircleQuestion, NotebookPen, Search, Send, Server, Terminal, Wrench, type LucideIcon } from 'lucide-react'
 import type { TodoItem } from '@/host-sessions/reduce-events'
 import { isOwn } from '@/host-sessions/steps'
@@ -33,6 +34,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 
 /** One-line description of a tool call for card headers and permission prompts. */
 export function toolSummary(name: string, input: Record<string, unknown>): string {
+  if (name === ON_SCREEN) return String(input.text ?? '')
   if (name === 'TodoWrite' && Array.isArray(input.todos)) return `${input.todos.length} todos`
   if (name === 'AskUserQuestion' && Array.isArray(input.questions)) return str((input.questions[0] as { question?: unknown })?.question) ?? 'question'
   if (name === SANDBOX_NETWORK) return str(input.host) ?? 'a website'

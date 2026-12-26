@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 import type { AccountSummary, Effort, ModelOption, PlanOfLogin, PlanUsage } from '../../src/host-sessions/protocol.ts'
 import { spawnAgy, type AcpTransport } from './rpc.ts'
 import type { AcpCommand } from './types.ts'
+import type { AntigravityWindows } from './windows.ts'
 
 /** What all Antigravity sessions here share. */
 export interface AntigravityHost {
@@ -16,6 +17,8 @@ export interface AntigravityHost {
   tier: string | null
   /** the commands it said it knows when it last started; before that, COMMANDS */
   commands: readonly AcpCommand[]
+  /** the terminals its sessions can be open in; none on a host that has no tmux */
+  windows?: AntigravityWindows
 }
 
 /** The ones it brings itself, until it has said more. */
