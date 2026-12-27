@@ -4,6 +4,7 @@ import { AntigravityMark } from '@/components/antigravity-mark'
 import { BrandMark } from '@/components/brand-mark'
 import { ClaudeMark } from '@/components/claude-mark'
 import { GeminiMark } from '@/components/gemini-mark'
+import { KimiMark } from '@/components/kimi-mark'
 import { OllamaMark } from '@/components/ollama-mark'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { cn } from '@/lib/utils'
@@ -11,9 +12,9 @@ import { cn } from '@/lib/utils'
 const EFFORT_NAMES: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'xHigh', max: 'Max' }
 export const effortName = (effort: string): string => EFFORT_NAMES[effort as Effort] ?? effort
 
-const FROM = { sparkman: 'SparkMan', ollama: 'Ollama', gemini: 'Gemini', claude: 'Claude', other: 'Others' } as const
+const FROM = { sparkman: 'SparkMan', ollama: 'Ollama', gemini: 'Gemini', claude: 'Claude', kimi: 'Kimi', other: 'Others' } as const
 const GROUPS = Object.keys(FROM) as (keyof typeof FROM)[]
-const MARKS: Record<keyof typeof FROM, ComponentType<{ className?: string; label?: string | null }>> = { sparkman: BrandMark, ollama: OllamaMark, gemini: GeminiMark, claude: ClaudeMark, other: AntigravityMark }
+const MARKS: Record<keyof typeof FROM, ComponentType<{ className?: string; label?: string | null }>> = { sparkman: BrandMark, ollama: OllamaMark, gemini: GeminiMark, claude: ClaudeMark, kimi: KimiMark, other: AntigravityMark }
 /** those are only there while a machine serves them */
 const served = (models: ModelOption[] | undefined) => models?.some((m) => m.from === 'sparkman' || m.from === 'ollama') ?? false
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createFakeScreens, type FakeTui } from '../host-sessions/fake-screens.ts'
 import type { Tmux } from '../host-sessions/tmux.ts'
 import { FAKE_MODELS } from './fake-agy.ts'
 import { FakeRecords } from './fake-records.ts'
@@ -30,7 +31,7 @@ interface Dialog {
  * "long" takes a while · "odd" shows a list nobody knows. "I approve in tmux" answers there, "then you" writes there
  * afterwards, "then quit" ends it, "then clear" goes on with another conversation.
  */
-export class FakeAgyTui {
+export class FakeAgyTui implements FakeTui {
   mode: string
   model: string
   effort: string
@@ -294,52 +295,9 @@ export class FakeAgyTui {
 /** A tmux whose windows know nothing but this. */
 export function createFakeAgyWindows(opts: { delayMs?: number; home?: string } & Partial<AntigravityWindowsOptions> = {}): { windows: AntigravityWindows; tmux: Tmux; tui: (id: string) => FakeAgyTui | undefined; again: () => AntigravityWindows; records: FakeRecords; byHand: (session: string, cwd: string) => FakeAgyTui; quit: () => void } {
   const { delayMs = 0, home = mkdtempSync(path.join(os.tmpdir(), 'sparkman-fake-agy-')), ...more } = opts
-  const panes: { pane: string; session: string; cwd: string; mark: string; typed: string; tui: FakeAgyTui | null }[] = []
   const records = new FakeRecords(home)
-  const buffers = new Map<string, string>()
-  const live = (p: (typeof panes)[number]) => (p.tui && !p.tui.over ? p.tui : null)
-  const tmux: Tmux = async (args, input) => {
-    const [cmd] = args
-    const at = panes.find((p) => p.pane === args[args.indexOf('-t') + 1])
-    const program = (p: (typeof panes)[number]) => (live(p) ? 'agy' : 'bash')
-    const pid = (p: (typeof panes)[number]) => 1000 + panes.indexOf(p)
-    if (cmd === 'list-sessions') return ['main', ...panes.map((p) => p.session)].join('\n')
-    if (cmd === 'list-panes') return panes.map((p) => [p.mark, p.pane, program(p), p.session, p.cwd, pid(p)].join('\t')).join('\n')
-    if (cmd === 'new-session') {
-      const pane = `%${300 + panes.length}`
-      panes.push({ pane, session: args[args.indexOf('-s') + 1], cwd: args[args.indexOf('-c') + 1], mark: '', typed: '', tui: null })
-      return pane
-    }
-    if (cmd === 'load-buffer') {
-      buffers.set(args[args.indexOf('-b') + 1], input ?? '')
-      return ''
-    }
-    if (!at) throw new Error(`no such window: ${args.join(' ')}`)
-    const tui = live(at)
-    if (cmd === 'set-option') at.mark = args.includes('-u') ? '' : args.at(-1)!
-    if (cmd === 'display-message') return args.at(-1)!.replace('#{pane_current_command}', program(at)).replace('#{pane_pid}', String(pid(at))).replace('#{pane_in_mode}', '0')
-    if (cmd === 'capture-pane') return tui?.screen() ?? '$'
-    if (cmd === 'paste-buffer') tui?.paste(buffers.get(args[args.indexOf('-b') + 1]) ?? '')
-    if (cmd === 'send-keys' && args.includes('-l')) at.typed = args.at(-1)!
-    else if (cmd === 'send-keys') {
-      const key = args.at(-1)!
-      if (tui) tui.key(key)
-      else if (key === 'Enter' && / --conversation /.test(at.typed)) at.tui = new FakeAgyTui(at.typed, records, at.cwd, delayMs)
-    }
-    return ''
-  }
-  const on = (pid: number) => {
-    const p = panes[pid - 1000]
-    return (p && live(p)?.held.at(-1)) ?? null
-  }
+  const { tmux, on: running, byHand, quit, all } = createFakeScreens('agy', (typed, cwd) => (/^agy$| --conversation /.test(typed) ? new FakeAgyTui(typed, records, cwd, delayMs) : null))
+  const on = (pid: number) => running(pid)?.held.at(-1) ?? null
   const again = () => new AntigravityWindows({ startsDir: path.join(home, 'starts'), home, tmux, on, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
-  /** somebody types `agy` in a tmux session of their own */
-  const byHand = (session: string, cwd: string) => {
-    const tui = new FakeAgyTui('agy', records, cwd, delayMs)
-    panes.push({ pane: `%${300 + panes.length}`, session, cwd, mark: '', typed: 'agy', tui })
-    return tui
-  }
-  /** nothing writes any more */
-  const quit = () => panes.forEach((p) => p.tui && (p.tui.over = true))
-  return { records, byHand, quit, windows: again(), tmux, tui: (id) => panes.flatMap((p) => live(p) ?? []).find((t) => t.held.includes(id)), again }
+  return { records, byHand: (session, cwd) => byHand(session, cwd, 'agy'), quit, windows: again(), tmux, tui: (id) => all().find((t) => t.held.includes(id)), again }
 }

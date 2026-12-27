@@ -21,7 +21,7 @@ import {
   MAX_TITLE,
   isClaudeMode,
   isCodexMode,
-  isAntigravityMode,
+  isAntigravityMode, isKimiMode,
   isOmpMode,
   type HostMode,
   type PluginActionBody,
@@ -116,6 +116,8 @@ export interface AppConfig {
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
   antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
+  /** Kimi Code on the host (/api/kimi), its models and what is used of its plan */
+  kimi?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -193,6 +195,7 @@ const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPer
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: true }
 const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: true }
 const ANTIGRAVITY_ROUTES: AgentRoutes = { isMode: isAntigravityMode, canFork: false }
+const KIMI_ROUTES: AgentRoutes = { isMode: isKimiMode, optInMode: 'auto', optInLabel: 'Never ask', canFork: true }
 
 /** What is wrong with the name for a new session; null also when there is none. */
 const nameError = (name: unknown): string | null =>
@@ -708,13 +711,15 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       withSession(async (c, session) => {
         const body = await readBody<PermissionDecisionBody>(c)
         if (body.behavior !== 'allow' && body.behavior !== 'deny') return c.json({ error: 'behavior must be allow or deny' }, 400)
-        if (body.mode !== undefined && !(isClaudeMode(body.mode) && modeAllowed(body.mode))) return c.json({ error: isClaudeMode(body.mode) && agent.isMode(body.mode) ? BYPASS_OFF : 'Unknown permission mode' }, 400)
+        const known = isClaudeMode(body.mode) || isKimiMode(body.mode)
+        if (body.mode !== undefined && !(known && modeAllowed(body.mode))) return c.json({ error: known && agent.isMode(body.mode) ? BYPASS_OFF : 'Unknown permission mode' }, 400)
         if (body.updatedInput !== undefined && !isPlainObject(body.updatedInput)) return c.json({ error: 'updatedInput must be an object' }, 400)
         const ok = session.decide(c.req.param('requestId') ?? '', {
           behavior: body.behavior,
           ...(typeof body.message === 'string' ? { message: body.message } : {}),
           ...(body.updatedInput ? { updatedInput: body.updatedInput } : {}),
           ...(body.mode ? { mode: body.mode } : {}),
+          ...(typeof body.choice === 'string' && body.choice ? { choice: body.choice } : {}),
           ...(body.forSession === true ? { forSession: true } : {}),
           ...(body.always === true ? { always: true } : {}),
         })
@@ -1177,6 +1182,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows, elsewhere: cfg.codexElsewhere, plans: cfg.codexPlans, choices: cfg.codexModels })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows, elsewhere: cfg.omp.elsewhere })
   if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows, elsewhere: cfg.antigravity.elsewhere })
+  if (cfg.kimi) mountAgent('/api/kimi', cfg.kimi.store, { ...KIMI_ROUTES, models: cfg.kimi.models, plans: cfg.kimi.plans, windows: cfg.kimi.windows, elsewhere: cfg.kimi.elsewhere })
   // where a new session can run: folders that go on what was typed, and those of earlier sessions that are still there
   app.get('/api/folders', async (c) => c.json(await foldersLike((c.req.query('like') ?? '').slice(0, 4096))))
   app.post('/api/folders/there', async (c) => {

@@ -27,6 +27,7 @@
     "job": "tsx server/job-cli.ts",
     "claude:tools": "tsx server/claude-tools-cli.ts",
     "omp:share": "tsx server/omp-share-cli.ts",
+    "kimi:tools": "tsx server/kimi-tools-cli.ts",
     "models:clean": "tsx server/models/cleanup-cli.ts"
   },
   "dependencies": {

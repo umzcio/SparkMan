@@ -49,8 +49,20 @@ export const ANTIGRAVITY_MODES: { value: AntigravityMode; label: string; hint: s
 
 export const isAntigravityMode = (v: unknown): v is AntigravityMode => ANTIGRAVITY_MODES.some((m) => m.value === v)
 
+/** Kimi's own permission modes by its own names, and its plan mode, which goes with any of them. */
+export type KimiMode = 'manual' | 'yolo' | 'auto' | 'plan'
+
+export const KIMI_MODES: { value: KimiMode; label: string; hint: string }[] = [
+  { value: 'manual', label: 'Always ask', hint: 'Read files and run harmless commands; ask about the rest' },
+  { value: 'yolo', label: 'Ask when needed', hint: 'Edit and run by itself; ask about what is risky' },
+  { value: 'plan', label: 'Plan', hint: 'Look around and write a plan first' },
+  { value: 'auto', label: 'Never ask', hint: 'Do and decide everything by itself, its questions too' },
+]
+
+export const isKimiMode = (v: unknown): v is KimiMode => KIMI_MODES.some((m) => m.value === v)
+
 /** An agent's permission mode. */
-export type HostMode = ClaudeMode | CodexMode | OmpMode | AntigravityMode
+export type HostMode = ClaudeMode | CodexMode | OmpMode | AntigravityMode | KimiMode
 
 export interface ModeOption {
   value: HostMode
@@ -258,13 +270,13 @@ export interface SessionSummary extends Listed {
   forkedFrom?: string
   /** set on forks until their first turn starts: the parent assistant message uuid to resume at */
   forkAt?: string
-  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in; Antigravity: its conversation */
+  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in; Antigravity and Kimi: its conversation */
   threadId?: string
   /** Claude: the login it runs as (none on sessions from before there was a choice: the host's own) */
   profile?: string
   /** Claude: the tmux window it was taken over from */
   tmux?: TmuxWindow
-  /** Codex, omp and Antigravity: the tmux window it is open in as well (only in the list) */
+  /** Codex, omp, Antigravity and Kimi: the tmux window it is open in as well (only in the list) */
   window?: TmuxWindow
   /** omp: somebody started it in a terminal, and it asks as it is set up there until a mode is picked here */
   ownRules?: boolean
@@ -272,7 +284,7 @@ export interface SessionSummary extends Listed {
   inTerminal?: boolean
   /** Claude: sent to tmux, and not seen running there yet */
   starting?: boolean
-  /** Claude: how far its transcript had been read when it last came from a terminal; Antigravity: how many lines of its record are here, while a terminal has it */
+  /** Claude: how far its transcript had been read when it last came from a terminal; Antigravity and Kimi: how many lines of its record are here (Antigravity: while a terminal has it) */
   transcriptSeq?: number
   /** Claude: subagents at work right now (only in the list) */
   subagents?: number
@@ -417,7 +429,7 @@ export interface CreateSessionBody {
   profile?: string
   /** the model to start with; Claude and Codex have one of their own without it */
   model?: string
-  /** Codex, omp and Antigravity: open it in a tmux session of its own as well, by this name or the folder's */
+  /** Codex, omp, Antigravity and Kimi: open it in a tmux session of its own as well, by this name or the folder's */
   tmux?: { name?: string }
 }
 
@@ -444,8 +456,10 @@ export interface PermissionDecisionBody {
   /** replaces the tool input on allow (AskUserQuestion answers) */
   updatedInput?: Record<string, unknown>
   /** switch permission mode as part of the decision (plan approval) */
-  mode?: ClaudeMode
-  /** Codex: approve this and similar requests for the rest of the session */
+  mode?: ClaudeMode | KimiMode
+  /** Kimi: which of the ways in its plan to go */
+  choice?: string
+  /** Codex and Kimi: approve this and similar requests for the rest of the session */
   forSession?: boolean
   /** Claude: allow what the request says can be allowed for good */
   always?: boolean
@@ -473,7 +487,7 @@ export interface ModelOption {
   /** how hard it thinks when nobody picked anything */
   defaultEffort?: Effort
   /** the group it is listed in: who serves it here, or whose it is */
-  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'other'
+  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'kimi' | 'other'
   /** what a program asks for it by, where `displayName` is another one */
   id?: string
 }
@@ -625,7 +639,7 @@ export interface HealthResponse {
   allowBypass: boolean
   /** Claude: sessions can look things up in SparkMan */
   lookups?: boolean
-  /** Codex, omp and Antigravity: sessions can be open in tmux and here at the same time */
+  /** Codex, omp, Antigravity and Kimi: sessions can be open in tmux and here at the same time */
   windows?: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string

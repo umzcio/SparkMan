@@ -11,7 +11,7 @@ export interface ListView {
 }
 
 const KEY = 'sparkman.session-list.view'
-const AGENTS: AgentId[] = ['claude', 'codex', 'omp', 'antigravity']
+const AGENTS: AgentId[] = ['claude', 'codex', 'omp', 'antigravity', 'kimi']
 
 function read(): ListView {
   let saved: { sort?: unknown; agents?: unknown; closed?: unknown } = {}

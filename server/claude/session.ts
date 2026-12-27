@@ -242,7 +242,7 @@ export class ClaudeSession implements HostSession {
     const always = (body.behavior === 'allow' && body.always && p.always) || []
     // accepting every edit is a mode, too
     const mode = body.mode ?? (always.some((u) => u.type === 'setMode') ? 'acceptEdits' : undefined)
-    const updates: PermissionUpdate[] = [...always, ...(body.mode ? [{ type: 'setMode' as const, mode: body.mode, destination: 'session' as const }] : [])]
+    const updates: PermissionUpdate[] = [...always, ...(isClaudeMode(body.mode) ? [{ type: 'setMode' as const, mode: body.mode, destination: 'session' as const }] : [])]
     this.emit({ kind: 'permission_resolved', requestId, behavior: body.behavior, ...(always.length ? { always: true } : {}) })
     p.resolve(
       body.behavior === 'allow'

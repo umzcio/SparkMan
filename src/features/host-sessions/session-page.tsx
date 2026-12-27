@@ -38,7 +38,7 @@ import { PastPanel } from './past-panel'
 import { PlanUsage } from './plan-usage'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { Prompts } from './prompts'
-import { ANTIGRAVITY, CLAUDE, CODEX, OMP, ProviderProvider, useProvider } from './providers'
+import { ANTIGRAVITY, CLAUDE, CODEX, KIMI, OMP, ProviderProvider, useProvider } from './providers'
 import { ReplyTo } from './reply-to'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
@@ -338,10 +338,10 @@ const PATIENCE_MS = 1500
 
 /** SparkCode: the sessions of every coding agent on this host, side by side. */
 export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
-  const [claude, codex, omp, antigravity] = [useAgent(CLAUDE), useAgent(CODEX), useAgent(OMP), useAgent(ANTIGRAVITY)]
-  const agents = [claude, codex, omp, antigravity]
+  const [claude, codex, omp, antigravity, kimi] = [useAgent(CLAUDE), useAgent(CODEX), useAgent(OMP), useAgent(ANTIGRAVITY), useAgent(KIMI)]
+  const agents = [claude, codex, omp, antigravity, kimi]
   const here = agents.filter((a) => a.health)
-  const rows = useMemo(() => [claude.rows, codex.rows, omp.rows, antigravity.rows].flat(), [claude.rows, codex.rows, omp.rows, antigravity.rows])
+  const rows = useMemo(() => [claude.rows, codex.rows, omp.rows, antigravity.rows, kimi.rows].flat(), [claude.rows, codex.rows, omp.rows, antigravity.rows, kimi.rows])
   const rowOf = (s: string) => rows.find((r) => r.id === s)
   /** one that ends is in no list for a moment */
   const whose = useRef(new Map<string, AgentId>())

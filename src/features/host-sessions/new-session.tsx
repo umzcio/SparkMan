@@ -375,7 +375,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
             <span className="max-md:hidden">{hostTag}</span>
           </div>
           <DialogDescription className="sr-only">Pick a folder and an agent, and describe the task.</DialogDescription>
-          <div role="group" aria-label="Agent" className="grid shrink-0 grid-cols-4 gap-1.5">
+          <div role="group" aria-label="Agent" className="grid shrink-0 grid-cols-5 gap-1 sm:gap-1.5">
             {agents.map((a) => {
               const { id, name: called, Mark } = a.provider
               const on = chosen.includes(a)
@@ -388,7 +388,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
                   title={a.health ? undefined : `${called} isn’t available on this host`}
                   onClick={() => onAgent(a)}
                   className={cn(
-                    'grid justify-items-center gap-1.5 rounded-xl bg-foreground/[0.03] px-1 pt-3 pb-2 text-xs text-muted-foreground ring-1 ring-transparent transition-[background-color,color,box-shadow,scale] duration-150 outline-none ring-inset hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
+                    'grid justify-items-center gap-1.5 rounded-xl bg-foreground/[0.03] px-0.5 pt-3 pb-2 text-[11px] text-muted-foreground sm:px-1 sm:text-xs ring-1 ring-transparent transition-[background-color,color,box-shadow,scale] duration-150 outline-none ring-inset hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
                     on && 'bg-brand/12 text-foreground ring-brand/60 hover:bg-brand/12',
                     !a.health && 'bg-transparent opacity-45 grayscale',
                   )}

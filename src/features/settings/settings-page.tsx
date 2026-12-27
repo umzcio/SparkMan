@@ -3,11 +3,12 @@ import { Link } from '@tanstack/react-router'
 import { Bell, FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Sun, type LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
-import { antigravityApi, claudeApi, codexApi, ompApi } from '@/host-sessions/session-api'
+import { antigravityApi, claudeApi, codexApi, kimiApi, ompApi } from '@/host-sessions/session-api'
 import type { HealthResponse } from '@/host-sessions/protocol'
 import { useFailures, useFleetConfig, useGatewayInfo, useNodes, useSetFailures } from '@/api/hooks'
 import { BrandFigure } from '@/components/brand-mark'
 import { AntigravityMark } from '@/components/antigravity-mark'
+import { KimiMark } from '@/components/kimi-mark'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
 import { OmpMark } from '@/components/omp-mark'
@@ -169,7 +170,7 @@ function Gateway() {
   )
 }
 
-function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof ClaudeMark; health: UseQueryResult<HealthResponse>; to: '/claude' | '/codex' | '/omp' | '/antigravity' }) {
+function AgentStatus({ name, Mark, health, to }: { name: string; Mark: typeof ClaudeMark; health: UseQueryResult<HealthResponse>; to: '/claude' | '/codex' | '/omp' | '/antigravity' | '/kimi' }) {
   return (
     <Row
       label={name}
@@ -208,6 +209,7 @@ function Agents() {
   const codex = useQuery({ queryKey: ['codex', 'health'], queryFn: codexApi.health, retry: false })
   const omp = useQuery({ queryKey: ['omp', 'health'], queryFn: ompApi.health, retry: false })
   const antigravity = useQuery({ queryKey: ['antigravity', 'health'], queryFn: antigravityApi.health, retry: false })
+  const kimi = useQuery({ queryKey: ['kimi', 'health'], queryFn: kimiApi.health, retry: false })
   const h = claude.data ?? codex.data
   return (
     <>
@@ -216,12 +218,13 @@ function Agents() {
         <AgentStatus name="Codex" Mark={CodexMark} health={codex} to="/codex" />
         <AgentStatus name="omp" Mark={OmpMark} health={omp} to="/omp" />
         <AgentStatus name="Antigravity" Mark={AntigravityMark} health={antigravity} to="/antigravity" />
+        <AgentStatus name="Kimi Code" Mark={KimiMark} health={kimi} to="/kimi" />
       </Group>
       <Group title="Access">
         <Row label="You are" hint="Your Tailscale login, or “local” when you’re on the host itself.">
           <Mono>{h?.user ?? 'local'}</Mono>
         </Row>
-        <Row label="No-guardrails modes" hint="Claude’s Bypass, Codex’s Full access and omp’s Never ask run what they want without asking.">
+        <Row label="No-guardrails modes" hint="Claude’s Bypass, Codex’s Full access and the Never ask of omp and Kimi run what they want without asking.">
           {h ? (
             <Badge variant="outline" className={h.allowBypass ? 'text-level-warn' : 'text-muted-foreground'}>
               {h.allowBypass ? 'enabled' : 'disabled'}

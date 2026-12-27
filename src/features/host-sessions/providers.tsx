@@ -1,8 +1,9 @@
 import { createContext, useContext, type ComponentType } from 'react'
 import type { AgentId } from '@/host-sessions/arrange'
-import { antigravityApi, claudeApi, codexApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
-import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
+import { antigravityApi, claudeApi, codexApi, kimiApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
+import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, KIMI_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
 import { AntigravityMark } from '@/components/antigravity-mark'
+import { KimiMark } from '@/components/kimi-mark'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
 import { OmpMark } from '@/components/omp-mark'
@@ -157,8 +158,30 @@ export const ANTIGRAVITY: AgentProvider = {
   reachable: 'Sessions in tmux can be written to from here.',
 }
 
+export const KIMI: AgentProvider = {
+  id: 'kimi',
+  name: 'Kimi',
+  program: 'Kimi Code',
+  description: 'Moonshot AI’s Kimi Code running on this SparkMan host — not the Spark nodes',
+  Mark: KimiMark,
+  accent: 'bg-foreground text-background hover:bg-foreground/85 hover:text-background dark:hover:bg-foreground/85',
+  api: kimiApi,
+  modes: KIMI_MODES,
+  optInMode: 'auto',
+  optInConfirm: {
+    title: 'Never ask?',
+    body: 'Kimi will edit files, run any command on this host and answer its own questions without asking. Only use this for work you would let it do unattended.',
+    action: 'Never ask',
+  },
+  defaultMode: 'manual',
+  asksMode: 'manual',
+  features: { cost: false, rewind: false, fork: true, plugins: true, tasks: true, manageTasks: true, mcp: true, account: true, picksModel: true, commands: true, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: true, limitsByModel: false },
+  setupHint: 'Install Kimi Code on the SparkMan host (code.kimi.ai), sign in with kimi login, then restart the SparkMan server.',
+  reachable: 'Sessions in tmux can be written to from here.',
+}
+
 /** In this order everywhere. */
-export const PROVIDERS = [CLAUDE, CODEX, OMP, ANTIGRAVITY]
+export const PROVIDERS = [CLAUDE, CODEX, OMP, ANTIGRAVITY, KIMI]
 export const providerOf = (id: AgentId): AgentProvider => PROVIDERS.find((p) => p.id === id)!
 
 const ProviderContext = createContext<AgentProvider>(CLAUDE)

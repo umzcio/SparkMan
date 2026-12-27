@@ -11,7 +11,8 @@ import { createFakeAgyWindows } from './fake-window.ts'
 import type { AcpFrame } from './rpc.ts'
 import { readAgyScreen } from './screen.ts'
 import { AntigravitySession } from './session.ts'
-import { listOf, picks } from './tools.ts'
+import { listOf } from './tools.ts'
+import { picks } from '../host-sessions/picks.ts'
 
 let dir: string
 const ends: (() => void)[] = []

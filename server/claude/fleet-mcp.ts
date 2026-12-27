@@ -9,7 +9,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 export const MCP_PATH = '/mcp'
 /** What to put into Claude Code's own settings for that; beside it is the key, which is never copied anywhere. */
 export const ENTRY_FILE = 'claude-tools.json'
-const KEY_FILE = 'claude-tools-key.json'
+export const KEY_FILE = 'claude-tools-key.json'
 
 export interface McpEntry {
   type: 'http'

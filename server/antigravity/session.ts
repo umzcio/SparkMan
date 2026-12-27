@@ -26,13 +26,15 @@ import {
 } from '../../src/host-sessions/protocol.ts'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
+import { squeeze } from '../host-sessions/tui.ts'
 import { callsIn, LogTail, openCalls, resultIn, wordsOf, type LogLine, messageAfter } from './log.ts'
 import type { AgyScreen, ScreenAsk } from './screen.ts'
 import { BUILTIN, SIGN_IN, usageOf, type AntigravityHost } from './host.ts'
 import { AcpClient, AcpError } from './rpc.ts'
-import { fillIn, listOf, picks, questionsIn, toCard, toResult } from './tools.ts'
+import { picks } from '../host-sessions/picks.ts'
+import { fillIn, listOf, questionsIn, toCard, toResult } from './tools.ts'
 import type { AcpCall, AcpCommand, AcpDone, AcpForm, AcpOption, AcpPermission, AcpStarted, AcpUpdate } from './types.ts'
-import { squeeze, type AgyWindow } from './window.ts'
+import type { AgyWindow } from './window.ts'
 
 export interface AntigravitySessionDeps extends SessionHooks {
   host: AntigravityHost

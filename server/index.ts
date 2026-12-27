@@ -49,6 +49,14 @@ import { createFakeAgyWindows } from './antigravity/fake-window.ts'
 import { AntigravityWindows } from './antigravity/windows.ts'
 import { AgyElsewhere } from './antigravity/elsewhere.ts'
 import { writeSome } from './antigravity/fake-records.ts'
+import { KimiElsewhere } from './kimi/elsewhere.ts'
+import { createFakeKimi } from './kimi/fake-kimi.ts'
+import { writeSome as writeSomeKimi } from './kimi/fake-records.ts'
+import { createFakeKimiWindows } from './kimi/fake-window.ts'
+import { openKimi } from './kimi/host.ts'
+import { KimiRecords } from './kimi/records.ts'
+import { KimiSession } from './kimi/session.ts'
+import { KimiWindows } from './kimi/windows.ts'
 import { createFakeOmp } from './omp/fake-omp.ts'
 import { writeSome as writeSomeOmp } from './omp/fake-records.ts'
 import { createOmpHost, gatewayKey, ompEnv } from './omp/host.ts'
@@ -328,8 +336,46 @@ if (agyWindows && agyStore && agyElsewhere) {
 }
 const stopAgyWindows = agyWindows?.watch()
 const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans, ...(agyWindows ? { windows: agyWindows } : {}), ...(agyElsewhere ? { elsewhere: agyElsewhere } : {}) } : undefined
+
+// Kimi Code on the host, with the login it has there
+const kimiDir = path.join(dataDir, 'kimi')
+const kimiBin = fake || env.SPARKMAN_KIMI === '0' ? null : (findBinary(env.SPARKMAN_KIMI_BIN ?? 'kimi') ?? findBinary(path.join(os.homedir(), '.kimi-code', 'bin', 'kimi')))
+const fakeKimi = fake ? createFakeKimi({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : null
+const kimiHost = fakeKimi
+  ? fakeKimi.host
+  : kimiBin
+    ? await openKimi({ bin: kimiBin, cwd: defaultCwd, records: new KimiRecords(env.KIMI_CODE_HOME ?? path.join(os.homedir(), '.kimi-code')) }).catch((err: unknown) => {
+        console.warn(`  Kimi can’t be used: ${err instanceof Error ? err.message : String(err)}`)
+        return null
+      })
+    : null
+// its sessions in tmux windows, where SparkMan reads along and types
+const fakeKimiWindows = fakeKimi && createFakeKimiWindows(fakeKimi.records, { delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) })
+const kimiWindows = fakeKimiWindows?.windows ?? (kimiHost && kimiBin ? new KimiWindows({ records: kimiHost.records, bin: kimiBin }) : undefined)
+if (kimiHost && kimiWindows) kimiHost.windows = kimiWindows
+const kimiStore: SessionStore | null = kimiHost
+  ? new SessionStore({
+      dir: kimiDir,
+      onEvent: ownSessions(notices, (id) => kimiStore?.activity(id).tasks ?? 0),
+      defaultCwd,
+      defaultMode: 'manual',
+      allowBypass,
+      factory: (summary, events, hooks) => new KimiSession(summary, events, { ...hooks, host: kimiHost, filesDir: path.join(kimiDir, 'files', summary.id) }),
+    })
+  : null
+// one in a terminal, one that ended, and one somebody started in tmux
+const fakeKimiOpen = fakeKimi && [{ pid: 1, conversation: writeSomeKimi(fakeKimi.records, defaultCwd).open }]
+fakeKimiWindows?.byHand('photos', defaultCwd).type('How full is the disk with the photos?')
+const kimiElsewhere = kimiHost && kimiWindows && kimiStore ? new KimiElsewhere({ store: kimiStore, records: kimiHost.records, windows: kimiWindows, ...(fakeKimiOpen ? { processes: () => fakeKimiOpen, end: () => void fakeKimiOpen.pop(), alive: () => fakeKimiOpen.length > 0 } : {}) }) : undefined
+if (kimiHost && kimiWindows && kimiStore && kimiElsewhere) {
+  kimiWindows.before = () => kimiStore.list().flatMap((s) => (s.threadId && kimiHost.written(s.threadId) > (s.transcriptSeq ?? 0) ? [s.threadId] : []))
+  kimiWindows.follow = (conversation) => kimiElsewhere.follow(conversation)
+  kimiWindows.looked = () => kimiElsewhere.look()
+}
+const stopKimiWindows = kimiWindows?.watch()
+const kimi = kimiHost && kimiStore ? { store: kimiStore, models: kimiHost.models, plans: kimiHost.plans, ...(kimiWindows ? { windows: kimiWindows } : {}), ...(kimiElsewhere ? { elsewhere: kimiElsewhere } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: 'home-server', os: 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: 'home-server', os: 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -339,6 +385,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}${codexSocket ? `, as a service at ${codexSocket}` : ''}`)
   console.log(`  omp: ${ompHost ? `${ompHost.version} (${ompBin ?? 'fake'})` : ompBin ? 'can’t be used' : 'not found (set SPARKMAN_OMP_BIN)'}`)
   console.log(`  antigravity: ${agyHost ? `${agyHost.version} (${agyBin ?? 'fake'})` : agyBin ? 'can’t be used' : 'not found (set SPARKMAN_ANTIGRAVITY_BIN)'}`)
+  console.log(`  kimi: ${kimiHost ? `${kimiHost.version} (${kimiBin ?? 'fake'})` : kimiBin ? 'can’t be used' : 'not found (set SPARKMAN_KIMI_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)
   if (allowedUsers.length === 0) console.warn('  SPARKMAN_ALLOWED_USERS is empty: tailnet requests will be rejected (local access only).')
@@ -361,8 +408,11 @@ function shutdown() {
   stopOmpWindows?.()
   stopOmpElsewhere?.()
   stopAgyWindows?.()
+  stopKimiWindows?.()
   ompStore?.closeAll()
   agyStore?.closeAll()
+  kimiStore?.closeAll()
+  kimiHost?.server.close()
   codexHost?.close()
   server.close(() => process.exit(0))
   setTimeout(() => process.exit(0), 2000).unref()

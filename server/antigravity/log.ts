@@ -1,4 +1,5 @@
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { LineTail, objectIn } from '../host-sessions/tail.ts'
 import type { AcpCall } from './types.ts'
 
 /** A line of Antigravity's own record of a conversation (transcript_full.jsonl): one for each finished step. */
@@ -18,63 +19,8 @@ export interface LogLine {
   tool_calls?: { name?: string; args?: Record<string, unknown> }[]
 }
 
-const read = (line: string): LogLine[] => {
-  if (!line.trim()) return []
-  try {
-    const l = JSON.parse(line) as unknown
-    return typeof l === 'object' && l !== null ? [l] : []
-  } catch {
-    return [{}]
-  }
-}
-
-/** How many lines there are by now. */
-export function linesIn(file: string): number {
-  try {
-    return readFileSync(file, 'utf8').split('\n').length - 1
-  } catch {
-    return 0
-  }
-}
-
 /** Follows the record from one of its lines on. */
-export class LogTail {
-  private readonly file: string
-  private at = 0
-  private rest: Buffer = Buffer.alloc(0)
-  private skip: number
-
-  constructor(file: string, after: number) {
-    this.file = file
-    this.skip = after
-  }
-
-  /** What has come since the last time; an unfinished line is left for the next. */
-  next(): LogLine[] {
-    let fd: number
-    try {
-      fd = openSync(this.file, 'r')
-    } catch {
-      return []
-    }
-    try {
-      const { size } = fstatSync(fd)
-      if (size <= this.at) return []
-      const more = Buffer.alloc(size - this.at)
-      const got = readSync(fd, more, 0, more.length, this.at)
-      this.at += got
-      const all = Buffer.concat([this.rest, more.subarray(0, got)])
-      const end = all.lastIndexOf(10) + 1
-      this.rest = all.subarray(end)
-      const lines = all.subarray(0, end).toString('utf8').split('\n').slice(0, -1)
-      const old = Math.min(this.skip, lines.length)
-      this.skip -= old
-      return lines.slice(old).flatMap((l) => read(l || '{}'))
-    } finally {
-      closeSync(fd)
-    }
-  }
-}
+export class LogTail extends LineTail<LogLine> {}
 
 /** What somebody wrote, without what Antigravity adds for the model. */
 export const wordsOf = (l: LogLine): string => (/<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(l.content ?? '')?.[1] ?? l.content ?? '').trim()
@@ -98,7 +44,7 @@ export function openCalls(file: string, lines: number): AcpCall[] {
   } catch {
     return []
   }
-  for (const l of text.split('\n').slice(0, lines).flatMap(read)) {
+  for (const l of text.split('\n').slice(0, lines).flatMap(objectIn<LogLine>)) {
     if (l.type === 'USER_INPUT') open = []
     else if (l.type === 'PLANNER_RESPONSE') open.push(...callsIn(l))
     else if (l.source === 'MODEL') open.shift()
@@ -114,6 +60,6 @@ export function messageAfter(file: string, time: number): number {
   } catch {
     return 0
   }
-  const at = lines.findIndex((l) => read(l || '{}').some((x) => x.type === 'USER_INPUT' && Date.parse(x.created_at ?? '') > time))
+  const at = lines.findIndex((l) => objectIn<LogLine>(l || '{}').some((x) => x.type === 'USER_INPUT' && Date.parse(x.created_at ?? '') > time))
   return at < 0 ? lines.length : at
 }

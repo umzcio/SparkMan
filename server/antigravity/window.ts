@@ -1,21 +1,14 @@
 import type { AntigravityMode } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
-import { SHELL, type Tmux } from '../host-sessions/tmux.ts'
+import type { Picked } from '../host-sessions/picks.ts'
+import { squeeze, TuiWindow, typeable, type TuiOptions } from '../host-sessions/tui.ts'
 import { LogTail, type LogLine } from './log.ts'
 import { readAgyScreen, type AgyScreen, type ScreenAsk } from './screen.ts'
 
-export interface AgyWindowOptions {
-  tmux: Tmux
-  pane: string
-  /** what the page calls it: "tmux notes" */
-  name: string
+export interface AgyWindowOptions extends TuiOptions {
   /** Antigravity's record of the conversation, and how many of its lines are known already */
   log: string
   after: number
-  /** how often it is looked at */
-  everyMs?: number
-  /** how often while something is typed into it */
-  tickMs?: number
 }
 
 export interface AgyWindowEvents {
@@ -25,156 +18,32 @@ export interface AgyWindowEvents {
   end: () => void
 }
 
-/** the answer to one of its questions: which options, by their place, and words of one's own */
-export interface Picked {
-  options: number[]
-  words?: string
-}
-
-const nap = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-/** Letters and digits only: a window breaks lines anywhere. */
-export const squeeze = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '')
-/** Text only: a control character would be a key press, and a first `!` a command for the shell. */
-const typeable = (s: string) =>
-  s
-    .replace(/\r\n?/g, '\n')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
-    .replace(/^!/, ' !')
-const PASTED = /\[Pasted text #\d+/
-
 /** A tmux window with the Antigravity CLI in it: what was said there, what it shows, and typing into it the way a person would. */
-export class AgyWindow {
-  private readonly opts: AgyWindowOptions
+export class AgyWindow extends TuiWindow<AgyScreen> {
   private readonly on: AgyWindowEvents
   private readonly log: LogTail
-  private queue: Promise<unknown> = Promise.resolve()
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private over = false
-  private missed = 0
 
   constructor(opts: AgyWindowOptions, on: AgyWindowEvents) {
-    this.opts = opts
+    super(opts, { program: 'Antigravity', tag: 'agy', pasted: /\[Pasted text #\d+/ })
     this.on = on
     this.log = new LogTail(opts.log, opts.after)
     this.look()
   }
 
-  get name(): string {
-    return this.opts.name
+  protected see(ansi: string): AgyScreen {
+    return readAgyScreen(ansi)
   }
 
-  close(): void {
-    this.over = true
-    if (this.timer) clearTimeout(this.timer)
-  }
-
-  /** One thing after the other: nothing is typed while something else is, or read in between. */
-  private do<T>(what: () => Promise<T>): Promise<T> {
-    const mine = this.queue.then(() => {
-      if (this.over) throw new BusyError(`Antigravity isn’t open in ${this.name} any more.`)
-      return what()
-    })
-    this.queue = mine.catch(() => undefined)
-    return mine
-  }
-
-  private look(): void {
-    this.do(() => this.poll())
-      .catch((err: unknown) => this.over || console.warn(`[antigravity] ${this.name}: ${err instanceof Error ? err.message : String(err)}`))
-      .finally(() => {
-        if (this.over) return
-        this.timer = setTimeout(() => this.look(), this.opts.everyMs ?? 400)
-        this.timer.unref()
-      })
-  }
-
-  private async poll(): Promise<void> {
-    const screen = await this.screen()
-    if (this.over) return
-    // what is on the screen has been written down before
-    this.read()
-    if (screen) {
-      this.missed = 0
-      return this.on.screen(screen)
-    }
-    // a tmux that is busy doesn't answer once
-    if (++this.missed < 3) return
-    this.close()
-    this.on.end()
-  }
-
-  private read(): void {
+  protected read(): void {
     for (const l of this.log.next()) this.on.line(l)
   }
 
-  /** What it shows; null when Antigravity isn't in it. */
-  private async screen(): Promise<AgyScreen | null> {
-    const { tmux, pane } = this.opts
-    const program = await tmux(['display-message', '-p', '-t', pane, '#{pane_current_command}']).catch(() => '')
-    if (!program || SHELL.test(program)) return null
-    return readAgyScreen(await tmux(['capture-pane', '-p', '-e', '-t', pane]).catch(() => ''))
+  protected shown(s: AgyScreen): void {
+    this.on.screen(s)
   }
 
-  private async key(...keys: string[]): Promise<void> {
-    const { tmux, pane } = this.opts
-    // somebody scrolled back in it: keys would move around in there
-    if ((await tmux(['display-message', '-p', '-t', pane, '#{pane_in_mode}']).catch(() => '')) === '1') await tmux(['send-keys', '-t', pane, '-X', 'cancel'])
-    await tmux(['send-keys', '-t', pane, ...keys])
-  }
-
-  private async put(text: string): Promise<void> {
-    const { tmux, pane } = this.opts
-    const buffer = `sparkman-agy-${pane.slice(1)}`
-    await tmux(['load-buffer', '-b', buffer, '-'], text)
-    await tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane])
-  }
-
-  /** Looks until `ok` says yes; null when it doesn't in time. */
-  private async until<T extends AgyScreen>(ok: (s: AgyScreen) => s is T, ms?: number): Promise<T | null>
-  private async until(ok: (s: AgyScreen) => boolean, ms?: number): Promise<AgyScreen | null>
-  private async until(ok: (s: AgyScreen) => boolean, ms = 3000): Promise<AgyScreen | null> {
-    for (const end = Date.now() + ms; ; await nap(this.opts.tickMs ?? 60)) {
-      const s = await this.screen()
-      if (!s) throw new BusyError(`Antigravity isn’t open in ${this.name} any more.`)
-      if (ok(s)) return s
-      if (Date.now() >= end) return null
-    }
-  }
-
-  /** Its message box, with nothing in it. */
-  private async box(): Promise<void> {
-    const s = await this.until((x) => x.kind === 'box', 1500)
-    if (s?.kind !== 'box') throw new BusyError(`${this.name} shows something that has to be answered or closed first.`)
-    if (s.draft) throw new BusyError(`There is a half-written message in ${this.name}. Send or clear it there first.`)
-  }
-
-  /** Writes a message into the box and sends it. */
-  send(message: string): Promise<void> {
-    return this.do(async () => {
-      await this.box()
-      const text = typeable(message).trim()
-      // the space closes the list that opens behind a command or a file name, so that Enter sends
-      await this.put(`${text} `)
-      const end = squeeze(text).slice(-24)
-      const there = await this.until((s) => s.kind === 'box' && s.draft !== '' && (PASTED.test(s.draft) || squeeze(s.draft).endsWith(end)))
-      if (!there) throw new BusyError(`The message didn’t get into ${this.name}. Look there before you send it again.`)
-      await this.key('Enter')
-      if (await this.until((s) => s.kind !== 'box' || s.draft === '')) return
-      throw new BusyError(`The message is in ${this.name}, but it wasn’t sent. Press Enter there.`)
-    })
-  }
-
-  /** Line by line, as far as it goes. */
-  private async clear(): Promise<boolean> {
-    for (let i = 0; i < 6; i++) {
-      const s = await this.until((x) => x.kind === 'box', 500)
-      if (s?.kind !== 'box') return false
-      if (!s.draft) return true
-      await this.key('-N', '20', 'C-u')
-      if (await this.until((x) => x.kind === 'box' && !x.draft, 400)) return true
-    }
-    return false
+  protected ended(): void {
+    this.on.end()
   }
 
   /** Esc. The messages that waited are in its box then: `queued` ones of this page are taken out. */

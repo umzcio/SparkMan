@@ -8,7 +8,7 @@ const saved = () => JSON.parse(localStorage.getItem('sparkman.session-list.view'
 
 it('knows the pages the agents had', async () => {
   const { pageOf } = await import('./old-pages')
-  expect(['/claude', '/codex', '/omp', '/antigravity', '/logs', '/claude/x', '/'].map(pageOf)).toEqual(['/sparkcode', '/sparkcode', '/sparkcode', '/sparkcode', '/logs', '/claude/x', '/'])
+  expect(['/claude', '/codex', '/omp', '/antigravity', '/kimi', '/logs', '/claude/x', '/'].map(pageOf)).toEqual(['/sparkcode', '/sparkcode', '/sparkcode', '/sparkcode', '/sparkcode', '/logs', '/claude/x', '/'])
 })
 
 it('leads to the same conversation, or to the list of that agent', async () => {

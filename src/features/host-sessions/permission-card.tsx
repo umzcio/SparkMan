@@ -1,5 +1,5 @@
 import { Check, MessageCircleQuestion, NotebookPen, ShieldAlert, X } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ELICITATION, ON_SCREEN, type AlwaysAllow } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -178,24 +178,34 @@ function OptionLabel({ htmlFor, label, description }: { htmlFor: string; label: 
   )
 }
 
+/** What a plan can go on in: the first is the one that asks about less. */
+const AFTER_PLAN = {
+  claude: [{ mode: 'acceptEdits', label: 'Approve & auto-accept edits' }, { mode: 'default', label: 'Approve' }],
+  kimi: [{ mode: 'yolo', label: 'Approve & ask when needed' }, { mode: 'manual', label: 'Approve' }],
+} as const
+
 function PlanPermission({ input, resolution, pending, busy, onDecide }: CardProps) {
+  const { id, name } = useProvider()
   const plan = typeof input.plan === 'string' ? input.plan : ''
+  const ways = (Array.isArray(input.options) ? input.options : []) as { label: string; description?: string }[]
+  const [way, setWay] = useState('')
+  const field = useId()
+  const choice = ways.length > 0 ? { choice: way } : {}
   return (
     <Shell
       icon={<NotebookPen className={cn('size-4 shrink-0', pending ? 'text-claude' : 'text-muted-foreground')} />}
-      title="Claude’s plan"
+      title={`${name}’s plan`}
       pending={pending}
       resolution={resolution}
       labels={['Approved', 'Kept planning']}
       actions={
         <>
-          <Button size="sm" disabled={busy || !pending} onClick={() => onDecide({ behavior: 'allow', mode: 'acceptEdits' })}>
-            <Check />
-            Approve & auto-accept edits
-          </Button>
-          <Button size="sm" variant="outline" disabled={busy || !pending} onClick={() => onDecide({ behavior: 'allow', mode: 'default' })}>
-            Approve
-          </Button>
+          {AFTER_PLAN[id === 'kimi' ? 'kimi' : 'claude'].map(({ mode, label }, i) => (
+            <Button key={mode} size="sm" variant={i === 0 ? 'default' : 'outline'} disabled={busy || !pending || (ways.length > 0 && !way)} onClick={() => onDecide({ behavior: 'allow', mode, ...choice })}>
+              {i === 0 && <Check />}
+              {label}
+            </Button>
+          ))}
           <Button size="sm" variant="ghost" disabled={busy || !pending} onClick={() => onDecide({ behavior: 'deny', message: 'The operator wants to keep planning. Refine the plan before making changes.' })}>
             Keep planning
           </Button>
@@ -205,6 +215,19 @@ function PlanPermission({ input, resolution, pending, busy, onDecide }: CardProp
       <div className="mt-2 max-h-96 overflow-y-auto rounded-md border bg-card px-3 py-2" data-testid="plan-card">
         <Markdown text={plan} />
       </div>
+      {ways.length > 0 && (
+        <fieldset disabled={!pending} className="mt-3">
+          <legend className="mb-1 text-sm">Which way?</legend>
+          <RadioGroup value={way} onValueChange={setWay} aria-label="Which way?">
+            {ways.map((w, i) => (
+              <div key={w.label} className="flex items-start gap-2">
+                <RadioGroupItem id={`${field}-${i}`} value={w.label} className="mt-0.5" />
+                <OptionLabel htmlFor={`${field}-${i}`} label={w.label} description={w.description} />
+              </div>
+            ))}
+          </RadioGroup>
+        </fieldset>
+      )}
     </Shell>
   )
 }

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AntigravityMode, Effort } from '../../src/host-sessions/protocol.ts'
 import { AgentWindows, quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
-import { linesIn } from './log.ts'
+import { linesIn } from '../host-sessions/tail.ts'
 import { AgyRecords, conversationOn } from './records.ts'
 import { AgyWindow, type AgyWindowEvents, type AgyWindowOptions } from './window.ts'
 
