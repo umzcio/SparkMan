@@ -53,6 +53,40 @@ test('the logos say whose sessions are in the list', async ({ page }) => {
   await expect(rows.getByRole('img', { name: /Claude/ }).first()).toBeVisible()
 })
 
+test('a project folds up, stays that way, and says that something new is in it', async ({ page }) => {
+  const id = await session(page, 'shed disks almost full', 'claude', '/srv/shed')
+  await page.goto('/sparkcode')
+  const shed = group(page, 'shed')
+  const heading = shed.getByRole('heading').getByRole('button')
+  const row = page.locator(`[data-testid=sessions] [data-session="${id}"]`)
+  await expect(row).toBeVisible()
+  await expect(heading).toHaveAttribute('aria-expanded', 'true')
+  await heading.click()
+  await expect(row).toHaveCount(0)
+  await expect(heading).toHaveText('shed1')
+  await page.reload()
+  await expect(heading).toHaveAttribute('aria-expanded', 'false')
+  await expect(shed.getByRole('img', { name: 'something new' })).toBeVisible()
+  // whoever looks for it finds it
+  const find = page.getByRole('searchbox', { name: 'Find a session' })
+  await find.fill('shed disks')
+  await expect(row).toBeVisible()
+  await find.fill('')
+  await expect(row).toHaveCount(0)
+
+  const all = async (what: string) => {
+    await page.getByRole('button', { name: 'By project' }).click()
+    await page.getByRole('menuitem', { name: what }).click()
+  }
+  await all('Expand all')
+  await expect(row).toBeVisible()
+  await all('Collapse all')
+  await expect(list(page).locator('[data-session]')).toHaveCount(0)
+  await expect(list(page).locator('[aria-expanded=true]')).toHaveCount(0)
+  await heading.press('Enter')
+  await expect(row).toBeVisible()
+})
+
 test('a new session starts with its first message', async ({ page }) => {
   const { dialog, agent, folder } = await open(page)
   await dialog.getByRole('combobox', { name: 'Folder' }).or(dialog.getByPlaceholder('Folder or path…')).first().fill('docs')

@@ -1,25 +1,27 @@
 import { useSyncExternalStore } from 'react'
 import { SORTS, type AgentId, type SortBy } from './arrange'
 
-/** How somebody has the list of sessions: in what order, and which agents are in it. */
+/** How somebody has the list of sessions: in what order, which agents are in it, and what is folded up. */
 export interface ListView {
   sort: SortBy
   /** none: all of them */
   agents: AgentId[]
+  /** the groups that are folded up, by key */
+  closed: string[]
 }
 
 const KEY = 'sparkman.session-list.view'
 const AGENTS: AgentId[] = ['claude', 'codex', 'omp', 'antigravity']
 
 function read(): ListView {
-  let saved: { sort?: unknown; agents?: unknown } = {}
+  let saved: { sort?: unknown; agents?: unknown; closed?: unknown } = {}
   try {
     saved = (JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}) as typeof saved
   } catch {
     // storage is blocked, or something else wrote there
   }
-  const { agents } = saved
-  return { sort: SORTS.find((s) => s === saved.sort) ?? 'project', agents: Array.isArray(agents) ? AGENTS.filter((a) => agents.includes(a)) : [] }
+  const { agents, closed } = saved
+  return { sort: SORTS.find((s) => s === saved.sort) ?? 'project', agents: Array.isArray(agents) ? AGENTS.filter((a) => agents.includes(a)) : [], closed: Array.isArray(closed) ? closed.filter((k) => typeof k === 'string') : [] }
 }
 
 let now: ListView | null = null

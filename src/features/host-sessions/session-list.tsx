@@ -1,4 +1,4 @@
-import { ArrowDownUp, Bot, ChevronDown, Clock3, Columns2, Eye, EyeOff, Folder, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, Server, SquareTerminal } from 'lucide-react'
+import { ArrowDownUp, Bot, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clock3, Columns2, Eye, EyeOff, Folder, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, Server, SquareTerminal } from 'lucide-react'
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { HostMark, type HostState } from '@/components/host-mark'
@@ -111,9 +111,10 @@ const SORT_NAMES: Record<SortBy, string> = { project: 'By project', host: 'By ho
 const SORT_ICONS: Record<SortBy, typeof Folder> = { project: Folder, host: Server, time: Clock3 }
 
 /** Which agents are in the list, and in what order it is. */
-function ListControls({ view, agents, onView }: { view: ListView; /** those there are on this host */ agents: AgentId[]; onView: (view: Partial<ListView>) => void }) {
+function ListControls({ view, agents, groups, onView }: { view: ListView; /** those there are on this host */ agents: AgentId[]; /** the keys of what can be folded up */ groups: string[]; onView: (view: Partial<ListView>) => void }) {
   const chosen = view.agents.filter((a) => agents.includes(a))
   const Icon = SORT_ICONS[view.sort]
+  const open = groups.filter((k) => !view.closed.includes(k))
   return (
     <div className="mx-2 mb-1 flex shrink-0 flex-col gap-0.5">
       {agents.length > 1 && (
@@ -162,6 +163,19 @@ function ListControls({ view, agents, onView }: { view: ListView; /** those ther
               <ArrowDownUp className="size-3" />
               What needs you stays on top
             </DropdownMenuLabel>
+            {groups.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={open.length === 0} onSelect={() => onView({ closed: [...view.closed, ...open] })}>
+                  <ChevronsDownUp />
+                  Collapse all
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={open.length === groups.length} onSelect={() => onView({ closed: view.closed.filter((k) => !groups.includes(k)) })}>
+                  <ChevronsUpDown />
+                  Expand all
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         {chosen.length > 0 && (
@@ -227,18 +241,38 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
     e.preventDefault()
   }
 
-  const group = ({ key, title, rows: list }: Group, look: { warn?: boolean; count?: boolean; icon?: ReactNode } = {}) =>
-    list.length > 0 && (
-      <section key={key} aria-label={title} title={key.startsWith('/') ? key : undefined}>
-        <motion.h2 layout={moves ? 'position' : false} transition={MOVE} className={cn('flex items-center justify-between gap-2 px-2 pt-3 pb-1 text-xs font-medium', look.warn ? 'text-level-warn' : 'text-muted-foreground')}>
-          <span className="flex min-w-0 items-center gap-1.5">
+  const group = ({ key, title, rows: list }: Group, look: { warn?: boolean; count?: boolean; icon?: ReactNode } = {}) => {
+    if (list.length === 0) return null
+    // whoever looks for one finds it, wherever it is
+    const closed = !finding && view.closed.includes(key)
+    const unread = closed && list.some((r) => r.unread && r.state === 'recent')
+    return (
+      <section key={key} aria-label={title}>
+        <motion.h2 layout={moves ? 'position' : false} transition={MOVE} className="pt-1.5 text-xs font-medium">
+          <button
+            type="button"
+            aria-expanded={!closed}
+            disabled={finding}
+            title={key.startsWith('/') ? key : undefined}
+            onClick={() => onView({ closed: closed ? view.closed.filter((k) => k !== key) : [...view.closed, key] })}
+            className={cn(
+              'group/fold flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-150 outline-none enabled:hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring max-md:h-10',
+              look.warn ? 'text-level-warn' : 'text-muted-foreground enabled:hover:text-foreground',
+              // what is open beside the list is in here
+              closed && !look.warn && list.some((r) => shown.includes(r.id)) && 'text-foreground',
+            )}
+          >
             {look.icon}
             <span className="truncate">{title}</span>
-          </span>
-          {look.count && <span className="font-normal tabular-nums">{list.length}</span>}
+            {unread && <span className="size-1.5 shrink-0 rounded-full bg-brand" role="img" aria-label="something new" />}
+            <span className="ml-auto flex shrink-0 items-center gap-1 pl-2 font-normal tabular-nums">
+              {(look.count || closed) && list.length}
+              {!finding && <ChevronDown className={cn('size-3.5 opacity-50 transition-[rotate,opacity] duration-150 group-hover/fold:opacity-100', closed && '-rotate-90')} aria-hidden />}
+            </span>
+          </button>
         </motion.h2>
         <ul className="flex flex-col gap-0.5">
-          {list.map((r) => (
+          {(closed ? [] : list).map((r) => (
             <motion.li key={r.id} {...(moves ? { layout: 'position' as const, layoutId: r.id } : { layout: false })} transition={MOVE}>
               <SessionRow id={r.id} title={r.title} quiet={renaming === r.id}>
                 <Item
@@ -259,6 +293,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
         </ul>
       </section>
     )
+  }
   const first = [...needs, ...working, ...(groups[0]?.rows ?? [])][0]
   const iconOf = ({ key }: Group) => (key === 'pinned' ? <Pin className="size-3" /> : view.sort === 'time' ? undefined : view.sort === 'host' && host ? <HostMark os={host.os} state={hostState} /> : <Folder className="size-3" />)
   return (
@@ -279,7 +314,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
           className="h-8 w-full rounded-lg bg-foreground/[0.045] pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:h-10 max-md:text-base"
         />
       </div>
-      <ListControls view={view} agents={agents} onView={onView} />
+      <ListControls view={view} agents={agents} groups={[...(needs.length > 0 ? ['needs'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.map((g) => g.key)]} onView={onView} />
       <motion.div
         layoutScroll
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"

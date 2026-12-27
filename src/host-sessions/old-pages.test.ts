@@ -23,12 +23,12 @@ it('leads to the same conversation, or to the list of that agent', async () => {
   expect(went(() => toSparkCode('codex', { session: 'a', beside: 'b' }))).toMatchObject({ to: '/sparkcode', search: { session: 'a', beside: 'b' }, replace: true })
   expect(saved()).toBeNull()
   expect(went(() => toSparkCode('codex', {}))).toMatchObject({ to: '/sparkcode' })
-  expect(saved()).toEqual({ sort: 'project', agents: ['codex'] })
+  expect(saved()).toEqual({ sort: 'project', agents: ['codex'], closed: [] })
 })
 
 it('takes only what it knows from storage', async () => {
-  localStorage.setItem('sparkman.session-list.view', '{"sort":"size","agents":["omp","emacs"]}')
+  localStorage.setItem('sparkman.session-list.view', '{"sort":"size","agents":["omp","emacs"],"closed":["/srv",3]}')
   const { keepListView } = await import('./list-view')
   keepListView({})
-  expect(saved()).toEqual({ sort: 'project', agents: ['omp'] })
+  expect(saved()).toEqual({ sort: 'project', agents: ['omp'], closed: ['/srv'] })
 })

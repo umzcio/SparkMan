@@ -17,6 +17,8 @@ match, and the commit is tagged `v<version>`.
   sessions are in one list, **by project, by host or by time**, and the logos at the top leave only the agents you want to
   see. Conversations of different agents can stand **side by side**. Everything the four pages could do is there, and links
   to them lead to the same conversation as before.
+- SparkCode: every heading in the list **folds up** with a click: projects, hosts, *Needs you* and *Working*. It then says how
+  many sessions are in it, and a dot that something is new. *Collapse all* and *Expand all* are in the menu that sorts the list.
 - SparkCode: a new **New session** window. It starts with your **first message**, finds **any folder** of the host by name or
   path, and lets you set agent, login, model, thinking and permissions before the start, for Claude and Codex as well.
   **Ask several at once** gives one task to several agents, side by side. In tmux, Claude gets the message as soon as it is

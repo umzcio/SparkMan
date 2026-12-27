@@ -108,7 +108,7 @@ test('a session gets another name, a pin, and goes out of the way', async ({ pag
   await page.locator(`[data-session="${a}"]`).click()
   await pick(page, 'Spare parts', 'Rename')
   await name.fill('Spare parts, again')
-  await page.getByRole('heading', { name: 'Recent' }).click()
+  await find(page).click()
   await expect(page.locator(`[data-session="${a}"]`)).toContainText('Spare parts, again')
 })
 

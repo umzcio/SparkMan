@@ -73,8 +73,8 @@ test('the button goes with the selection, and only comes in the chat', async ({ 
   await page.mouse.up()
   await expect.poll(async () => (await reply(page).boundingBox())!.y).toBeLessThan(at.y)
 
-  // the list of sessions isn't part of the conversation
-  await page.getByTestId('sessions').getByRole('heading').last().click({ clickCount: 3 })
+  // the top of the page isn't part of the conversation
+  await page.getByTestId('activity').getByText(/working$/).click({ clickCount: 3 })
   expect(await page.evaluate(() => document.getSelection()?.toString())).toBeTruthy()
   await page.waitForTimeout(400)
   await expect(reply(page)).toHaveCount(0)
