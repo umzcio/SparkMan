@@ -43,7 +43,7 @@ test('the logos say whose sessions are in the list', async ({ page }) => {
   await page.goto('/sparkcode')
   const rows = list(page).locator('[data-session]')
   await filter(page, 'Codex').click()
-  await expect(rows.getByRole('img', { name: /Claude|omp|Antigravity|Kimi/ })).toHaveCount(0)
+  await expect(rows.getByRole('img', { name: /Claude|omp|Antigravity|Kimi|Grok/ })).toHaveCount(0)
   await expect(rows.getByRole('img', { name: /Codex/ }).first()).toBeVisible()
   await filter(page, 'omp').click()
   await expect(rows.getByRole('img', { name: /omp/ }).first()).toBeVisible()

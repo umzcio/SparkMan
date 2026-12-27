@@ -1,6 +1,4 @@
 import path from 'node:path'
-import { expect, vi } from 'vitest'
-import type { AgentEvent, PermissionDecisionBody } from '../../src/host-sessions/protocol.ts'
 import { createApp } from '../app.ts'
 import { SessionStore } from '../host-sessions/store.ts'
 import { KimiElsewhere } from './elsewhere.ts'
@@ -40,25 +38,4 @@ export function createFakeHost(dir: string, opts: { signedOut?: boolean; idleMs?
   return { records, tmux, sparkman, first, end: () => ends.splice(0).reverse().forEach((fn) => fn()) }
 }
 
-export const wait = <T>(fn: () => T | Promise<T>) => vi.waitFor(fn, { timeout: 4000, interval: 5 })
-export const said = (s: KimiSession) => s.allEvents().map((e) => e.event)
-export const kinds = (s: KimiSession) => said(s).map((e) => e.kind)
-export const users = (s: KimiSession) => said(s).flatMap((e) => (e.kind === 'user' ? [e.text] : []))
-export const answers = (s: KimiSession) => said(s).flatMap((e) => (e.kind === 'assistant_text' ? [e.text] : []))
-export const notices = (s: KimiSession) => said(s).flatMap((e) => (e.kind === 'notice' ? [e.text] : []))
-export const idle = (s: KimiSession) => wait(() => expect(s.summary.state).toBe('idle'))
-export const turns = (s: KimiSession, n: number) =>
-  wait(() => {
-    expect(said(s).filter((e) => e.kind === 'turn_end')).toHaveLength(n)
-    expect(s.summary.state).toBe('idle')
-  })
-
-type Asked = Extract<AgentEvent, { kind: 'permission_request' }>
-export const ask = (s: KimiSession): Promise<Asked> =>
-  wait(() => {
-    const over = new Set(said(s).flatMap((e) => (e.kind === 'permission_resolved' ? [e.requestId] : [])))
-    const one = said(s).find((e): e is Asked => e.kind === 'permission_request' && !over.has(e.requestId))
-    if (!one) throw new Error('nothing is asked')
-    return one
-  })
-export const answer = async (s: KimiSession, body: PermissionDecisionBody) => s.decide((await ask(s)).requestId, body)
+export * from '../host-sessions/fake-said.ts'

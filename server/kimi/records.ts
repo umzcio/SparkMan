@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { EventEnvelope, SubagentInfo } from '../../src/host-sessions/protocol.ts'
+import { familyOf } from '../host-sessions/processes.ts'
 import { LineTail } from '../host-sessions/tail.ts'
 import { WireReader } from './reader.ts'
 import type { WireLine } from './types.ts'
@@ -55,15 +56,6 @@ const read = (file: string): string => {
   } catch {
     return ''
   }
-}
-
-const childrenOf = (pid: number): number[] => read(`/proc/${pid}/task/${pid}/children`).split(' ').filter(Boolean).map(Number)
-
-/** A process and everything it started. */
-export function familyOf(pid: number): Set<number> {
-  const all = new Set([pid])
-  for (const p of all) if (all.size < 200) for (const c of childrenOf(p)) all.add(c)
-  return all
 }
 
 /** The Kimis somebody started in a terminal; the server that this program runs has none. */

@@ -21,7 +21,7 @@ import {
   MAX_TITLE,
   isClaudeMode,
   isCodexMode,
-  isAntigravityMode, isKimiMode,
+  isAntigravityMode, isGrokMode, isKimiMode,
   isOmpMode,
   type HostMode,
   type PluginActionBody,
@@ -118,6 +118,8 @@ export interface AppConfig {
   antigravity?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** Kimi Code on the host (/api/kimi), its models and what is used of its plan */
   kimi?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
+  /** Grok Build on the host (/api/grok), its models and what is used of its plan */
+  grok?: { store: SessionStore; models: () => Promise<ModelOption[]>; plans: (fresh: boolean) => Promise<PlanOfLogin[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** extra Host names allowed besides loopback names and *.ts.net (e.g. a custom tailnet domain) */
   allowedHosts?: string[]
   /** expose bypassPermissions (opt-in) */
@@ -196,6 +198,7 @@ const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access
 const OMP_ROUTES: AgentRoutes = { isMode: isOmpMode, optInMode: 'never-ask', optInLabel: 'Never ask', canFork: true }
 const ANTIGRAVITY_ROUTES: AgentRoutes = { isMode: isAntigravityMode, canFork: false }
 const KIMI_ROUTES: AgentRoutes = { isMode: isKimiMode, optInMode: 'auto', optInLabel: 'Never ask', canFork: true }
+const GROK_ROUTES: AgentRoutes = { isMode: isGrokMode, optInMode: 'always-approve', optInLabel: 'Never ask', canFork: true }
 
 /** What is wrong with the name for a new session; null also when there is none. */
 const nameError = (name: unknown): string | null =>
@@ -711,7 +714,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       withSession(async (c, session) => {
         const body = await readBody<PermissionDecisionBody>(c)
         if (body.behavior !== 'allow' && body.behavior !== 'deny') return c.json({ error: 'behavior must be allow or deny' }, 400)
-        const known = isClaudeMode(body.mode) || isKimiMode(body.mode)
+        const known = isClaudeMode(body.mode) || isKimiMode(body.mode) || isGrokMode(body.mode)
         if (body.mode !== undefined && !(known && modeAllowed(body.mode))) return c.json({ error: known && agent.isMode(body.mode) ? BYPASS_OFF : 'Unknown permission mode' }, 400)
         if (body.updatedInput !== undefined && !isPlainObject(body.updatedInput)) return c.json({ error: 'updatedInput must be an object' }, 400)
         const ok = session.decide(c.req.param('requestId') ?? '', {
@@ -1183,6 +1186,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows, elsewhere: cfg.omp.elsewhere })
   if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows, elsewhere: cfg.antigravity.elsewhere })
   if (cfg.kimi) mountAgent('/api/kimi', cfg.kimi.store, { ...KIMI_ROUTES, models: cfg.kimi.models, plans: cfg.kimi.plans, windows: cfg.kimi.windows, elsewhere: cfg.kimi.elsewhere })
+  if (cfg.grok) mountAgent('/api/grok', cfg.grok.store, { ...GROK_ROUTES, models: cfg.grok.models, plans: cfg.grok.plans, windows: cfg.grok.windows, elsewhere: cfg.grok.elsewhere })
   // where a new session can run: folders that go on what was typed, and those of earlier sessions that are still there
   app.get('/api/folders', async (c) => c.json(await foldersLike((c.req.query('like') ?? '').slice(0, 4096))))
   app.post('/api/folders/there', async (c) => {

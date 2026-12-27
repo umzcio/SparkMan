@@ -61,8 +61,21 @@ export const KIMI_MODES: { value: KimiMode; label: string; hint: string }[] = [
 
 export const isKimiMode = (v: unknown): v is KimiMode => KIMI_MODES.some((m) => m.value === v)
 
+/** Grok Build's modes (default, plan, ask), and with the first of them how much it asks about, by its own names. */
+export type GrokMode = 'default' | 'auto-review' | 'plan' | 'ask' | 'always-approve'
+
+export const GROK_MODES: { value: GrokMode; label: string; hint: string }[] = [
+  { value: 'default', label: 'Always ask', hint: 'Read files and run harmless commands; ask about the rest' },
+  { value: 'auto-review', label: 'Ask when needed', hint: 'Edit and run by itself; what a second look finds risky isn’t done' },
+  { value: 'plan', label: 'Plan', hint: 'Look around and write a plan first' },
+  { value: 'ask', label: 'Only answer', hint: 'Look around and answer questions; change nothing' },
+  { value: 'always-approve', label: 'Never ask', hint: 'Do everything by itself' },
+]
+
+export const isGrokMode = (v: unknown): v is GrokMode => GROK_MODES.some((m) => m.value === v)
+
 /** An agent's permission mode. */
-export type HostMode = ClaudeMode | CodexMode | OmpMode | AntigravityMode | KimiMode
+export type HostMode = ClaudeMode | CodexMode | OmpMode | AntigravityMode | KimiMode | GrokMode
 
 export interface ModeOption {
   value: HostMode
@@ -144,6 +157,8 @@ export interface AlwaysAllow {
   directories: string[]
   /** every edit in those and the session's own */
   edits: boolean
+  /** the folder those have to be in, where it isn't all of them */
+  within?: string
   /** until this session ends, for every session in this folder, or on this host */
   lasts: 'session' | 'folder' | 'host'
 }
@@ -270,13 +285,13 @@ export interface SessionSummary extends Listed {
   forkedFrom?: string
   /** set on forks until their first turn starts: the parent assistant message uuid to resume at */
   forkAt?: string
-  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in; Antigravity and Kimi: its conversation */
+  /** Codex: the app-server thread this session drives; omp: the file it keeps the conversation in; Antigravity, Kimi and Grok: its conversation */
   threadId?: string
   /** Claude: the login it runs as (none on sessions from before there was a choice: the host's own) */
   profile?: string
   /** Claude: the tmux window it was taken over from */
   tmux?: TmuxWindow
-  /** Codex, omp, Antigravity and Kimi: the tmux window it is open in as well (only in the list) */
+  /** Codex, omp, Antigravity, Kimi and Grok: the tmux window it is open in as well (only in the list) */
   window?: TmuxWindow
   /** omp: somebody started it in a terminal, and it asks as it is set up there until a mode is picked here */
   ownRules?: boolean
@@ -284,7 +299,7 @@ export interface SessionSummary extends Listed {
   inTerminal?: boolean
   /** Claude: sent to tmux, and not seen running there yet */
   starting?: boolean
-  /** Claude: how far its transcript had been read when it last came from a terminal; Antigravity and Kimi: how many lines of its record are here (Antigravity: while a terminal has it) */
+  /** Claude: how far its transcript had been read when it last came from a terminal; Antigravity and Kimi: how many lines of its record are here (Antigravity: while a terminal has it); Grok: the time up to which its record is here, in microseconds, while a terminal has it */
   transcriptSeq?: number
   /** Claude: subagents at work right now (only in the list) */
   subagents?: number
@@ -429,7 +444,7 @@ export interface CreateSessionBody {
   profile?: string
   /** the model to start with; Claude and Codex have one of their own without it */
   model?: string
-  /** Codex, omp, Antigravity and Kimi: open it in a tmux session of its own as well, by this name or the folder's */
+  /** Codex, omp, Antigravity, Kimi and Grok: open it in a tmux session of its own as well, by this name or the folder's */
   tmux?: { name?: string }
 }
 
@@ -456,7 +471,7 @@ export interface PermissionDecisionBody {
   /** replaces the tool input on allow (AskUserQuestion answers) */
   updatedInput?: Record<string, unknown>
   /** switch permission mode as part of the decision (plan approval) */
-  mode?: ClaudeMode | KimiMode
+  mode?: ClaudeMode | KimiMode | GrokMode
   /** Kimi: which of the ways in its plan to go */
   choice?: string
   /** Codex and Kimi: approve this and similar requests for the rest of the session */
@@ -487,7 +502,7 @@ export interface ModelOption {
   /** how hard it thinks when nobody picked anything */
   defaultEffort?: Effort
   /** the group it is listed in: who serves it here, or whose it is */
-  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'kimi' | 'other'
+  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'kimi' | 'grok' | 'other'
   /** what a program asks for it by, where `displayName` is another one */
   id?: string
 }
@@ -639,7 +654,7 @@ export interface HealthResponse {
   allowBypass: boolean
   /** Claude: sessions can look things up in SparkMan */
   lookups?: boolean
-  /** Codex, omp, Antigravity and Kimi: sessions can be open in tmux and here at the same time */
+  /** Codex, omp, Antigravity, Kimi and Grok: sessions can be open in tmux and here at the same time */
   windows?: boolean
   /** Claude: why commands can't run in a sandbox on this host */
   sandboxOff?: string

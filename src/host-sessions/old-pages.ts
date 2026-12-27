@@ -6,7 +6,7 @@ import type { Open } from './split'
 export const SPARKCODE = '/sparkcode'
 
 /** Each agent has an address of its own: most had a page there, and links to it go on working. */
-const OLD = /^\/(?:claude|codex|omp|antigravity|kimi)$/
+const OLD = /^\/(?:claude|codex|omp|antigravity|kimi|grok)$/
 
 /** Where a path leads by now. */
 export const pageOf = (pathname: string): string => (OLD.test(pathname) ? SPARKCODE : pathname)

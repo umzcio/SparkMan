@@ -54,7 +54,7 @@ const fileQuery = (ref: FileRef, agent?: string, download = false) =>
 
 const transcriptPath = (id: string, agent?: string) => `/transcripts/${id}${agent === undefined ? '' : `/agents/${agent}`}`
 
-/** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex, omp at /api/omp, Antigravity at /api/antigravity, Kimi at /api/kimi). */
+/** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex, omp at /api/omp, Antigravity at /api/antigravity, Kimi at /api/kimi, Grok at /api/grok). */
 export function createSessionApi(base: string) {
   const call = <T>(path: string, init?: RequestInit) => request<T>(base, path, init)
   const post = <T>(path: string, body: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body) })
@@ -141,6 +141,7 @@ export const codexApi = createSessionApi('/api/codex')
 export const ompApi = createSessionApi('/api/omp')
 export const antigravityApi = createSessionApi('/api/antigravity')
 export const kimiApi = createSessionApi('/api/kimi')
+export const grokApi = createSessionApi('/api/grok')
 
 /** Folders on the host, for where a session runs. */
 export const foldersApi = {

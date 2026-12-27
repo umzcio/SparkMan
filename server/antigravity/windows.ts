@@ -2,7 +2,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { AntigravityMode, Effort } from '../../src/host-sessions/protocol.ts'
-import { AgentWindows, quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
+import { FollowedWindows } from '../host-sessions/followed-windows.ts'
+import { quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
 import { linesIn } from '../host-sessions/tail.ts'
 import { AgyRecords, conversationOn } from './records.ts'
 import { AgyWindow, type AgyWindowEvents, type AgyWindowOptions } from './window.ts'
@@ -48,19 +49,10 @@ function settingsFor({ cwd, filesDir }: AgyStart, home: string): Record<string, 
  * The tmux windows that Antigravity sessions are open in. Two programs on one conversation don't see each other, so the
  * CLI in the window is the only one then: SparkMan reads what it writes down, looks at its screen, and types there.
  */
-export class AntigravityWindows extends AgentWindows {
+export class AntigravityWindows extends FollowedWindows {
   private readonly own: AntigravityWindowsOptions
   private readonly starts = new Map<string, AgyStart>()
-  private readonly on: (pid: number) => string | null
-  /** where each was seen last */
-  private readonly was = new Map<string, string>()
   readonly records: AgyRecords
-  /** a conversation is open in a window */
-  follow: (conversation: string) => Promise<void> = async () => undefined
-  /** the list of windows is up to date */
-  looked: () => void = () => undefined
-  /** the conversations that had one when SparkMan went away */
-  before: () => string[] = () => []
 
   constructor(opts: AntigravityWindowsOptions) {
     const { tmux, freshMs, tickMs, upMs, bin = 'agy' } = opts
@@ -69,6 +61,8 @@ export class AntigravityWindows extends AgentWindows {
     super({
       ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs }).filter(([, v]) => v !== undefined)),
       name: 'Antigravity',
+      tag: 'antigravity',
+      on,
       mark: '@sparkman-agy',
       otherwise: 'antigravity',
       keyOf: (s) => s.threadId,
@@ -82,16 +76,13 @@ export class AntigravityWindows extends AgentWindows {
           ...(s ? ['--settings', quoted(this.settingsFile(id, s))] : []),
         ].join(' ')
       },
-      up: (id, pid) => on(pid) === id,
       // one without a word in it is nobody's session yet; Antigravity's own list has it a moment after the first one
       found: (pid) => {
         const now = on(pid)
         return now && records.writtenAt(now) > 0 && records.of(now) ? now : undefined
       },
-      opened: (id) => this.follow(id),
     })
     this.own = opts
-    this.on = on
     this.records = records
   }
 
@@ -125,19 +116,6 @@ export class AntigravityWindows extends AgentWindows {
     this.starts.set(conversation, start)
   }
 
-  override async look(force = false): Promise<void> {
-    await super.look(force)
-    for (const id of this.keys()) this.was.set(id, this.of(id)!.pane)
-  }
-
-  /** Whether the window it was in has another conversation on its screen by now: after /clear or /resume there. */
-  async others(conversation: string): Promise<boolean> {
-    const pane = this.of(conversation)?.pane ?? this.was.get(conversation)
-    const pid = pane ? Number(await this.tmux(['display-message', '-p', '-t', pane, '#{pane_pid}']).catch(() => '')) : 0
-    const now = pid > 0 ? this.on(pid) : null
-    return now !== null && now !== conversation
-  }
-
   /** Takes part in the window of a conversation; null when it has none. */
   join(conversation: string, after: number, on: AgyWindowEvents): AgyWindow | null {
     const at = this.of(conversation)
@@ -146,25 +124,7 @@ export class AntigravityWindows extends AgentWindows {
     return new AgyWindow({ tmux: this.tmux, pane: at.pane, name: `tmux ${at.session}`, log: this.log(conversation), after, ...(everyMs ? { everyMs } : {}), ...(typeMs ? { tickMs: typeMs } : {}) }, on)
   }
 
-  /** Follows the windows that are there, now and from now on. */
-  watch(everyMs = 2000): () => void {
-    let first = true
-    const look = async () => {
-      await this.look()
-      // those whose window is gone, or has something else on its screen: they have a last look, too
-      const gone = [...(first ? this.before() : []), ...[...this.was.keys()].filter((id) => !this.of(id))]
-      first = false
-      for (const id of new Set([...this.keys(), ...gone])) await this.follow(id).catch((err: unknown) => console.warn(`[antigravity] a window couldn’t be followed: ${err instanceof Error ? err.message : String(err)}`))
-      for (const id of gone) {
-        if (this.of(id)) continue
-        this.was.delete(id)
-        rmSync(path.join(this.startsDir(), `${id}.json`), { force: true })
-      }
-      this.looked()
-    }
-    void look()
-    const timer = setInterval(() => void look(), everyMs)
-    timer.unref()
-    return () => clearInterval(timer)
+  protected override gone(conversation: string): void {
+    rmSync(path.join(this.startsDir(), `${conversation}.json`), { force: true })
   }
 }

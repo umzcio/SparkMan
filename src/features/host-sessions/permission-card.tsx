@@ -21,7 +21,7 @@ function Always({ always }: { always: AlwaysAllow }) {
   if (always.edits && always.directories.length === 0) {
     return (
       <p className="mt-1.5 text-xs text-muted-foreground" data-testid="always">
-        Allow all edits: none is asked about again {LASTS[always.lasts]}.
+        Allow all edits{always.within ? <> in <code className="rounded bg-surface-2 px-1 font-mono wrap-anywhere">{always.within}</code></> : null}: none is asked about again {LASTS[always.lasts]}.
       </p>
     )
   }
@@ -182,6 +182,7 @@ function OptionLabel({ htmlFor, label, description }: { htmlFor: string; label: 
 const AFTER_PLAN = {
   claude: [{ mode: 'acceptEdits', label: 'Approve & auto-accept edits' }, { mode: 'default', label: 'Approve' }],
   kimi: [{ mode: 'yolo', label: 'Approve & ask when needed' }, { mode: 'manual', label: 'Approve' }],
+  grok: [{ mode: 'auto-review', label: 'Approve & ask when needed' }, { mode: 'default', label: 'Approve' }],
 } as const
 
 function PlanPermission({ input, resolution, pending, busy, onDecide }: CardProps) {
@@ -200,7 +201,7 @@ function PlanPermission({ input, resolution, pending, busy, onDecide }: CardProp
       labels={['Approved', 'Kept planning']}
       actions={
         <>
-          {AFTER_PLAN[id === 'kimi' ? 'kimi' : 'claude'].map(({ mode, label }, i) => (
+          {AFTER_PLAN[id === 'kimi' || id === 'grok' ? id : 'claude'].map(({ mode, label }, i) => (
             <Button key={mode} size="sm" variant={i === 0 ? 'default' : 'outline'} disabled={busy || !pending || (ways.length > 0 && !way)} onClick={() => onDecide({ behavior: 'allow', mode, ...choice })}>
               {i === 0 && <Check />}
               {label}

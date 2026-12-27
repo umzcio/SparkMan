@@ -17,6 +17,7 @@ import { Route as ClaudeRouteImport } from './routes/claude'
 import { Route as CodexRouteImport } from './routes/codex'
 import { Route as CoolingRouteImport } from './routes/cooling'
 import { Route as GatewayRouteImport } from './routes/gateway'
+import { Route as GrokRouteImport } from './routes/grok'
 import { Route as KeysRouteImport } from './routes/keys'
 import { Route as KimiRouteImport } from './routes/kimi'
 import { Route as LogsRouteImport } from './routes/logs'
@@ -72,6 +73,11 @@ const CoolingRoute = CoolingRouteImport.update({
 const GatewayRoute = GatewayRouteImport.update({
   id: '/gateway',
   path: '/gateway',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrokRoute = GrokRouteImport.update({
+  id: '/grok',
+  path: '/grok',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KeysRoute = KeysRouteImport.update({
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
+  '/grok': typeof GrokRoute
   '/keys': typeof KeysRoute
   '/kimi': typeof KimiRoute
   '/logs': typeof LogsRoute
@@ -190,6 +197,7 @@ export interface FileRoutesByTo {
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
+  '/grok': typeof GrokRoute
   '/keys': typeof KeysRoute
   '/kimi': typeof KimiRoute
   '/logs': typeof LogsRoute
@@ -217,6 +225,7 @@ export interface FileRoutesById {
   '/codex': typeof CodexRoute
   '/cooling': typeof CoolingRoute
   '/gateway': typeof GatewayRoute
+  '/grok': typeof GrokRoute
   '/keys': typeof KeysRoute
   '/kimi': typeof KimiRoute
   '/logs': typeof LogsRoute
@@ -245,6 +254,7 @@ export interface FileRouteTypes {
     | '/codex'
     | '/cooling'
     | '/gateway'
+    | '/grok'
     | '/keys'
     | '/kimi'
     | '/logs'
@@ -271,6 +281,7 @@ export interface FileRouteTypes {
     | '/codex'
     | '/cooling'
     | '/gateway'
+    | '/grok'
     | '/keys'
     | '/kimi'
     | '/logs'
@@ -297,6 +308,7 @@ export interface FileRouteTypes {
     | '/codex'
     | '/cooling'
     | '/gateway'
+    | '/grok'
     | '/keys'
     | '/kimi'
     | '/logs'
@@ -324,6 +336,7 @@ export interface RootRouteChildren {
   CodexRoute: typeof CodexRoute
   CoolingRoute: typeof CoolingRoute
   GatewayRoute: typeof GatewayRoute
+  GrokRoute: typeof GrokRoute
   KeysRoute: typeof KeysRoute
   KimiRoute: typeof KimiRoute
   LogsRoute: typeof LogsRoute
@@ -398,6 +411,13 @@ declare module '@tanstack/react-router' {
       path: '/gateway'
       fullPath: '/gateway'
       preLoaderRoute: typeof GatewayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grok': {
+      id: '/grok'
+      path: '/grok'
+      fullPath: '/grok'
+      preLoaderRoute: typeof GrokRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/keys': {
@@ -524,6 +544,7 @@ const rootRouteChildren: RootRouteChildren = {
   CodexRoute: CodexRoute,
   CoolingRoute: CoolingRoute,
   GatewayRoute: GatewayRoute,
+  GrokRoute: GrokRoute,
   KeysRoute: KeysRoute,
   KimiRoute: KimiRoute,
   LogsRoute: LogsRoute,

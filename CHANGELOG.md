@@ -32,6 +32,11 @@ match, and the commit is tagged `v<version>`.
   background, forking, MCP servers, plugins, and what is used of the plan. Sessions can start or go on in tmux, and those that
   somebody started with `kimi` in a terminal are in the list by themselves. `pnpm kimi:tools on` lets Kimi look things up in
   SparkMan. Settings: `SPARKMAN_KIMI`, `SPARKMAN_KIMI_BIN`.
+- SparkCode: **Grok**, xAI's coding agent, run by Grok Build on the host with the login it has there. Approvals, questions, edits
+  as diffs, plans, its modes Always ask, Ask when needed, Plan, Only answer and Never ask, its models with how hard they think,
+  `/compact`, `/goal` and your skills in the `/` menu, messages while it works, subagents, commands in the background, forking,
+  MCP servers, SparkMan's five lookups, and what is used of the plan. Sessions can start or go on in tmux, and those that
+  somebody started with `grok` in a terminal are in the list by themselves. Settings: `SPARKMAN_GROK`, `SPARKMAN_GROK_BIN`.
 - **Antigravity**, a page for Google's coding agent beside Claude, Codex and omp, run by its own CLI (`agy`) with the
   login it has on the host: approvals, questions, edits as diffs, the modes Default, Accept edits and Plan, the models of
   your Google plan with how hard they think, its commands and your skills in the `/` menu, pictures and files, and what is

@@ -1,8 +1,9 @@
 import { createContext, useContext, type ComponentType } from 'react'
 import type { AgentId } from '@/host-sessions/arrange'
-import { antigravityApi, claudeApi, codexApi, kimiApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
-import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, KIMI_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
+import { antigravityApi, claudeApi, codexApi, grokApi, kimiApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
+import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, GROK_MODES, KIMI_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
 import { AntigravityMark } from '@/components/antigravity-mark'
+import { GrokMark } from '@/components/grok-mark'
 import { KimiMark } from '@/components/kimi-mark'
 import { ClaudeMark } from '@/components/claude-mark'
 import { CodexMark } from '@/components/codex-mark'
@@ -180,8 +181,30 @@ export const KIMI: AgentProvider = {
   reachable: 'Sessions in tmux can be written to from here.',
 }
 
+export const GROK: AgentProvider = {
+  id: 'grok',
+  name: 'Grok',
+  program: 'Grok Build',
+  description: 'xAI’s Grok Build running on this SparkMan host — not the Spark nodes',
+  Mark: GrokMark,
+  accent: 'bg-foreground text-background hover:bg-foreground/85 hover:text-background dark:hover:bg-foreground/85',
+  api: grokApi,
+  modes: GROK_MODES,
+  optInMode: 'always-approve',
+  optInConfirm: {
+    title: 'Never ask?',
+    body: 'Grok will edit files and run any command on this host without asking. Only use this for work you would let it do unattended.',
+    action: 'Never ask',
+  },
+  defaultMode: 'default',
+  asksMode: 'default',
+  features: { cost: false, rewind: false, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: true, limitsByModel: false },
+  setupHint: 'Install Grok Build on the SparkMan host (x.ai/cli), sign in with grok login, then restart the SparkMan server.',
+  reachable: 'Sessions in tmux can be written to from here.',
+}
+
 /** In this order everywhere. */
-export const PROVIDERS = [CLAUDE, CODEX, OMP, ANTIGRAVITY, KIMI]
+export const PROVIDERS = [CLAUDE, CODEX, OMP, ANTIGRAVITY, KIMI, GROK]
 export const providerOf = (id: AgentId): AgentProvider => PROVIDERS.find((p) => p.id === id)!
 
 const ProviderContext = createContext<AgentProvider>(CLAUDE)

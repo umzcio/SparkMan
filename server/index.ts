@@ -49,6 +49,14 @@ import { createFakeAgyWindows } from './antigravity/fake-window.ts'
 import { AntigravityWindows } from './antigravity/windows.ts'
 import { AgyElsewhere } from './antigravity/elsewhere.ts'
 import { writeSome } from './antigravity/fake-records.ts'
+import { GrokElsewhere } from './grok/elsewhere.ts'
+import { createFakeGrok } from './grok/fake-grok.ts'
+import { writeSome as writeSomeGrok } from './grok/fake-records.ts'
+import { createFakeGrokWindows } from './grok/fake-window.ts'
+import { openGrok } from './grok/host.ts'
+import { GrokRecords } from './grok/records.ts'
+import { GrokSession } from './grok/session.ts'
+import { GrokWindows } from './grok/windows.ts'
 import { KimiElsewhere } from './kimi/elsewhere.ts'
 import { createFakeKimi } from './kimi/fake-kimi.ts'
 import { writeSome as writeSomeKimi } from './kimi/fake-records.ts'
@@ -374,8 +382,48 @@ if (kimiHost && kimiWindows && kimiStore && kimiElsewhere) {
 }
 const stopKimiWindows = kimiWindows?.watch()
 const kimi = kimiHost && kimiStore ? { store: kimiStore, models: kimiHost.models, plans: kimiHost.plans, ...(kimiWindows ? { windows: kimiWindows } : {}), ...(kimiElsewhere ? { elsewhere: kimiElsewhere } : {}) } : undefined
+
+// Grok Build on the host, with the login it has there
+const grokDir = path.join(dataDir, 'grok')
+const grokBin = fake || env.SPARKMAN_GROK === '0' ? null : (findBinary(env.SPARKMAN_GROK_BIN ?? 'grok') ?? findBinary(path.join(os.homedir(), '.grok', 'bin', 'grok')))
+const fakeGrok = fake ? createFakeGrok({ delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) }) : null
+const grokHost = fakeGrok
+  ? fakeGrok.host
+  : grokBin
+    ? await openGrok({ bin: grokBin, cwd: defaultCwd, records: new GrokRecords(env.GROK_HOME ?? path.join(os.homedir(), '.grok')) }).catch((err: unknown) => {
+        console.warn(`  Grok can’t be used: ${err instanceof Error ? err.message : String(err)}`)
+        return null
+      })
+    : null
+// its sessions in tmux windows, where SparkMan reads along and types
+const fakeGrokWindows = fakeGrok && createFakeGrokWindows(fakeGrok.records, { delayMs: Number(env.SPARKMAN_FAKE_DELAY_MS ?? 120) })
+const grokWindows = fakeGrokWindows?.windows ?? (grokHost && grokBin ? new GrokWindows({ records: grokHost.records, bin: grokBin }) : undefined)
+if (grokHost && grokWindows) grokHost.windows = grokWindows
+if (grokHost && fleetMcp) grokHost.lookups = () => (claudeTools() ? { server: fleetMcp.bridge(FLEET_SERVER), tools: FLEET_TOOLS } : null)
+if (grokHost && fake) grokHost.lookups = () => ({ server: { name: FLEET_SERVER }, tools: FLEET_TOOLS })
+const grokStore: SessionStore | null = grokHost
+  ? new SessionStore({
+      dir: grokDir,
+      onEvent: ownSessions(notices, (id) => grokStore?.activity(id).tasks ?? 0),
+      defaultCwd,
+      defaultMode: 'default',
+      allowBypass,
+      factory: (summary, events, hooks) => new GrokSession(summary, events, { ...hooks, host: grokHost, filesDir: path.join(grokDir, 'files', summary.id) }),
+    })
+  : null
+// one in a terminal, one that ended, and one somebody started in tmux
+const fakeGrokOpen = fakeGrok && [{ pid: 1, conversation: writeSomeGrok(fakeGrok.records, defaultCwd).open }]
+fakeGrokWindows?.byHand('scripts', defaultCwd).type('How full is the disk with the scripts?')
+const grokElsewhere = grokHost && grokWindows && grokStore ? new GrokElsewhere({ store: grokStore, records: grokHost.records, windows: grokWindows, ...(fakeGrokOpen ? { processes: () => fakeGrokOpen, end: () => void fakeGrokOpen.pop(), alive: () => fakeGrokOpen.length > 0 } : {}) }) : undefined
+if (grokHost && grokWindows && grokStore && grokElsewhere) {
+  grokWindows.before = () => grokStore.list().flatMap((s) => (s.threadId && (s.transcriptSeq !== undefined || grokHost.records.writtenAt(s.threadId) > s.updatedAt + 1000) ? [s.threadId] : []))
+  grokWindows.follow = (conversation) => grokElsewhere.follow(conversation)
+  grokWindows.looked = () => grokElsewhere.look()
+}
+const stopGrokWindows = grokWindows?.watch()
+const grok = grokHost && grokStore ? { store: grokStore, models: grokHost.models, plans: grokHost.plans, ...(grokWindows ? { windows: grokWindows } : {}), ...(grokElsewhere ? { elsewhere: grokElsewhere } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: 'home-server', os: 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: 'home-server', os: 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
@@ -386,6 +434,7 @@ const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`  omp: ${ompHost ? `${ompHost.version} (${ompBin ?? 'fake'})` : ompBin ? 'can’t be used' : 'not found (set SPARKMAN_OMP_BIN)'}`)
   console.log(`  antigravity: ${agyHost ? `${agyHost.version} (${agyBin ?? 'fake'})` : agyBin ? 'can’t be used' : 'not found (set SPARKMAN_ANTIGRAVITY_BIN)'}`)
   console.log(`  kimi: ${kimiHost ? `${kimiHost.version} (${kimiBin ?? 'fake'})` : kimiBin ? 'can’t be used' : 'not found (set SPARKMAN_KIMI_BIN)'}`)
+  console.log(`  grok: ${grokHost ? `${grokHost.version} (${grokBin ?? 'fake'})` : grokBin ? 'can’t be used' : 'not found (set SPARKMAN_GROK_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)
   if (allowedUsers.length === 0) console.warn('  SPARKMAN_ALLOWED_USERS is empty: tailnet requests will be rejected (local access only).')
@@ -409,9 +458,11 @@ function shutdown() {
   stopOmpElsewhere?.()
   stopAgyWindows?.()
   stopKimiWindows?.()
+  stopGrokWindows?.()
   ompStore?.closeAll()
   agyStore?.closeAll()
   kimiStore?.closeAll()
+  grokStore?.closeAll()
   kimiHost?.server.close()
   codexHost?.close()
   server.close(() => process.exit(0))

@@ -152,6 +152,11 @@ export abstract class TuiWindow<S extends TuiScreen> {
 
   protected async type(message: string): Promise<void> {
     await this.box()
+    await this.enter(message)
+  }
+
+  /** Puts a message into the box, behind what is there, and sends it. */
+  protected async enter(message: string): Promise<void> {
     const text = typeable(message).trim()
     // the space closes the list that opens behind a command or a file name, so that Enter sends
     await this.put(`${text} `)

@@ -472,7 +472,7 @@ export class AntigravitySession implements HostSession {
     const { host } = this.deps
     const { summary } = this
     const { cwd } = summary
-    const client: AcpClient = new AcpClient(host.start(cwd), {
+    const client: AcpClient = new AcpClient('Antigravity', host.start(cwd), {
       update: (u) => client === this.client && this.onUpdate(u as AcpUpdate),
       ask: (method, params, answer) => client === this.client && this.onRequest(method, params, answer),
       end: (reason) => client === this.client && this.gone(reason),

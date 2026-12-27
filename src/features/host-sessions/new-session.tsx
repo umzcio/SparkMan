@@ -215,7 +215,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
     const { data: models, error } = lists[i]
     const has = (m: string | null | undefined) => models?.find((x) => x.value === m)
     // an agent without a usual one goes on with the one used last
-    const current: ModelOption | undefined = has(its.model) ?? (provider.features.picksModel ? (agent.sessions?.map((s) => has(s.model)).find(Boolean) ?? models?.[0]) : (models?.find((m) => m.usual) ?? currentModel(models ?? [], null)))
+    const current: ModelOption | undefined = has(its.model) ?? (provider.features.picksModel ? (agent.sessions?.map((s) => has(s.model)).find(Boolean) ?? models?.find((m) => m.usual) ?? models?.[0]) : (models?.find((m) => m.usual) ?? currentModel(models ?? [], null)))
     const effort = its.effort && current?.supportedEffortLevels?.includes(its.effort) ? its.effort : undefined
     return { agent, provider, models, problem: error?.message, current, effort, mode: many ? provider.asksMode : (its.mode ?? provider.defaultMode), /** what is said about it to the host */ model: provider.features.picksModel || has(its.model) ? current?.value : undefined }
   })
@@ -375,7 +375,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
             <span className="max-md:hidden">{hostTag}</span>
           </div>
           <DialogDescription className="sr-only">Pick a folder and an agent, and describe the task.</DialogDescription>
-          <div role="group" aria-label="Agent" className="grid shrink-0 grid-cols-5 gap-1 sm:gap-1.5">
+          <div role="group" aria-label="Agent" className="grid shrink-0 grid-cols-3 gap-1 sm:grid-cols-6 sm:gap-1.5">
             {agents.map((a) => {
               const { id, name: called, Mark } = a.provider
               const on = chosen.includes(a)

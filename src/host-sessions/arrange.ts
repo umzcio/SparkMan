@@ -1,7 +1,7 @@
 import type { PastSession, SessionLine, SessionSummary, TerminalSession } from './protocol'
 
 /** The coding agents SparkMan drives. */
-export type AgentId = 'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi'
+export type AgentId = 'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi' | 'grok'
 
 /** One session in the list, wherever it runs. */
 export interface Row {
