@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { LogLine } from '../../src/api/types.ts'
 import { patternOf } from '../fleet/logs.ts'
+import { Balance, conversationOf } from './balance.ts'
 import type { GatewayDb, RequestRow, RouteTable, RouteTarget } from './store.ts'
 
 export interface Usage {
@@ -115,7 +116,7 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
   const app = new Hono()
   const now = opts.now ?? Date.now
   const doFetch = opts.fetch ?? fetch
-  const inflight = new Map<string, number>()
+  const balance = new Balance({ now, fetch: doFetch, engineAuth: opts.engineAuth })
   const recent = new Map<string, number[]>()
 
   const keyOf = (c: Context) => {
@@ -140,7 +141,7 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
   const targetsFor = (model: string): RouteTarget[] => {
     const table = db.routes()
     if (now() - table.updatedAt > (opts.maxRouteAgeMs ?? 5 * 60_000)) return []
-    return [...(Object.hasOwn(table.models, model) ? table.models[model] : [])].sort((a, b) => (inflight.get(a.baseUrl) ?? 0) - (inflight.get(b.baseUrl) ?? 0))
+    return Object.hasOwn(table.models, model) ? table.models[model] : []
   }
 
   const record = (row: RequestRow, keyName: string | null) => {
@@ -187,9 +188,9 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
     if (!body || typeof body.model !== 'string') return oaiError(c, 400, 'Request body must be JSON with a "model"')
     const model = body.model
     const allowed = key.models === null || key.models.includes(model)
-    const targets = allowed ? targetsFor(model) : []
+    const copies = allowed ? targetsFor(model) : []
     const started = now()
-    if (!targets.length) {
+    if (!copies.length) {
       // a model outside the key's scope answers exactly like one that isn't served
       record({ ts: started, keyId: key.id, model, deploymentId: null, nodeId: null, path, status: 404, latencyMs: 0, ttftMs: null, promptTokens: 0, cachedTokens: 0, completionTokens: 0, error: allowed ? 'no route' : 'not in key scope' }, key.name)
       return oaiError(c, 404, `Model "${model}" is not served by this gateway. GET /v1/models lists what is.`, 'not_found_error')
@@ -202,6 +203,9 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
     c.req.raw.signal.addEventListener('abort', () => abort.abort(), { once: true })
 
     let lastError = 'upstream unavailable'
+    const talk = conversationOf(key.id, model, body)
+    await balance.look(copies)
+    const targets = balance.order(copies, talk)
     for (const target of targets.slice(0, 2)) {
       const upstreamBody = JSON.stringify({ ...body, model: target.upstreamModel })
       const headers: Record<string, string> = { 'content-type': 'application/json' }
@@ -210,8 +214,7 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
         if (v) headers[h] = v
       }
       Object.assign(headers, opts.engineAuth?.(target.deploymentId) ?? {})
-      inflight.set(target.baseUrl, (inflight.get(target.baseUrl) ?? 0) + 1)
-      const release = () => inflight.set(target.baseUrl, Math.max(0, (inflight.get(target.baseUrl) ?? 1) - 1))
+      const release = balance.open(target, talk)
       let res: Response
       try {
         res = await doFetch(`${target.baseUrl}/${path}`, { method: 'POST', headers, body: upstreamBody, signal: abort.signal })

@@ -381,6 +381,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Gateway: when a model has several copies, a request goes to the **freest one**. The gateway asks each server how busy it is,
+  so it also sees requests that went straight to a server; it used to count only its own, and could pick a full copy while
+  another had nothing to do. A conversation stays with the copy that has already read it until it would have to wait there.
 - Claude and Codex: on a phone or tablet the **keyboard stays away** when a conversation opens, until you tap the message box.
 - Claude and Codex: the top of the page says who **needs you**, and a click goes there, instead of counting the sessions in
   SparkMan and in terminals. On a phone, a dot on the way back to the list says that another session needs you.

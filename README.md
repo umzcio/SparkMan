@@ -209,6 +209,8 @@ sudo tailscale serve --bg --set-path /v1 http://127.0.0.1:4200/v1     # the gate
   Docker with the NVIDIA runtime (for deployments) and a firewall that lets the SparkMan host in.
 - **Accounts:** `pnpm user:set|remove|list` (scrypt hashes in `/etc/sparkman/users.json`). Sessions are 30-day
   HttpOnly cookies; five failed sign-ins a minute are throttled.
+- **Several copies of a model:** the gateway sends a request to the freest one, by what each server's `/metrics` says; a
+  conversation stays with the copy that has already read it until that one is full.
 - **Gateway keys** are created on the Keys page; clients use `https://<host>.<tailnet>.ts.net/v1` with the key as
   a bearer token (or `x-api-key`).
 - **Update:** `./deploy/update.sh`. **Logs:** `journalctl -u sparkman -u sparkman-gateway -f`.
