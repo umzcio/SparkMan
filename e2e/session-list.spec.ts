@@ -89,12 +89,12 @@ test('a session gets another name, a pin, and goes out of the way', async ({ pag
   await expect(page.locator(`[data-session="${a}"]`)).toContainText('Spare parts')
 
   await pick(page, 'Spare parts', 'Pin')
-  await expect(group(page, 'Recent').locator('[data-session]').first()).toHaveAttribute('data-session', a)
+  await expect(group(page, 'Pinned').locator(`[data-session="${a}"]`)).toBeVisible()
   await pick(page, 'Second of the marked', 'Hide')
   await expect(page.locator(`[data-session="${b}"]`)).toHaveCount(0)
   // the same after a reload, and in another browser
   await page.reload()
-  await expect(group(page, 'Recent').locator('[data-session]').first()).toContainText('Spare parts')
+  await expect(group(page, 'Pinned').locator(`[data-session="${a}"]`)).toContainText('Spare parts')
   await expect(page.locator(`[data-session="${b}"]`)).toHaveCount(0)
   await find(page).fill('second of the marked')
   await expect(page.locator(`[data-session="${b}"]`)).toBeVisible()
@@ -187,4 +187,19 @@ test.describe('on a phone', () => {
     await group(page, 'Needs you').locator(`[data-session="${other}"]`).tap()
     await page.getByTestId('permission-card').getByRole('button', { name: 'Deny' }).tap()
   })
+})
+
+test('a pinned session stays above those at work, whether it works or not', async ({ page }) => {
+  await page.goto('/claude')
+  const suite = row(page, 'nightly-suite')
+  await expect(group(page, 'Working').locator(suite)).toBeVisible()
+  await pick(page, 'nightly-suite', 'Pin')
+  await expect(group(page, 'Pinned').locator(suite)).toBeVisible()
+  await expect(suite.getByRole('img', { name: 'Claude, working' })).toBeVisible()
+  // it still counts as one at work
+  await expect(page.getByTestId('activity')).toContainText(/\d+ working/)
+  const names = await page.getByTestId('sessions').getByRole('region').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')))
+  expect(names.filter((n) => n !== 'Needs you')[0]).toBe('Pinned')
+  await pick(page, 'nightly-suite', 'Unpin')
+  await expect(group(page, 'Working').locator(suite)).toBeVisible()
 })

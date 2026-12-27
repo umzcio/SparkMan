@@ -80,7 +80,7 @@ test('a right click on a session opens it beside, and in a low window a third on
   // it asks for something: that can't be put away
   await expect(page.getByRole('region', { name: 'Needs you' }).locator(`[data-session="${c}"]`)).toBeVisible()
   await row(page, c).click({ button: 'right' })
-  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['Open', 'Open beside', 'Rename'])
+  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['Open', 'Open beside', 'Rename', 'Pin'])
   await page.getByRole('menuitem', { name: 'Open beside' }).click()
   await expect(page).toHaveURL(new RegExp(`session=${a}&beside=${c}`))
   await expect(active(page).getByTestId('user-message')).toHaveText('one more C')

@@ -29,7 +29,7 @@ function Meta({ row, now }: { row: Row; now: number }) {
           {agents}
         </span>
       )}
-      {pinned && state === 'recent' && <Pin className="size-3" aria-label="pinned" />}
+      {pinned && state === 'needs' && <Pin className="size-3" aria-label="pinned" />}
       {fork && <GitBranch className="size-3" aria-label="fork" />}
       {(where === 'terminal' || tmux) && (
         <span title={where === 'here' ? `Also open in tmux ${tmux}` : tmux ? `Runs in tmux ${tmux}` : 'Runs in a terminal'}>
@@ -200,7 +200,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
   const [all, setAll] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const { needs, working, recent, older, hidden: away } = arrange(rows, { find, all, hidden, open: [...shown, ...(renaming ? [renaming] : [])] })
+  const { needs, pinned, working, recent, older, hidden: away } = arrange(rows, { find, all, hidden, open: [...shown, ...(renaming ? [renaming] : [])] })
   const now = Date.now()
   const finding = find.trim() !== ''
   const groups = grouped(recent, view.sort, host?.name)
@@ -294,8 +294,8 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
       </section>
     )
   }
-  const first = [...needs, ...working, ...(groups[0]?.rows ?? [])][0]
-  const iconOf = ({ key }: Group) => (key === 'pinned' ? <Pin className="size-3" /> : view.sort === 'time' ? undefined : view.sort === 'host' && host ? <HostMark os={host.os} state={hostState} /> : <Folder className="size-3" />)
+  const first = [...needs, ...pinned, ...working, ...(groups[0]?.rows ?? [])][0]
+  const icon = view.sort === 'time' ? undefined : view.sort === 'host' && host ? <HostMark os={host.os} state={hostState} /> : <Folder className="size-3" />
   return (
     <>
       <div className="relative mx-2 mt-2 mb-1 shrink-0">
@@ -314,7 +314,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
           className="h-8 w-full rounded-lg bg-foreground/[0.045] pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:h-10 max-md:text-base"
         />
       </div>
-      <ListControls view={view} agents={agents} groups={[...(needs.length > 0 ? ['needs'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.map((g) => g.key)]} onView={onView} />
+      <ListControls view={view} agents={agents} groups={[...(needs.length > 0 ? ['needs'] : []), ...(pinned.length > 0 ? ['pinned'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.map((g) => g.key)]} onView={onView} />
       <motion.div
         layoutScroll
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
@@ -335,8 +335,9 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
       >
         <LayoutGroup>
           {group({ key: 'needs', title: 'Needs you', rows: needs }, { warn: true, count: true })}
+          {group({ key: 'pinned', title: 'Pinned', rows: pinned }, { icon: <Pin className="size-3" /> })}
           {group({ key: 'working', title: 'Working', rows: working }, { count: true })}
-          {groups.map((g) => group(g, { icon: iconOf(g) }))}
+          {groups.map((g) => group(g, { icon }))}
         </LayoutGroup>
         {!first && <p className="enter-fade px-2 py-6 text-center text-sm text-muted-foreground">{finding ? 'No session says that.' : 'No sessions yet.'}</p>}
         {!finding && (older > 0 || all || away > 0) && (
@@ -379,17 +380,15 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
                 </DropdownMenuItem>
               </>
             )}
+            <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { pinned: !at.pinned } })}>
+              {at.pinned ? <PinOff /> : <Pin />}
+              {at.pinned ? 'Unpin' : 'Pin'}
+            </DropdownMenuItem>
             {at.state === 'recent' && (
-              <>
-                <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { pinned: !at.pinned } })}>
-                  {at.pinned ? <PinOff /> : <Pin />}
-                  {at.pinned ? 'Unpin' : 'Pin'}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { hidden: !at.hidden } })}>
-                  {at.hidden ? <Eye /> : <EyeOff />}
-                  {at.hidden ? 'Show again' : 'Hide'}
-                </DropdownMenuItem>
-              </>
+              <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { hidden: !at.hidden } })}>
+                {at.hidden ? <Eye /> : <EyeOff />}
+                {at.hidden ? 'Show again' : 'Hide'}
+              </DropdownMenuItem>
             )}
           </PointMenu>
         )}
@@ -402,7 +401,8 @@ const MOVE = { type: 'spring', duration: 0.35, bounce: 0 } as const
 
 /** At the top of the page: who waits for somebody, and how many are at work. */
 export function Activity({ rows, active, onSelect }: { rows: Row[]; active: string | null; onSelect: (id: string) => void }) {
-  const { needs, working } = arrange(rows)
+  const { needs } = arrange(rows)
+  const working = rows.filter((r) => r.state === 'working').length
   const [first] = needs
   const go = needs.find((r) => r.id !== active) ?? first
   return (
@@ -419,10 +419,10 @@ export function Activity({ rows, active, onSelect }: { rows: Row[]; active: stri
             <span className="truncate">{needs.length > 1 ? `${needs.length} need you` : `${first.title} needs you`}</span>
           </button>
         )}
-        {working.length > 0 ? (
+        {working > 0 ? (
           <span className={cn('hidden shrink-0 items-center gap-2 tabular-nums', first ? '@2xs:flex' : '@[5.5rem]:flex')}>
             {!first && <span className="size-1.5 rounded-full bg-level-info motion-safe:animate-pulse" aria-hidden />}
-            {working.length} working
+            {working} working
           </span>
         ) : (
           !first && (

@@ -459,8 +459,8 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const othersNeed = rows.some((r) => r.state === 'needs' && r.id !== sessionId)
   /** those that could come next to the others, the ones that need somebody first */
   const others = useMemo(() => {
-    const { needs, working, recent } = arrange(rows)
-    return [...needs, ...working, ...recent].filter((r) => !shown.some((p) => p.id === r.id))
+    const { needs, pinned, working, recent } = arrange(rows)
+    return [...needs, ...pinned, ...working, ...recent].filter((r) => !shown.some((p) => p.id === r.id))
   }, [rows, shown])
   const lay = (of: (ids: string[]) => Tree, many: number) => {
     const ids = [...order(places), ...others.map((r) => r.id)].slice(0, many)

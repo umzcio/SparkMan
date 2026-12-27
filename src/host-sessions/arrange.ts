@@ -81,6 +81,8 @@ export const FEW = 20
 
 export interface Arranged {
   needs: Row[]
+  /** those kept on top, whether they work or not */
+  pinned: Row[]
   working: Row[]
   recent: Row[]
   /** how many older ones `recent` leaves out */
@@ -94,18 +96,25 @@ const says = (r: Row, words: string[]) => {
   return words.every((w) => all.includes(w))
 }
 
-/** Those that wait for somebody first, the longest wait on top; those at work by name, so that they stay where they are; the rest by when they were last at work. `open` ones are always there, and those that a terminal still has. */
+/** Those that wait for somebody first, the longest wait on top; then the pinned ones and those at work, by name, so that they stay where they are; the rest by when they were last at work. `open` ones are always there, and those that a terminal still has. */
 export function arrange(rows: Row[], { find = '', all = false, hidden = false, open = [] }: { find?: string; all?: boolean; /** show those that were put away */ hidden?: boolean; open?: string[] } = {}): Arranged {
   const words = find.toLowerCase().split(/\s+/).filter(Boolean)
   const hits = words.length > 0 ? rows.filter((r) => says(r, words)) : rows
   const of = (state: Row['state']) => hits.filter((r) => r.state === state)
-  const rest = of('recent').sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
+  const byName = (a: Row, b: Row) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
+  const rest = of('recent')
+    .filter((r) => !r.pinned)
+    .sort((a, b) => b.at - a.at)
   // whoever looks for one finds it, wherever it is
-  const there = rest.filter((r) => words.length > 0 || hidden || !r.hidden || open.includes(r.id))
-  const recent = words.length > 0 || all ? there : there.filter((r, i) => i < FEW || r.where === 'terminal' || r.pinned || r.unread || open.includes(r.id))
+  const shown = (r: Row) => words.length > 0 || hidden || !r.hidden || open.includes(r.id)
+  const there = rest.filter(shown)
+  const recent = words.length > 0 || all ? there : there.filter((r, i) => i < FEW || r.where === 'terminal' || r.unread || open.includes(r.id))
   return {
     needs: of('needs').sort((a, b) => a.at - b.at),
-    working: of('working').sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
+    pinned: hits.filter((r) => r.pinned && (r.state === 'working' || (r.state === 'recent' && shown(r)))).sort(byName),
+    working: of('working')
+      .filter((r) => !r.pinned)
+      .sort(byName),
     recent,
     older: there.length - recent.length,
     hidden: rows.filter((r) => r.state === 'recent' && r.hidden).length,
@@ -126,15 +135,13 @@ export const folderName = (cwd: string): string => cwd.split('/').filter(Boolean
 /** Those that nothing happens in, under headings: the project or host with the latest one first. */
 export function grouped(recent: Row[], by: SortBy, host = 'This host'): Group[] {
   if (by === 'time') return [{ key: 'recent', title: 'Recent', rows: recent }]
-  const pinned = recent.filter((r) => r.pinned)
-  const rest = recent.filter((r) => !r.pinned)
   const folders = new Map<string, Row[]>()
-  for (const r of rest) folders.set(r.cwd, [...(folders.get(r.cwd) ?? []), r])
+  for (const r of recent) folders.set(r.cwd, [...(folders.get(r.cwd) ?? []), r])
   const names = [...folders.keys()].map(folderName)
   // two folders by the same name: where they are tells them apart
   const titleOf = (cwd: string) => (names.filter((n) => n === folderName(cwd)).length > 1 ? cwd : folderName(cwd))
-  const groups = by === 'host' ? [{ key: 'host', title: host, rows: rest }] : [...folders].map(([cwd, rows]) => ({ key: cwd, title: titleOf(cwd), rows }))
-  return [{ key: 'pinned', title: 'Pinned', rows: pinned }, ...groups].filter((g) => g.rows.length > 0)
+  const groups = by === 'host' ? [{ key: 'host', title: host, rows: recent }] : [...folders].map(([cwd, rows]) => ({ key: cwd, title: titleOf(cwd), rows }))
+  return groups.filter((g) => g.rows.length > 0)
 }
 
 /** "now", "7m", "2h", "3d": how long ago, in as little room as there is. */
