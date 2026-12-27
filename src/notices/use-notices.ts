@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
+import { pageOf } from '@/host-sessions/old-pages'
 import { onScreen } from '@/host-sessions/on-screen'
 import { useNoticesHere } from './here'
 import { listen, shows } from './listen'
@@ -14,7 +15,7 @@ export function useNotices(): void {
       const session = to.searchParams.get('session')
       const page = onScreen()
       // as from the list there: the others that are open stay
-      if (session && page?.page === to.pathname) page.go(session)
+      if (session && page?.page === pageOf(to.pathname)) page.go(session)
       else void router.navigate({ href: path })
     }
     window.sparkman = { open, shows }

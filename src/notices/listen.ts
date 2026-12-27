@@ -1,3 +1,4 @@
+import { pageOf } from '@/host-sessions/old-pages'
 import { onScreen } from '@/host-sessions/on-screen'
 import type { Notice } from './protocol'
 
@@ -18,9 +19,10 @@ function heard(): string | null {
 export function shows(path: string): boolean {
   const to = new URL(path, window.location.origin)
   const session = to.searchParams.get('session')
-  if (to.pathname !== window.location.pathname) return false
+  const wanted = pageOf(to.pathname)
+  if (wanted !== window.location.pathname) return false
   const page = onScreen()
-  return session === null || (page?.page === to.pathname && page.seen.includes(session))
+  return session === null || (page?.page === wanted && page.seen.includes(session))
 }
 
 const looking = (path: string) => document.visibilityState === 'visible' && document.hasFocus() && shows(path)

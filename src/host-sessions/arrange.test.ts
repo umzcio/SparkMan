@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ago, arrange, FEW, toRows, type Row } from './arrange'
+import { grouped, ago, arrange, FEW, toRows, type Row } from './arrange'
 import type { PastSession, SessionSummary, TerminalSession } from './protocol'
 
 const terminal = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({ id, title: id, profile: 'claude', cwd: '/srv', state: 'idle', since: 100, subagents: 0, taking: false, ...more })
@@ -8,7 +8,7 @@ const past = (id: string, updatedAt = 10, more: Partial<PastSession> = {}): Past
 const ids = (rows: Row[]) => rows.map((r) => r.id).join()
 
 it('goes by what a session does, not by where it runs', () => {
-  const rows = toRows(
+  const rows = toRows('claude', 
     [terminal('t-idle'), terminal('t-works', { state: 'working' }), terminal('t-asks', { state: 'waiting', since: 30 }), terminal('t-job', { state: 'background' }), terminal('t-agents', { subagents: 2 })],
     [own('o-idle'), own('o-asks', { state: 'running', asks: true, line: { kind: 'asks', text: 'OK?', at: 20 } }), own('a-works', { state: 'running', since: 5 })],
     [past('p')],
@@ -20,22 +20,32 @@ it('goes by what a session does, not by where it runs', () => {
 })
 
 it('has one once that is on its way from a terminal to here', () => {
-  expect(toRows([terminal('a')], [own('a')], [past('a')]).map((r) => r.where)).toEqual(['terminal'])
+  expect(toRows('claude', [terminal('a')], [own('a')], [past('a')]).map((r) => r.where)).toEqual(['terminal'])
+})
+
+it('groups by project, by host, or not at all, with the pinned ones on top', () => {
+  const at = (id: string, cwd: string, more = {}) => ({ ...toRows('claude', [], [], [past(id, 1)])[0], cwd, ...more })
+  const rows = [at('a', '/srv/docs'), at('b', '/srv/tools'), at('c', '/srv/docs'), at('d', '/srv/tools', { pinned: true }), at('e', '/home/me/docs')]
+  const shape = (by: 'project' | 'host' | 'time') => grouped(rows, by, 'home-server').map((g) => [g.title, ids(g.rows)])
+  // the same name twice: the whole path
+  expect(shape('project')).toEqual([['Pinned', 'd'], ['/srv/docs', 'a,c'], ['tools', 'b'], ['/home/me/docs', 'e']])
+  expect(shape('host')).toEqual([['Pinned', 'd'], ['home-server', 'a,b,c,e']])
+  expect(shape('time')).toEqual([['Recent', 'a,b,c,d,e']])
 })
 
 it('leaves out older ones and those put away, but never one that is open, pinned, new or still in a terminal', () => {
   const many = Array.from({ length: FEW + 6 }, (_, i) => past(`p${i}`, 1000 - i, i === FEW + 1 ? { pinned: true } : i === FEW + 2 ? { unread: true } : i === 0 || i === 1 ? { hidden: true } : {}))
-  const rows = toRows([terminal('t', { since: 1 })], [], many)
+  const rows = toRows('claude', [terminal('t', { since: 1 })], [], many)
   const { recent, older, hidden } = arrange(rows, { open: ['p1', `p${FEW + 5}`] })
   // the pinned one first, the open one although it was put away, then the first few, the new one, and the other open one
-  expect(ids(recent)).toBe(['p11', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p12', 'p15', 't'].join())
+  expect(ids(recent)).toBe([`p${FEW + 1}`, ...Array.from({ length: FEW - 1 }, (_, i) => `p${i + 1}`), `p${FEW + 2}`, `p${FEW + 5}`, 't'].join())
   expect([older, hidden]).toEqual([3, 2])
   expect(arrange(rows, { all: true }).recent).toHaveLength(FEW + 5)
   expect(arrange(rows, { all: true, hidden: true }).recent).toHaveLength(FEW + 7)
 })
 
 it('finds by name, line, folder, login and tmux, also what was put away', () => {
-  const rows = toRows([terminal('docs', { tmux: { session: 'guide', pane: '%1' }, profile: 'claude-work' })], [], [past('old', 1, { hidden: true, cwd: '/srv/evals', line: { kind: 'said', text: 'All 41 links work.', at: 1 } }), past('else')])
+  const rows = toRows('claude', [terminal('docs', { tmux: { session: 'guide', pane: '%1' }, profile: 'claude-work' })], [], [past('old', 1, { hidden: true, cwd: '/srv/evals', line: { kind: 'said', text: 'All 41 links work.', at: 1 } }), past('else')])
   const found = (find: string) => ids(arrange(rows, { find }).recent)
   expect([found('GUIDE'), found('work'), found('links evals'), found('docs links'), found(' ')]).toEqual(['docs', 'docs,old', 'old', '', 'docs,else'])
 })

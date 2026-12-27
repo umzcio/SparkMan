@@ -10,8 +10,3 @@ export function CodexMark({ className, label = 'Codex' }: { className?: string; 
     </svg>
   )
 }
-
-/** Rail/menu icon. */
-export function CodexIcon({ className }: { className?: string }) {
-  return <CodexMark label={null} className={cn('size-4', className)} />
-}

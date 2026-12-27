@@ -47,13 +47,17 @@ export function ModelText({ label, effort }: { label: string; effort: string | n
 
 /** Model and effort as Claude's own apps show them, with a menu that changes them. */
 export function ModelMenu({
-  label, effort, models, current, disabled, busy, hint, thinking, onModel, onEffort,
+  label, effort, models, problem, current, disabled, busy, hint, thinking, modal, onModel, onEffort,
 }: {
   label: string
   effort: string | null
   /** left out until the host has said which there are */
   models?: ModelOption[]
+  /** why it couldn't */
+  problem?: string
   current: ModelOption | undefined
+  /** a list in a dialog only scrolls when it is modal, too */
+  modal?: boolean
   /** why nothing can be changed right now */
   disabled?: string
   /** a change is on its way */
@@ -93,7 +97,7 @@ export function ModelMenu({
     </button>
   )
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen} modal={modal}>
       <PopoverTrigger asChild>
         <button type="button" className={cn(barButton, own && 'shrink', busy && 'animate-pulse')} aria-label="Model and effort" data-testid="model-menu" disabled={disabled !== undefined} title={disabled}>
           <span className="truncate text-foreground">{label}</span>
@@ -103,7 +107,7 @@ export function ModelMenu({
       </PopoverTrigger>
       <PopoverContent align="end" collisionPadding={12} className={cn('max-w-[calc(100vw-1.5rem)] gap-0 p-1.5', own ? 'max-h-(--radix-popover-content-available-height) w-96' : 'w-80')} data-testid="model-choices" onOpenAutoFocus={(e) => own && coarse && e.preventDefault()}>
         {!models?.length ? (
-          <p className="px-2.5 py-2 text-sm text-muted-foreground">{models ? 'The host didn’t say which models there are.' : 'Looking up the models…'}</p>
+          <p className="px-2.5 py-2 text-sm text-muted-foreground">{problem ?? (models ? 'The host didn’t say which models there are.' : 'Looking up the models…')}</p>
         ) : own ? (
           <ModelList
             models={models}

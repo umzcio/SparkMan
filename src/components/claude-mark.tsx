@@ -10,8 +10,3 @@ export function ClaudeMark({ className, mono = false, label = 'Claude' }: { clas
     </svg>
   )
 }
-
-/** Monochrome rail/menu icon. */
-export function ClaudeIcon({ className }: { className?: string }) {
-  return <ClaudeMark mono label={null} className={cn('size-4', className)} />
-}

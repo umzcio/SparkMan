@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { limitsOf } from '@/host-sessions/limits'
 import type { PlanOfLogin, PlanUsage as Usage } from '@/host-sessions/protocol'
 import { cn } from '@/lib/utils'
-import { useProvider } from './providers'
+import type { AgentProvider } from './providers'
 import { Ring } from './ring'
 
 type Limit = Usage['windows'][number]
@@ -40,11 +40,11 @@ function LimitCell({ limit }: { limit?: Limit }) {
   )
 }
 
-function Login({ plan, current }: { plan: PlanOfLogin; /** what the dot says */ current?: string }) {
+function Login({ plan, first, current }: { plan: PlanOfLogin; /** right below the name of the agent */ first: boolean; /** what the dot says */ current?: string }) {
   const windows = plan.usage?.windows ?? []
   const others = windows.filter((w) => !COLUMNS.some((c) => c.key === w.key))
   return (
-    <tr className="border-t" data-login={plan.profile}>
+    <tr className={cn(!first && 'border-t')} data-login={plan.profile}>
       <th scope="row" className="py-2.5 pr-3 text-left align-top font-semibold">
         <span className="flex items-center gap-1.5">
           {plan.profile}
@@ -70,54 +70,85 @@ function Login({ plan, current }: { plan: PlanOfLogin; /** what the dot says */ 
 
 const LOOK_MS = 5 * 60_000
 
-/** How much of its plan the login of the open conversation has used: its fullest limit; a click shows all of them, for every login. */
-export function PlanUsage({ profile, model, className }: { /** none: the usual one */ profile?: string; /** for an agent whose limits depend on it */ model?: string | null; className?: string }) {
-  const { api, id, features } = useProvider()
+/** How much of its plan each login has used. */
+export const plansQuery = ({ api, id, features }: AgentProvider) => ({ queryKey: [id, 'plans'], queryFn: () => api.plans(), enabled: features.planUsage, retry: false, staleTime: LOOK_MS, refetchInterval: LOOK_MS }) as const
+
+/** The limit that is reached first. */
+export const fullestOf = (plan: PlanOfLogin | undefined) => plan?.usage?.windows.reduce<Limit | undefined>((a, b) => (a && a.utilization >= b.utilization ? a : b), undefined)
+
+/** A limit in a few words, with its ring. */
+export function LimitText({ limit, className }: { limit: Limit; className?: string }) {
+  return (
+    <>
+      <Ring pct={limit.utilization} color={strokeOf(limit.utilization)} className="size-4.5" />
+      <span>
+        <span className={cn('font-medium', textOf(limit.utilization))}>{Math.round(limit.utilization)}%</span>
+        <span className={className}> {nameOf(limit)}</span>
+      </span>
+    </>
+  )
+}
+
+/** Whose plan the ring is about. */
+export interface PlanOwner {
+  provider: AgentProvider
+  /** none: the usual one */
+  profile?: string
+  /** for an agent whose limits depend on it */
+  model?: string | null
+}
+
+/** How much of its plan the login of the open conversation has used: its fullest limit; a click shows all of them, for every agent and login. */
+export function PlanUsage({ providers, owner, className }: { providers: AgentProvider[]; owner: PlanOwner; className?: string }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const key = [id, 'plans']
-  const plans = useQuery({ queryKey: key, queryFn: () => api.plans(), enabled: features.planUsage, retry: false, staleTime: LOOK_MS, refetchInterval: LOOK_MS })
+  const withPlans = providers.filter((p) => p.features.planUsage)
+  const plans = useQueries({ queries: withPlans.map(plansQuery) })
   // while somebody looks at it, it isn't one from minutes ago
-  useQuery({
-    queryKey: [id, 'plans-now'],
-    queryFn: async () => {
-      const now = await api.plans(true)
-      qc.setQueryData(key, now)
-      return now
-    },
-    enabled: open,
-    retry: false,
-    staleTime: 0,
-    gcTime: 0,
-    refetchInterval: 60_000,
+  useQueries({
+    queries: withPlans.map(({ id, api }) => ({
+      queryKey: [id, 'plans-now'],
+      queryFn: async () => {
+        const now = await api.plans(true)
+        qc.setQueryData([id, 'plans'], now)
+        return now
+      },
+      enabled: open,
+      retry: false,
+      staleTime: 0,
+      gcTime: 0,
+      refetchInterval: 60_000,
+    })),
   })
-  const all = plans.data ?? []
-  const current = features.limitsByModel ? limitsOf(all, model) : (all.find((p) => p.profile === profile) ?? all[0])
-  if (!all.some((p) => p.usage?.windows.length)) return null
-  const fullest = current?.usage?.windows.reduce<Limit | undefined>((a, b) => (a && a.utilization >= b.utilization ? a : b), undefined)
+  const all = withPlans.map((provider, i) => ({ provider, plans: plans[i].data ?? [] })).filter((a) => a.plans.some((p) => p.usage?.windows.length))
+  // one without a plan, such as omp, leaves the first one there
+  const own = all.find((a) => a.provider.id === owner.provider.id) ?? all[0]
+  if (!own) return null
+  const { limitsByModel } = own.provider.features
+  const current = limitsByModel ? limitsOf(own.plans, owner.model) : (own.plans.find((p) => p.profile === owner.profile) ?? own.plans[0])
+  const fullest = fullestOf(current)
+  const its = own.provider.id === owner.provider.id
+  const marks = its && own.plans.length > 1
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
           className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground tabular-nums transition-colors duration-150 hover:bg-secondary aria-expanded:bg-secondary', className)}
-          title="Plan usage"
+          title={`Plan usage of ${own.provider.name}`}
           aria-label={fullest && current ? `Plan usage of ${current.profile}: ${Math.round(fullest.utilization)}%, ${nameOf(fullest)}` : 'Plan usage'}
           data-testid="plan-ring"
         >
-          <Ring pct={fullest?.utilization ?? 0} color={strokeOf(fullest?.utilization ?? 0)} className="size-4.5" />
-          <span>
-            <span className={cn('font-medium', fullest && textOf(fullest.utilization))}>{fullest ? `${Math.round(fullest.utilization)}%` : '–'}</span>
-            {fullest && <span className="hidden sm:inline"> {nameOf(fullest)}</span>}
-          </span>
+          {!its && <own.provider.Mark className="size-3.5" label={null} />}
+          {fullest ? <LimitText limit={fullest} className="hidden sm:inline" /> : <Ring pct={0} color={strokeOf(0)} className="size-4.5" />}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={12} className="w-84 max-w-[calc(100vw-1.5rem)] gap-0 px-4 pt-1 pb-3.5" aria-label="Plan usage" data-testid="plan-table">
+      <PopoverContent align="end" collisionPadding={12} className="max-h-(--radix-popover-content-available-height) w-84 max-w-[calc(100vw-1.5rem)] gap-0 overflow-y-auto px-4 pt-1 pb-3.5" aria-label="Plan usage" data-testid="plan-table">
         <table className="w-full text-sm tabular-nums">
           <thead>
             <tr className="text-xs text-muted-foreground">
               <th scope="col" className="sr-only">
-                {features.limitsByModel ? 'Models' : 'Login'}
+                Login
               </th>
               {COLUMNS.map((c) => (
                 <th key={c.key} scope="col" className="py-2 text-right font-normal">
@@ -126,13 +157,25 @@ export function PlanUsage({ profile, model, className }: { /** none: the usual o
               ))}
             </tr>
           </thead>
-          <tbody>
-            {all.map((p) => (
-              <Login key={p.profile} plan={p} current={all.length > 1 && p === current ? (features.limitsByModel ? 'the limits of the open conversation' : 'the login of the open conversation') : undefined} />
-            ))}
-          </tbody>
+          {all.map(({ provider: { id, name, Mark, features }, plans: of }) => (
+            <tbody key={id} data-agent={id}>
+              {all.length > 1 && (
+                <tr className="border-t">
+                  <th scope="rowgroup" colSpan={COLUMNS.length + 1} className="pt-3 pb-1 text-left text-xs font-medium text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <Mark className="size-3.5" label={null} />
+                      {name}
+                    </span>
+                  </th>
+                </tr>
+              )}
+              {of.map((p) => (
+                <Login key={p.profile} plan={p} first={all.length > 1 && p === of[0]} current={marks && p === current ? (features.limitsByModel ? 'the limits of the open conversation' : 'the login of the open conversation') : undefined} />
+              ))}
+            </tbody>
+          ))}
         </table>
-        <p className="border-t pt-2.5 text-xs text-muted-foreground">Used so far, and when it starts over.{all.length > 1 && ` The green dot marks the ${features.limitsByModel ? 'limits' : 'login'} of the open conversation.`}</p>
+        <p className="border-t pt-2.5 text-xs text-muted-foreground">Used so far, and when it starts over.{marks && ` The green dot marks the ${limitsByModel ? 'limits' : 'login'} of the open conversation.`}</p>
       </PopoverContent>
     </Popover>
   )

@@ -18,7 +18,7 @@ test('saved prompts go into the message box with a click or a key', async ({ pag
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'New session' }).first().click()
-  await page.getByRole('button', { name: 'Start session' }).click()
+  await page.getByTestId('start').click()
   const box = page.getByRole('textbox', { name: 'Message Claude' })
   await expect(box).toBeFocused()
   await menu.click()

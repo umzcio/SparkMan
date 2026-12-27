@@ -27,8 +27,3 @@ export function AntigravityMark({ className, label = 'Antigravity', mono = false
     </svg>
   )
 }
-
-/** Rail/menu icon. */
-export function AntigravityIcon({ className }: { className?: string }) {
-  return <AntigravityMark mono label={null} className={cn('size-4', className)} />
-}

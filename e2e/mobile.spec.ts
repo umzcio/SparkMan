@@ -35,7 +35,7 @@ test('no page scrolls sideways on a phone', async ({ page }) => {
 test('the agent page shows one pane at a time on a phone', async ({ page }) => {
   await page.goto('/claude')
   await page.getByRole('button', { name: 'New session' }).first().click()
-  await page.getByRole('button', { name: 'Start session' }).click()
+  await page.getByTestId('start').click()
   const box = page.getByRole('textbox', { name: 'Message Claude' })
   await expect(box).toBeInViewport()
   await expect(page.getByTestId('session-item').first()).toBeHidden()

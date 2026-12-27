@@ -201,8 +201,8 @@ describe('Terminals', () => {
     })
 
     it('says how it should run, whatever its name and folders are called', async () => {
-      const s = await begin({ mode: 'plan', profile: 'claude-work', name: "it's $(new)", options: { effort: 'high', fallbackModel: 'sonnet', additionalDirectories: ['/srv/a b', '/srv/c'] } })
-      expect(typed()).toBe(`CLAUDE_CONFIG_DIR='${path.join(home, '.claude-work')}' claude --session-id ${s.id} --name 'it'\\''s $(new)' --permission-mode plan --effort high --fallback-model sonnet --add-dir '/srv/a b' '/srv/c'`)
+      const s = await begin({ mode: 'plan', profile: 'claude-work', name: "it's $(new)", model: 'opus[1m]', options: { effort: 'high', fallbackModel: 'sonnet', additionalDirectories: ['/srv/a b', '/srv/c'] } })
+      expect(typed()).toBe(`CLAUDE_CONFIG_DIR='${path.join(home, '.claude-work')}' claude --session-id ${s.id} --name 'it'\\''s $(new)' --permission-mode plan --model 'opus[1m]' --effort high --fallback-model sonnet --add-dir '/srv/a b' '/srv/c'`)
       expect(tmuxCalls.find((c) => c[0] === 'new-session')).toEqual(expect.arrayContaining(['-s', 'it-s-new', '-c', '/srv/docs']))
       expect(s).toMatchObject({ title: "it's $(new)", profile: 'claude-work', cwd: '/srv/docs', tmux: { session: 'it-s-new', pane: '%9' }, state: 'working', starting: true })
     })

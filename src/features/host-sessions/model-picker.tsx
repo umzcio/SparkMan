@@ -1,5 +1,4 @@
-import { ChevronDown } from 'lucide-react'
-import { useState, type ComponentType } from 'react'
+import type { ComponentType } from 'react'
 import type { Effort, ModelOption } from '@/host-sessions/protocol'
 import { AntigravityMark } from '@/components/antigravity-mark'
 import { BrandMark } from '@/components/brand-mark'
@@ -7,8 +6,6 @@ import { ClaudeMark } from '@/components/claude-mark'
 import { GeminiMark } from '@/components/gemini-mark'
 import { OllamaMark } from '@/components/ollama-mark'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 
 const EFFORT_NAMES: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'xHigh', max: 'Max' }
@@ -90,47 +87,3 @@ export function LevelPicker({ name, levels, value, disabled = false, onChange }:
 
 /** What it thinks with: as picked, or as it does by itself. */
 export const levelOf = (model: ModelOption, picked: string | null) => (model.supportedEffortLevels?.length ? (picked ?? model.defaultEffort ?? null) : null)
-
-/** The field in a form that opens the same list. */
-export function ModelField({ id, models, problem, model, effort, onModel, onEffort }: { id: string; /** left out while they are looked up */ models?: ModelOption[]; /** why they can't be */ problem?: string; model: ModelOption | undefined; effort: Effort | null; onModel: (model: string) => void; onEffort: (effort: Effort) => void }) {
-  const [open, setOpen] = useState(false)
-  const coarse = useCoarsePointer()
-  const levels = model?.supportedEffortLevels ?? []
-  const level = model && levelOf(model, effort)
-  return (
-    // a list in a dialog only scrolls when it is modal, too
-    <Popover open={open} onOpenChange={setOpen} modal>
-      <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          disabled={!models?.length}
-          className="flex w-full items-center gap-3 rounded-lg border border-input bg-transparent px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block wrap-anywhere">{model?.displayName ?? (problem ?? (models ? 'No model is being served right now' : 'Looking up the models…'))}</span>
-            {model?.from && <span className="block text-xs text-muted-foreground">{[FROM[model.from], ...(level ? [`Thinking: ${effortName(level)}`] : [])].join(' · ')}</span>}
-          </span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={12} className="max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) gap-0 p-1.5" data-testid="model-choices" onOpenAutoFocus={(e) => coarse && e.preventDefault()}>
-        <ModelList
-          models={models ?? []}
-          current={model}
-          onPick={(m) => {
-            setOpen(false)
-            onModel(m.value)
-          }}
-        />
-        {levels.length > 0 && (
-          <div className="shrink-0 border-t px-2.5 pt-2.5 pb-1.5">
-            <LevelPicker name="Thinking" levels={levels} value={level ?? null} onChange={onEffort} />
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
-  )
-}

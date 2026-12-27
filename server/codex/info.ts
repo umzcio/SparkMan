@@ -1,4 +1,4 @@
-import type { Capabilities, ContextUsage, Effort, McpServerInfo, PlanOfLogin, PlanUsage, PluginInfo } from '../../src/host-sessions/protocol.ts'
+import type { Capabilities, ContextUsage, Effort, McpServerInfo, ModelOption, PlanOfLogin, PlanUsage, PluginInfo } from '../../src/host-sessions/protocol.ts'
 import { toCommands } from './commands.ts'
 import type { Account, McpServerStatus, Model, PluginMarketplaceEntry, RateLimitSnapshot, RateLimitWindow, SkillMetadata, ThreadTokenUsage } from './types.ts'
 
@@ -6,19 +6,23 @@ import type { Account, McpServerStatus, Model, PluginMarketplaceEntry, RateLimit
 
 const EFFORTS = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max'])
 
+export const toModels = (models: Model[], usual?: string): ModelOption[] =>
+  models
+    .filter((m) => !m.hidden)
+    .map((m) => ({
+      value: m.model,
+      displayName: m.displayName,
+      description: m.description,
+      ...(m.model === usual ? { usual: true } : {}),
+      supportedEffortLevels: m.supportedReasoningEfforts.map((e) => e.reasoningEffort).filter((e): e is Effort => EFFORTS.has(e)),
+    }))
+
 export function toCapabilities(models: Model[], account: Account | null, skills: SkillMetadata[]): Capabilities {
   return {
     commands: toCommands(skills),
     terminalCommands: [],
     skills: skills.map((s) => s.name),
-    models: models
-      .filter((m) => !m.hidden)
-      .map((m) => ({
-        value: m.model,
-        displayName: m.displayName,
-        description: m.description,
-        supportedEffortLevels: m.supportedReasoningEfforts.map((e) => e.reasoningEffort).filter((e): e is Effort => EFFORTS.has(e)),
-      })),
+    models: toModels(models),
     agents: [],
     account: account
       ? account.type === 'chatgpt'

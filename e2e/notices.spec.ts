@@ -53,7 +53,7 @@ test('an answer calls somebody who isn’t looking, a click leads to it, and a s
 
   // a click leads to it, without loading the page anew
   await page.evaluate((tag) => (window as unknown as { shown: Array<{ tag?: string; it: Notification }> }).shown.find((s) => s.tag === tag)?.it.onclick?.(new Event('click')), `session:${id}`)
-  await expect(page).toHaveURL(new RegExp(`/claude\\?session=${id}`))
+  await expect(page).toHaveURL(new RegExp(`/sparkcode\\?session=${id}`))
   await expect(page.getByTestId('user-message')).toContainText('capital of Montana')
   expect((await shownFor(page, id))[0].closed).toBe(true)
   await page.getByTestId('permission-card').getByRole('button', { name: 'Approve' }).click()

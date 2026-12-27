@@ -186,7 +186,7 @@ describe('sessions in SparkMan', () => {
   let tasks: number
   const start = () => {
     tasks = 0
-    const on = ownSessions('/claude', notices, () => tasks)
+    const on = ownSessions(notices, () => tasks)
     let seq = 0
     return (...events: AgentEvent[]) => events.forEach((event) => on(s, { seq: ++seq, ts: now, event }))
   }

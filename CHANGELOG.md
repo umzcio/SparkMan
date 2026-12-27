@@ -13,6 +13,15 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- **SparkCode**, one page for all coding agents, takes the place of the pages Claude, Codex, omp and Antigravity. All their
+  sessions are in one list, **by project, by host or by time**, and the logos at the top leave only the agents you want to
+  see. Conversations of different agents can stand **side by side**. Everything the four pages could do is there, and links
+  to them lead to the same conversation as before.
+- SparkCode: a new **New session** window. It starts with your **first message**, finds **any folder** of the host by name or
+  path, and lets you set agent, login, model, thinking and permissions before the start, for Claude and Codex as well.
+  **Ask several at once** gives one task to several agents, side by side. In tmux, Claude gets the message as soon as it is
+  up. API: `GET /api/folders?like=`, `POST /api/folders/there`, `GET /api/claude/models?profile=`, `GET /api/codex/models`,
+  `model` and `first` in `POST /api/claude/terminals`.
 - **Antigravity**, a page for Google's coding agent beside Claude, Codex and omp, run by its own CLI (`agy`) with the
   login it has on the host: approvals, questions, edits as diffs, the modes Default, Accept edits and Plan, the models of
   your Google plan with how hard they think, its commands and your skills in the `/` menu, pictures and files, and what is

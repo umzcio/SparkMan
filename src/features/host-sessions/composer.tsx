@@ -51,6 +51,39 @@ export function SessionBar({ children }: { children: ReactNode }) {
   )
 }
 
+/** The pictures and files that go along with a message. */
+export function AttachmentList({ attachments }: { attachments: Attachments }) {
+  const { items } = attachments
+  if (items.length === 0) return null
+  return (
+    <div className="flex flex-wrap gap-2 px-3 pt-3" data-testid="attachments">
+      {items.map((a) => (
+        <div key={a.id} className="enter-pop relative flex h-14 max-w-56 items-center overflow-hidden rounded-md border" title={a.name}>
+          {a.kind === 'image' ? (
+            <img src={a.url} alt={a.name} className="size-14 object-cover" />
+          ) : (
+            <span className="flex min-w-0 items-center gap-2 py-1 pr-8 pl-2.5 text-xs">
+              <FileText className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <span className="block truncate">{a.name}</span>
+                <span className="block text-muted-foreground">{formatBytes(a.size)}</span>
+              </span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => attachments.remove(a.id)}
+            className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground"
+            aria-label={`Remove ${a.name}`}
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 const NONE: string[] = []
 
 /** Whether a box that comes on screen gets the keyboard: not the one beside the conversation somebody is in. */
@@ -256,33 +289,7 @@ export function Composer({
             e.target.value = ''
           }}
         />
-        {items.length > 0 && !small && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3" data-testid="attachments">
-            {items.map((a) => (
-              <div key={a.id} className="enter-pop relative flex h-14 max-w-56 items-center overflow-hidden rounded-md border" title={a.name}>
-                {a.kind === 'image' ? (
-                  <img src={a.url} alt={a.name} className="size-14 object-cover" />
-                ) : (
-                  <span className="flex min-w-0 items-center gap-2 py-1 pr-8 pl-2.5 text-xs">
-                    <FileText className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0">
-                      <span className="block truncate">{a.name}</span>
-                      <span className="block text-muted-foreground">{formatBytes(a.size)}</span>
-                    </span>
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => attachments.remove(a.id)}
-                  className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground"
-                  aria-label={`Remove ${a.name}`}
-                >
-                  <X className="size-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        {!small && <AttachmentList attachments={attachments} />}
         <textarea
           ref={box}
           value={text}

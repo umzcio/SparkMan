@@ -21,8 +21,3 @@ export function OmpMark({ className, label = 'omp', mono = false }: { className?
     </svg>
   )
 }
-
-/** Rail/menu icon. */
-export function OmpIcon({ className }: { className?: string }) {
-  return <OmpMark mono label={null} className={cn('size-4', className)} />
-}

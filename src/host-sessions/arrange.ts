@@ -1,7 +1,11 @@
 import type { PastSession, SessionLine, SessionSummary, TerminalSession } from './protocol'
 
+/** The coding agents SparkMan drives. */
+export type AgentId = 'claude' | 'codex' | 'omp' | 'antigravity'
+
 /** One session in the list, wherever it runs. */
 export interface Row {
+  agent: AgentId
   id: string
   title: string
   cwd: string
@@ -27,11 +31,12 @@ export interface Row {
 
 const marks = (s: TerminalSession | SessionSummary | PastSession) => ({ ...(s.line ? { line: s.line } : {}), unread: s.unread === true, pinned: s.pinned === true, hidden: s.hidden === true })
 
-export function toRows(terminals: TerminalSession[], own: SessionSummary[], past: PastSession[]): Row[] {
+export function toRows(agent: AgentId, terminals: TerminalSession[], own: SessionSummary[], past: PastSession[]): Row[] {
   const rows = [
     ...terminals.map(
       (s): Row => ({
         ...marks(s),
+        agent,
         id: s.id,
         title: s.title,
         cwd: s.cwd,
@@ -48,6 +53,7 @@ export function toRows(terminals: TerminalSession[], own: SessionSummary[], past
     ...own.map(
       (s): Row => ({
         ...marks(s),
+        agent,
         id: s.id,
         title: s.title,
         cwd: s.cwd,
@@ -62,7 +68,7 @@ export function toRows(terminals: TerminalSession[], own: SessionSummary[], past
         fork: s.forkedFrom !== undefined,
       }),
     ),
-    ...past.map((s): Row => ({ ...marks(s), id: s.id, title: s.title, cwd: s.cwd, profile: s.profile, where: 'ended', state: 'recent', busy: false, at: s.updatedAt, agents: 0, fork: false })),
+    ...past.map((s): Row => ({ ...marks(s), agent, id: s.id, title: s.title, cwd: s.cwd, profile: s.profile, where: 'ended', state: 'recent', busy: false, at: s.updatedAt, agents: 0, fork: false })),
   ]
   // one that is on its way from one of the lists to another can be in both
   const seen = new Set<string>()
@@ -70,7 +76,7 @@ export function toRows(terminals: TerminalSession[], own: SessionSummary[], past
 }
 
 /** So many of those that nothing happens in, before somebody asks for more. */
-export const FEW = 10
+export const FEW = 20
 
 export interface Arranged {
   needs: Row[]
@@ -83,7 +89,7 @@ export interface Arranged {
 }
 
 const says = (r: Row, words: string[]) => {
-  const all = [r.title, r.line?.text, r.cwd, r.profile, r.tmux].join(' ').toLowerCase()
+  const all = [r.title, r.line?.text, r.cwd, r.profile, r.tmux, r.agent].join(' ').toLowerCase()
   return words.every((w) => all.includes(w))
 }
 
@@ -103,6 +109,31 @@ export function arrange(rows: Row[], { find = '', all = false, hidden = false, o
     older: there.length - recent.length,
     hidden: rows.filter((r) => r.state === 'recent' && r.hidden).length,
   }
+}
+
+export const SORTS = ['project', 'host', 'time'] as const
+export type SortBy = (typeof SORTS)[number]
+
+export interface Group {
+  key: string
+  title: string
+  rows: Row[]
+}
+
+export const folderName = (cwd: string): string => cwd.split('/').filter(Boolean).at(-1) ?? cwd
+
+/** Those that nothing happens in, under headings: the project or host with the latest one first. */
+export function grouped(recent: Row[], by: SortBy, host = 'This host'): Group[] {
+  if (by === 'time') return [{ key: 'recent', title: 'Recent', rows: recent }]
+  const pinned = recent.filter((r) => r.pinned)
+  const rest = recent.filter((r) => !r.pinned)
+  const folders = new Map<string, Row[]>()
+  for (const r of rest) folders.set(r.cwd, [...(folders.get(r.cwd) ?? []), r])
+  const names = [...folders.keys()].map(folderName)
+  // two folders by the same name: where they are tells them apart
+  const titleOf = (cwd: string) => (names.filter((n) => n === folderName(cwd)).length > 1 ? cwd : folderName(cwd))
+  const groups = by === 'host' ? [{ key: 'host', title: host, rows: rest }] : [...folders].map(([cwd, rows]) => ({ key: cwd, title: titleOf(cwd), rows }))
+  return [{ key: 'pinned', title: 'Pinned', rows: pinned }, ...groups].filter((g) => g.rows.length > 0)
 }
 
 /** "now", "7m", "2h", "3d": how long ago, in as little room as there is. */

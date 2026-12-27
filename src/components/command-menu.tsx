@@ -52,7 +52,7 @@ export function CommandMenu() {
           <CommandEmpty>No results.</CommandEmpty>
           <CommandGroup heading="Pages">
             {NAV_GROUPS.flatMap((g) => g.items).map((item) => (
-              <CommandItem key={item.to} value={`page ${item.label}`} onSelect={() => run(() => void navigate({ to: item.to }))}>
+              <CommandItem key={item.to} value={`page ${item.label}`} keywords={item.also?.split(' ')} onSelect={() => run(() => void navigate({ to: item.to }))}>
                 <item.icon />
                 {item.label}
               </CommandItem>

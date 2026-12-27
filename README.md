@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Fleet console for the DGX Spark / GB10 rack.</strong><br />
   One front door for AI coding agents, plus telemetry, logs, alerts, staged updates, benchmarks —<br />
-  and Claude Code and Codex running on the host, in the browser.
+  and Claude Code, Codex, omp and Antigravity running on the host, together on one page.
 </p>
 
 <p align="center">
@@ -46,7 +46,7 @@
 | **Benchmarks** | Decode (any temperature, thinking on or off), prefill, quality (GSM8K, MMLU, …) and tool-calling benches after [sparkDash](https://github.com/MiaAI-Lab/sparkDash). Benches a node, a tensor-parallel group through its head, or every copy of a model through the gateway with a per-copy breakdown. Quality runs with the same questions and scoring compare with a McNemar test. |
 | **Observe** | Log explorer across journald, gateway, engines and kernel (NVRM Xid), with a histogram and incident bands; alert rules whose limits you set, and incidents with timelines; **Jobs**, the long commands started on the host (engine builds, bench runs, quality suites): how far each is, how long it has left, its log as it is written, and a searchable history. |
 | **Maintain** | DGX OS, apt and firmware updates rolled out ring by ring with approval; settings. |
-| **Claude, Codex, omp & Antigravity** | Claude Code (Agent SDK), OpenAI Codex (`codex app-server`), omp (with the models you serve yourself) and Google Antigravity (`agy acp`) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, attachments, rewind and fork. Claude Code sessions in terminals can be watched and taken over, and subagents read along with. |
+| **SparkCode** | One page for the coding agents: Claude Code (Agent SDK), OpenAI Codex (`codex app-server`), omp (with the models you serve yourself) and Google Antigravity (`agy acp`) running **on the SparkMan host**, with real permission modes and approvals, diffs, questions, plans, models, context and plan limits, MCP, skills, Codex plugins, attachments, rewind and fork. Claude Code sessions in terminals can be watched and taken over, and subagents read along with. |
 
 Every page's subtitle is a live status line — open incidents, the hottest node, errors in the last hour, nodes needing updates — instead of a description.
 
@@ -157,7 +157,7 @@ More in [`docs/screenshots`](docs/screenshots) (every page, light and dark).
 simulator.
 Areas without a backend show **Not connected yet** rather than simulated data.
 
-The **Claude**, **Codex**, **omp** and **Antigravity** pages drive the agents installed on the SparkMan host.
+The **SparkCode** page drives the agents installed on the SparkMan host.
 
 ## Run locally
 
@@ -166,7 +166,7 @@ Node 22+ and pnpm 10.
 ```bash
 pnpm install
 pnpm dev          # UI on http://localhost:5173
-pnpm server       # host agents (Claude, Codex, omp, Antigravity) on 127.0.0.1:4100 — Vite proxies /api/claude, /api/codex, /api/omp, /api/antigravity and /api/prompts
+pnpm server       # host agents (Claude, Codex, omp, Antigravity) on 127.0.0.1:4100 — Vite proxies /api/folders, /api/claude, /api/codex, /api/omp, /api/antigravity and /api/prompts
 pnpm server:fake  # scripted agents for UI work, no tokens spent
 ```
 
@@ -274,11 +274,13 @@ a fixed capability suite per model) and how two results are compared item by ite
 - `spark-05` runs hot (an ongoing thermal incident) and one of the Dells has a pending reboot.
 - **Settings → Simulator** takes a node offline, disconnects the Pico or stalls a fan, or injects gateway 5xx errors, an Xid storm or failing API requests. State is in memory and resets on reload.
 
-## Claude and Codex on the host
+## SparkCode: Claude, Codex, omp and Antigravity on the host
 
+- **One list for all agents.** SparkCode shows the sessions of every agent that is installed, each with its agent's logo. The button beside the logos sorts them by project (the folder they run in), by host or by time; those that need you and those at work stay on top either way. A click on a logo leaves only that agent's sessions in the list. The browser keeps both. Conversations of different agents can stand side by side. Links to the pages `/claude`, `/codex`, `/omp` and `/antigravity` lead here.
+- **New session** asks what to do first and starts with that message, or blank. Any folder of the host can be found by name or typed as a path. The agent, its login, model, how hard it thinks, and what it may do without asking are set below the message, and each agent keeps what you picked last. *Ask several at once* gives the same task to several agents, side by side; they start in the mode in which each asks before it changes something. In tmux, Claude gets the message as soon as it is up, also when it asks about the folder first.
 - **Claude** uses the Claude Agent SDK with the host's Claude Code login, settings and `CLAUDE.md` files. Permission modes as in the CLI (Default, Accept edits, Plan, Auto, Don't ask, Bypass); `/` commands and skills; model, effort, thinking and context controls; MCP, subagents, background tasks; question and plan-approval cards, and the forms MCP servers ask for; *Don't ask again* saves what it allows where the terminal does, in the folder's `.claude/settings.local.json`; long commands and subagents can go on in the background; rewind files and fork sessions. Sessions started here can look up the Sparks, models, jobs, temperatures and logs in SparkMan with five tools that only read (what log lines say goes to Claude like any other text; keys and passwords are masked where they can be recognized). New sessions can have a fallback model, a token budget and a sandbox for commands. On Linux the sandbox needs `bwrap` and `socat`, and Ubuntu needs [one more step](docs/claude-sandbox.md); the page says what is in the way.
 - **Sessions in terminals.** Claude Code sessions running in a terminal of the same user are listed too, and can be read along with, live, from Claude Code's own transcripts. One in tmux can also be written to: messages, files, answers to its questions and Stop go into its tmux window as if typed there, so the same Claude serves the terminal and the page, whichever login it runs as. What somebody left half-written in the window comes back after the message. A session outside tmux can only be taken over: that ends it in its terminal (at once, or when Claude is done) and resumes it here. A new session can start in tmux right away: *New session* asks where it should run, and what Claude Code asks before it is up, such as whether to trust the folder, can be answered on the page. *To tmux* moves a session started here into a tmux window. For both, tmux has to be running already. A session here ends its current turn when SparkMan restarts, one in tmux doesn't. The row below the message box shows the model, effort, permission mode and context of the session. Model and effort can be changed there, for that session only: SparkMan picks them in the list `/model` opens in the tmux window. The permission mode can be changed as well, by pressing Shift+Tab there; Bypass can only be set in the terminal. A new effort counts from your next message. A `/` lists the commands and skills the session has, and what they open in the window shows up here with its keys. Pictures Claude looked at are shown small below its steps. Sessions that ended are listed, too, from the same transcripts, and can be resumed here or in tmux as long as their folder is there.
-- **The list of sessions** (Claude and Codex) has those that need you on top, then those at work, then the rest, each with what it asks, does or said last. A green dot means there is an answer nobody has seen here yet. Right-click a session, or hold it on a phone, to rename, pin or hide it. Renaming one in tmux types `/rename` there; for one that ended it adds the same line to its transcript that `/rename` would. Sessions in a terminal outside tmux can't be renamed from here. Pins, hidden sessions and what was seen are kept in `marks.json` in the data folder, for everybody who uses the page.
+- **The list of sessions** has those that need you on top, then those at work, then the rest, each with what it asks, does or said last. A green dot means there is an answer nobody has seen here yet. Right-click a session, or hold it on a phone, to rename, pin or hide it. Renaming one in tmux types `/rename` there; for one that ended it adds the same line to its transcript that `/rename` would. Sessions in a terminal outside tmux can't be renamed from here. Pins, hidden sessions and what was seen are kept in `marks.json` in the data folder, for everybody who uses the page.
 - **Plan usage** (Claude): the ring at the top shows the fullest limit of the login the open conversation runs as; click it for the limits of all logins. SparkMan asks Claude Code for that at most every 5 minutes while the page is open, and again when you click. No message is sent, and nothing counts against a limit. Claude Code calls this interface experimental: if it goes away, so does the ring.
 - **SparkMan's tools in terminals.** `pnpm claude:tools on` gives the same five tools to the Claude Code sessions people run in terminals on the host, in tmux or not. Run it once, as the user SparkMan runs as; it puts an MCP server `sparkman-fleet` into the settings of every Claude login on the host, and lets the five tools run without asking. New sessions have them from then on; type `/reload-plugins` in one that is running. `pnpm claude:tools status` says which logins have them, `off` takes them out again. They are answered on `127.0.0.1` only, for programs that have the key in SparkMan's data folder, which only that user can read. After signing in to another login, run `on` again.
 - **Explain** on an incident (Alerts, and the incident's details on the Logs page) starts a Claude session that looks up what was behind it and answers in a few lines. It runs as the first login in the list, only when somebody clicks, and has the five lookups and nothing else: no commands, no files, no other MCP servers, and no hooks or `CLAUDE.md` of the host. What the incident and the logs say goes to Claude. Moved to tmux, it becomes a session like any other. Without the lookups (`SPARKMAN_CLAUDE_TOOLS=0`) there is no Explain.
@@ -332,7 +334,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_DATA_DIR` | `~/.sparkman/host-sessions` | Session index and event logs (Codex sessions in `codex/`, omp's in `omp/`, Antigravity's in `antigravity/` inside it) |
 | `SPARKMAN_CODEX_BIN` | `codex` on PATH | Codex CLI to run as `codex app-server` |
 | `SPARKMAN_CODEX_MODEL` | Codex's default | Model for new Codex threads |
-| `SPARKMAN_CODEX` | (on) | `0` hides the Codex page |
+| `SPARKMAN_CODEX` | (on) | `0` turns Codex off |
 | `SPARKMAN_CODEX_SOCKET` | (none) | Where Codex's own service listens; without it SparkMan runs `codex app-server` itself, and Codex sessions can't be opened in tmux, and those in terminals aren't noticed. `deploy/install.sh` sets it to `~/.codex/app-server-control/app-server-control.sock` |
 | `SPARKMAN_OMP_BIN` | `omp` on PATH | omp to run as `omp --mode rpc` |
 | `SPARKMAN_OMP_OLLAMA` | (empty) | Address of an Ollama server whose models omp may use, such as `http://127.0.0.1:11434` |

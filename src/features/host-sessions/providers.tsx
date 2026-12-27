@@ -1,4 +1,5 @@
 import { createContext, useContext, type ComponentType } from 'react'
+import type { AgentId } from '@/host-sessions/arrange'
 import { antigravityApi, claudeApi, codexApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
 import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
 import { AntigravityMark } from '@/components/antigravity-mark'
@@ -8,7 +9,7 @@ import { OmpMark } from '@/components/omp-mark'
 
 /** Everything that differs between the host agents the chat UI drives. */
 export interface AgentProvider {
-  id: 'claude' | 'codex' | 'omp' | 'antigravity'
+  id: AgentId
   name: string
   /** the program itself, by its whole name */
   program: string
@@ -24,6 +25,8 @@ export interface AgentProvider {
   optInConfirm?: { title: string; body: string; action: string }
   /** mode for new sessions */
   defaultMode: HostMode
+  /** the one that asks before it changes anything, for several in the same folder */
+  asksMode: HostMode
   features: {
     /** dollar cost per turn (Codex on a ChatGPT plan reports tokens instead) */
     cost: boolean
@@ -87,6 +90,7 @@ export const CLAUDE: AgentProvider = {
     action: 'Enable bypass',
   },
   defaultMode: 'default',
+  asksMode: 'default',
   features: { cost: true, rewind: true, fork: true, plugins: false, tasks: true, manageTasks: true, mcp: true, account: true, picksModel: false, commands: true, approveForSession: false, budget: true, additionalDirectories: true, tokenBudget: true, fallbackModel: true, sandbox: true, profiles: true, terminals: true, movesToTmux: true, planUsage: true, limitsByModel: false },
   setupHint: 'On the SparkMan host run pnpm server (or pnpm start), then reload.',
   reachable: 'Sessions in tmux can be written to from here.',
@@ -108,6 +112,7 @@ export const CODEX: AgentProvider = {
     action: 'Enable full access',
   },
   defaultMode: 'auto',
+  asksMode: 'read-only',
   features: { cost: false, rewind: false, fork: true, plugins: true, tasks: false, manageTasks: false, mcp: true, account: true, picksModel: false, commands: true, approveForSession: true, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: true, limitsByModel: false },
   setupHint: 'Install the Codex CLI on the SparkMan host (npm i -g @openai/codex), sign in with codex login, then restart the SparkMan server.',
   reachable: 'One started without --no-daemon and -c can be written to from here.',
@@ -130,6 +135,7 @@ export const OMP: AgentProvider = {
     action: 'Never ask',
   },
   defaultMode: 'ask',
+  asksMode: 'ask',
   features: { cost: false, rewind: false, fork: true, plugins: false, tasks: true, manageTasks: false, stopsTasks: true, mcp: false, account: false, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: false, limitsByModel: false },
   setupHint: 'Install omp on the SparkMan host (omp.sh), then restart the SparkMan server. It needs no login: it uses the models the gateway serves.',
   reachable: 'After pnpm omp:share on, the ones you start can be written to from here.',
@@ -145,10 +151,15 @@ export const ANTIGRAVITY: AgentProvider = {
   api: antigravityApi,
   modes: ANTIGRAVITY_MODES,
   defaultMode: 'default',
+  asksMode: 'default',
   features: { cost: false, rewind: false, fork: false, plugins: false, tasks: true, manageTasks: false, mcp: false, account: true, picksModel: true, commands: true, approveForSession: false, budget: false, additionalDirectories: false, tokenBudget: false, fallbackModel: false, sandbox: false, profiles: false, terminals: true, movesToTmux: false, planUsage: true, limitsByModel: true },
   setupHint: 'Install the Antigravity CLI on the SparkMan host (antigravity.google), sign in with agy login, then restart the SparkMan server.',
   reachable: 'Sessions in tmux can be written to from here.',
 }
+
+/** In this order everywhere. */
+export const PROVIDERS = [CLAUDE, CODEX, OMP, ANTIGRAVITY]
+export const providerOf = (id: AgentId): AgentProvider => PROVIDERS.find((p) => p.id === id)!
 
 const ProviderContext = createContext<AgentProvider>(CLAUDE)
 

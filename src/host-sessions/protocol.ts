@@ -305,6 +305,10 @@ export interface TerminalSession extends Listed {
   taking: boolean
   /** started from here a moment ago: Claude Code isn't up yet, or asks something first, such as whether to trust the folder */
   starting?: boolean
+  /** what it is told as soon as it is up */
+  first?: string
+  /** why it couldn't be told */
+  firstFailed?: string
 }
 
 /** A Claude Code session that isn't running: what Claude Code's history on the host still has of it. */
@@ -411,7 +415,7 @@ export interface CreateSessionBody {
   options?: SessionOptions
   /** Claude: the login to run as */
   profile?: string
-  /** omp and Antigravity: the model to start with */
+  /** the model to start with; Claude and Codex have one of their own without it */
   model?: string
   /** Codex, omp and Antigravity: open it in a tmux session of its own as well, by this name or the folder's */
   tmux?: { name?: string }
@@ -423,6 +427,9 @@ export interface StartInTmuxBody extends Pick<CreateSessionBody, 'cwd' | 'mode' 
   options?: Pick<SessionOptions, 'effort' | 'fallbackModel' | 'additionalDirectories'>
   /** of the tmux session and of the conversation; without one, the folder's */
   name?: string
+  model?: string
+  /** what it is told as soon as it is up, also when it asks something before that */
+  first?: SendMessageBody
 }
 
 export interface SendMessageBody {
@@ -461,6 +468,8 @@ export interface ModelOption {
   /** the model a short name such as `opus` stands for */
   resolved?: string
   supportedEffortLevels?: Effort[]
+  /** what a new session starts with when nobody picked one */
+  usual?: boolean
   /** how hard it thinks when nobody picked anything */
   defaultEffort?: Effort
   /** the group it is listed in: who serves it here, or whose it is */
@@ -601,6 +610,13 @@ export interface ForkBody {
   atUuid: string
 }
 
+/** The machine the agents run on. */
+export interface HostInfo {
+  name: string
+  /** its system by its short name: `ubuntu`, `debian`, `macos` */
+  os: string
+}
+
 export interface HealthResponse {
   ok: true
   user: string | null
@@ -615,6 +631,7 @@ export interface HealthResponse {
   sandboxOff?: string
   /** Claude: they can, but the administrator should look at this */
   sandboxNote?: string
+  host?: HostInfo
 }
 
 export const isClaudeMode = (v: unknown): v is ClaudeMode => CLAUDE_MODES.some((m) => m.value === v)

@@ -80,7 +80,7 @@ test('Claude explains an incident, and can only look things up for that', async 
   await page.goto('/alerts')
   const row = page.getByTestId('incident-row').filter({ hasText: 'Xid 31 on spark-05' })
   await row.getByRole('button', { name: /^Explain / }).click()
-  await expect(page).toHaveURL(/\/claude\?session=/)
+  await expect(page).toHaveURL(/\/sparkcode\?session=/)
   await expect(page.getByTestId('user-message')).toContainText('Explain: Xid 31 on spark-05')
   await expect(page.getByTestId('assistant-message').last()).toContainText('its logs show no errors')
   await expect(page.getByTestId('lookup-only')).toHaveText('Lookups only')
@@ -94,7 +94,7 @@ test('Claude explains an incident, and can only look things up for that', async 
   const explain = page.getByRole('dialog').getByRole('button', { name: /^Explain / })
   await explain.focus()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/\/claude\?session=/)
+  await expect(page).toHaveURL(/\/sparkcode\?session=/)
   await expect(page.getByTestId('user-message')).toContainText('Xid 31 on spark-05')
 })
 

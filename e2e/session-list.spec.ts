@@ -16,6 +16,9 @@ const start = async (page: Page, text: string, options: object = { mode: 'dontAs
   return id
 }
 
+/** the latest first, without headings */
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('sparkman.session-list.view', JSON.stringify({ sort: 'time', ...JSON.parse(localStorage.getItem('sparkman.session-list.view') ?? '{}') }))))
+
 test('the list goes by what the sessions do, and says what that is', async ({ page }) => {
   await page.goto('/claude')
   const suite = group(page, 'Working').locator('[data-session]').filter({ hasText: 'nightly-suite' })
@@ -137,10 +140,13 @@ test('plan usage is that of the login of the open conversation, and one click sh
   await expect(page.getByTestId('plan-table').getByRole('img')).toHaveCount(1)
 })
 
-test('omp has the same list, without plan usage', async ({ page }) => {
+test('a link to the page an agent had leads to its sessions', async ({ page }) => {
   await page.goto('/omp')
-  await expect(find(page)).toBeVisible()
-  await expect(page.getByTestId('plan-ring')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/sparkcode$/)
+  const filter = page.getByRole('group', { name: 'Agents in the list' })
+  await expect(filter.getByRole('button', { name: 'omp' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-session]').getByRole('img', { name: /omp/ }).first()).toBeVisible()
+  await expect(page.locator('[data-session]').getByRole('img', { name: /Claude/ })).toHaveCount(0)
 })
 
 test.describe('on a phone', () => {

@@ -87,7 +87,7 @@ test('what a command was and said can be copied, without the rest', async ({ pag
 
 test('the buttons stay out of sight until somebody points there', async ({ page }) => {
   await ask(page, 'Which disks are almost full?')
-  await page.getByRole('heading', { name: 'Claude' }).first().hover()
+  await page.getByRole('heading', { name: 'SparkCode' }).first().hover()
   const seen = () => page.getByTestId('transcript').getByRole('button', { name: /^Copy/ }).evaluateAll((all) => all.map((b) => getComputedStyle(b).opacity))
   await expect.poll(async () => new Set(await seen())).toEqual(new Set(['0']))
   await page.getByTestId('assistant-message').getByRole('table').hover()

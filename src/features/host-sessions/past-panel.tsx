@@ -11,14 +11,13 @@ import { formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
-import { useProvider } from './providers'
+import { useProvider, type AgentProvider } from './providers'
 import { OneLine, SmallBox } from './split-view'
 import { PastSubagents, SubagentPanel, useSubagents } from './subagents'
 import { Transcript } from './transcript'
 
 /** Sessions that ended; `changes` is whatever says that one may have come or gone. */
-export function usePast(enabled: boolean, changes: string) {
-  const { api, id } = useProvider()
+export function usePast({ api, id }: AgentProvider, enabled: boolean, changes: string) {
   return useQuery({ queryKey: [id, 'past', changes], queryFn: api.past, enabled, refetchInterval: 60_000, placeholderData: (before: PastSession[] | undefined) => before })
 }
 

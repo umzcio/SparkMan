@@ -70,7 +70,7 @@ export function watchTerminals(terminals: Pick<Terminals, 'states' | 'transcript
     let w = all.get(s.id)
     if (!w) all.set(s.id, (w = { turns: new Turns(), line: new Line(), tail: new Tail(), endedAt: 0, tool: null, asked: 0 }))
     const about = aboutSession(s.id)
-    const path = `/claude?session=${s.id}`
+    const path = `/sparkcode?session=${s.id}`
     const tell = (news: TurnNews | null, ts: number) => {
       if (news && now() - ts < NEWS_MS) notices.tell({ kind: news.kind, title: headline(s.title, news.kind), body: plain(news.text), path, about }, ts)
     }
@@ -121,13 +121,13 @@ export function watchTerminals(terminals: Pick<Terminals, 'states' | 'transcript
 }
 
 /** The same for the sessions that run in SparkMan, which say themselves what happens. */
-export function ownSessions(page: '/claude' | '/codex' | '/omp' | '/antigravity', notices: Notices, tasks: (id: string) => number, opts: { asksAfterMs?: number } = {}): (s: SessionSummary, env: EventEnvelope) => void {
+export function ownSessions(notices: Notices, tasks: (id: string) => number, opts: { asksAfterMs?: number } = {}): (s: SessionSummary, env: EventEnvelope) => void {
   const all = new Map<string, { turns: Turns; pending: Map<string, ReturnType<typeof setTimeout> | null> }>()
   return (s, { event: e }) => {
     let w = all.get(s.id)
     if (!w) all.set(s.id, (w = { turns: new Turns(), pending: new Map() }))
     const about = aboutSession(s.id)
-    const path = `${page}?session=${s.id}`
+    const path = `/sparkcode?session=${s.id}`
     const tell = (news: TurnNews | null) => news && notices.tell({ kind: news.kind, title: headline(s.title, news.kind), body: plain(news.text), path, about })
     const { pending, turns } = w
     if (e.kind === 'permission_request') {

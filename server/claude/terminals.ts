@@ -707,13 +707,14 @@ export class Terminals {
   }
 
   /** Start a new session in a tmux session of its own. It is in the list from now on, also while Claude Code asks something before it is up. */
-  async begin({ cwd, mode, profile, options = {}, name }: StartInTmuxBody & { cwd: string; mode: ClaudeMode; profile: string }): Promise<TerminalSession> {
+  async begin({ cwd, mode, profile, options = {}, name, model }: StartInTmuxBody & { cwd: string; mode: ClaudeMode; profile: string }): Promise<TerminalSession> {
     const id = randomUUID()
     const title = name || path.basename(cwd) || cwd
     const command = [
       `${this.command(profile)} --session-id ${id}`,
       ...(name ? [`--name ${quoted(name)}`] : []),
       modeFlag(mode),
+      ...(model ? [`--model ${quoted(model)}`] : []),
       ...(options.effort ? [`--effort ${options.effort}`] : []),
       ...(options.fallbackModel ? [`--fallback-model ${options.fallbackModel}`] : []),
       // takes all that follows it

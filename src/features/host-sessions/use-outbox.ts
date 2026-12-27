@@ -29,7 +29,7 @@ export function hasArrived(o: Pick<Outgoing, 'text' | 'after'>, view: Pick<Sessi
 }
 
 /** Shows what was sent right away, until the conversation has it; and sends one after the other. */
-export function useOutbox(session: string, view: SessionView | null, post: (text: string, attached: Attachment[]) => Promise<unknown>) {
+export function useOutbox(session: string, view: SessionView | null, post: (text: string, attached: Attachment[]) => Promise<unknown>, first?: string) {
   const [out, setOut] = useState<Outgoing[]>([])
   const count = useRef(0)
   const turn = useRef<Promise<unknown>>(Promise.resolve())
@@ -52,6 +52,10 @@ export function useOutbox(session: string, view: SessionView | null, post: (text
     [session, after, post],
   )
 
-  const sending = useMemo(() => out.filter((o) => o.session === session && !(view && hasArrived(o, view))), [out, session, view])
+  const sending = useMemo(() => {
+    // the host itself sends that one
+    const all = first === undefined ? out : [{ id: 0, session, text: first, attached: [], after: 0 }, ...out]
+    return all.filter((o) => o.session === session && !(view && hasArrived(o, view)))
+  }, [out, session, view, first])
   return { sending, send, sent: out.at(-1)?.id ?? 0 }
 }

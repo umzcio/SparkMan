@@ -318,3 +318,21 @@ describe('what goes over the network', () => {
     await res.body!.cancel()
   })
 })
+
+describe('folders for a new session', () => {
+  it('goes on what was typed, and takes only a list of paths', async () => {
+    mkdirSync(path.join(dir, 'garden', 'beds'), { recursive: true })
+    const app = makeApp()
+    const like = async (typed: string) => (await (await app.request(`/api/folders?like=${encodeURIComponent(typed)}`)).json()) as string[]
+    expect(await like(path.join(dir, 'gar'))).toEqual([path.join(dir, 'garden')])
+    expect(await like('garden')).toEqual([])
+    const there = (folders: unknown) => app.request('/api/folders/there', json({ folders }))
+    expect(await (await there([dir, '/no/such/place'])).json()).toEqual([dir])
+    for (const wrong of [undefined, 'x', ['garden'], [1], Array(201).fill('/')]) expect((await there(wrong)).status).toBe(400)
+  })
+
+  it('is not for strangers', async () => {
+    const res = await makeApp().request('/api/folders?like=/', { headers: { 'Tailscale-User-Login': 'eve@example.com' } })
+    expect(res.status).toBe(403)
+  })
+})

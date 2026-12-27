@@ -1,19 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
-import { modelLabel, type CreateSessionBody, type StartInTmuxBody, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
-import { arrange, toRows, type Row } from '@/host-sessions/arrange'
+import { modelLabel, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TmuxWindow } from '@/host-sessions/protocol'
+import { arrange, type AgentId } from '@/host-sessions/arrange'
 import { forgetDrafts } from '@/host-sessions/drafts'
 import { comeBack, keepView, type View } from '@/host-sessions/last-view'
+import { keepListView, useListView } from '@/host-sessions/list-view'
+import { SPARKCODE } from '@/host-sessions/old-pages'
 import { show } from '@/host-sessions/on-screen'
 import { sentTexts } from '@/host-sessions/reduce-events'
-import { boxes as boxesOf, even, fitted, goesInto, idsIn, instead, more, MOST, only, pixels, place, splits, without, type Side, type Tree } from '@/host-sessions/layout'
+import { boxes as boxesOf, even, fitted, goesInto, idsIn, instead, more, MOST, only, pixels, place, splits, usual, without, type Side, type Tree } from '@/host-sessions/layout'
 import { follow, look, order, toOpen, treeOf, type Open } from '@/host-sessions/split'
 import { useHostSession } from '@/host-sessions/use-host-session'
 import { PageBody, PageHeader } from '@/components/page-header'
+import { CopyButton } from '@/components/copy-button'
 import { EmptyState } from '@/components/query-state'
+import { SparkCodeMark } from '@/components/sparkcode-mark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -28,21 +33,23 @@ import { DragLayer, LayoutMenu, Lines, placed, SplitMenu, useSize, type Drop, ty
 import { MessageBoxProvider, useTakeBack, type MessageBox } from './message-box'
 import { ModePicker } from './mode-picker'
 import { MuteButton } from './mute-button'
-import { NewSessionDialog } from './new-session-dialog'
-import { PastPanel, usePast } from './past-panel'
+import { NewSession } from './new-session'
+import { PastPanel } from './past-panel'
 import { PlanUsage } from './plan-usage'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { Prompts } from './prompts'
-import { ProviderProvider, useProvider, type AgentProvider } from './providers'
+import { ANTIGRAVITY, CLAUDE, CODEX, OMP, ProviderProvider, useProvider } from './providers'
 import { ReplyTo } from './reply-to'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
-import { Activity, NeedsDot, SessionList } from './session-list'
+import { Activity, SessionList } from './session-list'
+import { NeedsDot, SessionMark } from './session-mark'
 import { SessionPanel } from './session-panel'
-import { PaneTitle, ShownSessions, SmallBox, WIDE } from './split-view'
+import { PaneTitle, ShownSessions, SmallBox, TitleRow, WIDE } from './split-view'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
-import { OpenInTmux, Place, TerminalPanel, ToTerminal, useTerminals } from './terminal-panel'
+import { OpenInTmux, Place, TerminalPanel, ToTerminal } from './terminal-panel'
 import { Transcript } from './transcript'
+import { useAgent, type Agent } from './use-agent'
 import { useAttachments } from './use-attachments'
 import { useSeen } from './use-marks'
 import { useOutbox } from './use-outbox'
@@ -108,6 +115,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
   const fork = useMutation({
     mutationFn: (atUuid: string) => api.fork(sessionId, atUuid),
     onSuccess: (s) => {
+      qc.setQueryData([id, 'sessions'], (all: SessionSummary[] | undefined) => [s, ...(all ?? []).filter((x) => x.id !== s.id)])
       refreshList()
       toast.success('Forked into a new session')
       onOpenSession(s.id)
@@ -121,6 +129,8 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
     return caps.data.commands.filter((c) => !hidden.has(c.name)).map((c) => ({ ...c, skill: caps.data.skills.includes(c.name) }))
   }, [caps.data])
 
+  const row = useContext(TitleRow)
+
   if (load.status === 'error') return <EmptyState title="Couldn’t open this session" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />
   if (load.status !== 'ready' || !view) return <Skeleton className="h-full w-full" />
 
@@ -133,6 +143,19 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
   const agent = agents.find((a) => a.id === agentId)
   const doing = new Map(view.tasks.flatMap((t) => (t.status === 'running' && t.summary ? [[t.taskId, t.summary] as const] : [])))
   const lastTokens = [...view.items].reverse().find((i) => i.type === 'turn' && i.tokens !== undefined)
+  const actions = (
+    <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      {features.movesToTmux && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
+      {window === null && <OpenInTmux sessionId={sessionId} />}
+      <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
+        {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
+      </span>
+      <Button variant="ghost" size="icon" className="relative size-7" onClick={() => setPanelOpen(true)} aria-label="Session details">
+        <PanelRight />
+        {runningTasks > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-level-info" />}
+      </Button>
+    </span>
+  )
   return (
     <div className="relative flex h-full min-h-0 flex-col" {...attachments.drop}>
       {attachments.dragging && (
@@ -153,22 +176,16 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
           )}
         </div>
       )}
-      <div className="flex items-center gap-2 border-b py-1.5 pr-2 pl-4">
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={view.cwd}>
-          {view.cwd}
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-          {features.movesToTmux && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
-          {window === null && <OpenInTmux sessionId={sessionId} />}
-          <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
-            {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
+      {row !== null ? (
+        row && createPortal(actions, row)
+      ) : (
+        <div className="flex items-center gap-2 border-b py-1.5 pr-2 pl-4">
+          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={view.cwd}>
+            {view.cwd}
           </span>
-          <Button variant="ghost" size="icon" className="relative size-7" onClick={() => setPanelOpen(true)} aria-label="Session details">
-            <PanelRight />
-            {runningTasks > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-level-info" />}
-          </Button>
-        </span>
-      </div>
+          {actions}
+        </div>
+      )}
       {agent && (
         <SubagentPanel
           key={agent.id}
@@ -258,78 +275,55 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
 /** `replace`: without a step back to what was before */
 type OnOpen = (open: Open, replace?: boolean) => void
 
-/** The chat page for one host agent (Claude Code, Codex or omp). */
-export function SessionPage({ provider, ...rest }: { provider: AgentProvider; open: Open; onOpen: OnOpen }) {
-  return (
-    <ProviderProvider value={provider}>
-      <SessionPageBody {...rest} />
-    </ProviderProvider>
-  )
-}
-
 /** What one conversation needs from the page. */
 interface PaneProps {
   sessionId: string
-  terminals: TerminalSession[]
-  /** the host has said which there are */
-  known: boolean
-  own: SessionSummary | undefined
-  /** the session that is in a tmux window now */
-  inWindow: (pane: string) => string | undefined
-  past: ReturnType<typeof usePast>
-  allowBypass: boolean
-  /** sessions can be open in tmux and here at the same time */
-  windows: boolean
+  /** the one it is a session of */
+  agent: Agent
   /** goes on with another one in its place */
   onSelect: (id: string) => void
 }
 
 /** Claude Code was told not to go on, or didn't run at all. */
-function NotStarted({ name }: { name: string }) {
+function NotStarted({ name, first }: { name: string; /** what it was meant to be told */ first?: string }) {
   return (
     <div className="grid h-full place-items-center">
-      <EmptyState title="Claude Code didn’t start" description={`tmux ${name} is still there, with a shell in it. What it says there may tell why.`} />
+      <EmptyState title="Claude Code didn’t start" description={`tmux ${name} is still there, with a shell in it. What it says there may tell why.${first ? ' Your message wasn’t sent.' : ''}`} action={first && <CopyButton value={first} label="Copy your message" />} />
     </div>
   )
 }
 
 /** One conversation, wherever it runs. */
-function Pane({ sessionId, terminals, known, own, inWindow, past, allowBypass, windows, onSelect }: PaneProps) {
-  const { features } = useProvider()
+function Pane({ sessionId, agent: { terminals, known, sessions, past, health }, onSelect }: PaneProps) {
+  const own = sessions?.find((s) => s.id === sessionId)
   const listed = terminals.find((t) => t.id === sessionId)
   // /clear and /resume go on with another conversation in the same tmux window: stay with the window
-  const [seen, setSeen] = useState<{ id: string; pane?: string; /** the tmux session it was still starting in */ starting?: string } | null>(null)
+  const [seen, setSeen] = useState<{ id: string; pane?: string; /** the tmux session it was still starting in */ starting?: string; first?: string } | null>(null)
   const starting = listed?.starting ? listed.tmux?.session : undefined
-  if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane || starting !== seen.starting)) setSeen({ id: listed.id, pane: listed.tmux?.pane, starting })
+  if (listed && (listed.id !== seen?.id || listed.tmux?.pane !== seen.pane || starting !== seen.starting)) setSeen({ id: listed.id, pane: listed.tmux?.pane, starting, first: listed.first })
   const next = !listed && seen?.pane && seen.id === sessionId ? terminals.find((t) => t.tmux?.pane === seen.pane) : undefined
   // the same for one that is open here as well
   const [seenOpen, setSeenOpen] = useState<{ id: string; pane: string } | null>(null)
   if (own?.window && (own.id !== seenOpen?.id || own.window.pane !== seenOpen.pane)) setSeenOpen({ id: own.id, pane: own.window.pane })
-  const nextId = next?.id ?? (own && !own.window && seenOpen?.id === own.id ? inWindow(seenOpen.pane) : undefined)
+  const nextId = next?.id ?? (own && !own.window && seenOpen?.id === own.id ? sessions?.find((s) => s.window?.pane === seenOpen.pane)?.id : undefined)
   useEffect(() => {
     if (nextId) onSelect(nextId)
   }, [nextId, onSelect])
   const terminal = listed ?? next
   if (terminal) return <TerminalPanel key={terminal.tmux?.pane ?? terminal.id} session={terminal} />
-  if (seen?.starting && seen.id === sessionId) return <NotStarted name={seen.starting} />
+  if (seen?.starting && seen.id === sessionId) return <NotStarted name={seen.starting} first={seen.first} />
   // it may be one in a terminal
   if (!known) return <Skeleton className="h-full w-full" />
-  const ended = own ? undefined : past.data?.find((s) => s.id === sessionId)
+  const ended = own ? undefined : past.list?.find((s) => s.id === sessionId)
   if (ended) return <PastPanel key={ended.id} session={ended} />
   // or one that just ended
-  if (!own && features.terminals && (past.isPending || past.isPlaceholderData)) return <Skeleton className="h-full w-full" />
-  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={allowBypass} lookupOnly={own?.options.lookupOnly} ownRules={own?.ownRules} tmux={own?.tmux} window={windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
+  if (!own && past.looking) return <Skeleton className="h-full w-full" />
+  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health?.allowBypass ?? false} lookupOnly={own?.options.lookupOnly} ownRules={own?.ownRules} tmux={own?.tmux} window={health?.windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
 }
 
 const LIST = 'sparkman.session-list'
 
 const inBox = (at: EventTarget) => at instanceof Element && at.closest('[data-box]') !== null
-
-function Dot({ state }: { state: Row['state'] | undefined }) {
-  const { Mark } = useProvider()
-  if (state === 'needs') return <NeedsDot />
-  return state === 'working' ? <Mark className="spin-slow size-3 shrink-0" label="working" /> : <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
-}
 
 /** The box of one place, where the page finds it. */
 function Boxed({ at, setBoxes, children }: { at: number; setBoxes: Dispatch<SetStateAction<Record<number, MessageBox | null>>>; children: ReactNode }) {
@@ -339,13 +333,31 @@ function Boxed({ at, setBoxes, children }: { at: number; setBoxes: Dispatch<SetS
 /** so many layouts back */
 const UNDO = 30
 
-function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
-  const { api, id, name, program, Mark, features, setupHint } = useProvider()
-  const qc = useQueryClient()
-  const health = useQuery({ queryKey: [id, 'health'], queryFn: api.health, retry: false })
-  const sessions = useQuery({ queryKey: [id, 'sessions'], queryFn: api.listSessions, refetchInterval: 2500, enabled: health.isSuccess })
-  const { terminals, known } = useTerminals()
-  const [start] = useState(() => comeBack(id, open))
+/** so long the list waits for all agents before it shows those it has */
+const PATIENCE_MS = 1500
+
+/** SparkCode: the sessions of every coding agent on this host, side by side. */
+export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
+  const [claude, codex, omp, antigravity] = [useAgent(CLAUDE), useAgent(CODEX), useAgent(OMP), useAgent(ANTIGRAVITY)]
+  const agents = [claude, codex, omp, antigravity]
+  const here = agents.filter((a) => a.health)
+  const rows = useMemo(() => [claude.rows, codex.rows, omp.rows, antigravity.rows].flat(), [claude.rows, codex.rows, omp.rows, antigravity.rows])
+  const rowOf = (s: string) => rows.find((r) => r.id === s)
+  /** one that ends is in no list for a moment */
+  const whose = useRef(new Map<string, AgentId>())
+  for (const r of rows) whose.current.set(r.id, r.agent)
+  const agentOf = (s: string) => agents.find((a) => a.provider.id === whose.current.get(s))
+  const settled = agents.every((a) => a.settled)
+  const [patient, setPatient] = useState(true)
+  useEffect(() => {
+    const over = setTimeout(() => setPatient(false), PATIENCE_MS)
+    return () => clearTimeout(over)
+  }, [])
+  const listed = patient ? agents.every((a) => a.missing !== undefined || (a.sessions && a.known)) : here.some((a) => a.sessions)
+  const host = here[0]?.health?.host
+  const listView = useListView()
+
+  const [start] = useState(() => comeBack('sparkcode', open))
   const [kept, setPlaces] = useState(start.places)
   const places = follow(kept, open)
   if (places !== kept) setPlaces(places)
@@ -353,6 +365,8 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const active = shown.find((p) => p.key === places.active)
   const sessionId = active?.id ?? null
   const wide = useMedia(WIDE)
+  /** below that, the name of the open one is at the top of the page */
+  const titled = useMedia('(min-width: 64rem)')
   const tree = useMemo(() => treeOf(open), [open])
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
   const size = useSize(stage)
@@ -367,7 +381,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const split = wide && shown.length > 1
   const idAt = (key: number) => shown.find((p) => p.key === key)?.id
   const left = JSON.stringify({ open, active: idAt(places.active), last: idAt(places.last), big } satisfies View)
-  useEffect(() => keepView(id, left), [id, left])
+  useEffect(() => keepView('sparkcode', left), [left])
   useEffect(() => forgetDrafts(), [])
   /** the active one whose box stays at one line: somebody pressed in the conversation, which must not move under the pointer */
   const [held, setHeld] = useState<number | null>(null)
@@ -380,6 +394,8 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const [listOn, setListOn] = useState(() => localStorage.getItem(LIST) !== 'off')
   /** the message boxes by their place */
   const [boxes, setBoxes] = useState<Record<number, MessageBox | null>>({})
+  /** where the only one that is open puts its buttons */
+  const [titleRows, setTitleRows] = useState<Record<number, HTMLElement | null>>({})
 
   const latest = useRef({ places, onOpen, tree, open, size })
   latest.current = { places, onOpen, tree, open, size }
@@ -418,11 +434,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
     rearrange(added ?? (t && other ? instead(t, other, id) : { id }))
   }, [rearrange])
   const inSight = [...onStage.keys()].join()
-  useEffect(() => show({ page: `/${id}`, seen: inSight.split(','), go: onSelect }), [id, inSight, onSelect])
-  // a session that left its terminal may be one of ours now
-  const inTerminals = terminals.map((t) => t.id).join()
-  useEffect(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }), [qc, id, inTerminals])
-  const past = usePast(features.terminals && health.isSuccess && known, `${inTerminals};${sessions.data?.map((s) => s.id).sort().join()}`)
+  useEffect(() => show({ page: SPARKCODE, seen: inSight.split(','), go: onSelect }), [inSight, onSelect])
   const [newOpen, setNewOpen] = useState(false)
   /** where the new one goes, when that is beside another one */
   const [spot, setSpot] = useState<Drop | null>(null)
@@ -430,34 +442,20 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
     setSpot(at)
     setNewOpen(true)
   }
-  const onNew = (id: string) => (spot?.at && idsIn(latest.current.tree).includes(spot.at) ? drop(id, spot) : onSelect(id))
-  const create = useMutation({
-    mutationFn: (body: CreateSessionBody) => api.createSession(body),
-    onSuccess: (s) => {
-      setNewOpen(false)
-      void qc.invalidateQueries({ queryKey: [id, 'sessions'] })
-      onNew(s.id)
-    },
-    onError,
-  })
+  const onNew = (ids: string[]) => {
+    setNewOpen(false)
+    if (ids.length > 1) {
+      setPlaces((p) => look(p, ids[0]))
+      rearrange(usual(ids))
+    } else if (spot?.at && idsIn(latest.current.tree).includes(spot.at)) drop(ids[0], spot)
+    else onSelect(ids[0])
+  }
 
-  const createInTmux = useMutation({
-    mutationFn: ({ name, ...body }: StartInTmuxBody) => api.startInTmux({ ...body, ...(name ? { name } : {}) }),
-    onSuccess: (s) => {
-      setNewOpen(false)
-      qc.setQueryData([id, 'terminals'], (all: TerminalSession[] | undefined) => [...(all ?? []).filter((t) => t.id !== s.id), s])
-      onNew(s.id)
-    },
-    onError,
-  })
-
-  const rows = useMemo(() => toRows(terminals, sessions.data ?? [], past.data ?? []), [terminals, sessions.data, past.data])
   useSeen(rows, inSight ? inSight.split(',') : [])
-  const rowOf = (s: string) => rows.find((r) => r.id === s)
   const titleOf = (s: string) => rowOf(s)?.title ?? 'Session'
   /** of the session on screen, which takes the whole page on a phone */
   const openTitle = sessionId ? titleOf(sessionId) : null
-  const listed = sessions.data !== undefined && known
+  const activeRow = sessionId ? rowOf(sessionId) : undefined
   const othersNeed = rows.some((r) => r.state === 'needs' && r.id !== sessionId)
   /** those that could come next to the others, the ones that need somebody first */
   const others = useMemo(() => {
@@ -488,7 +486,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   )
   const header = (
     <PageHeader
-      crumbs={[{ label: 'SparkMan', to: '/' }, { label: name }]}
+      crumbs={[{ label: 'SparkMan', to: '/' }, { label: 'SparkCode' }]}
       fleetData={false}
       compact
       title={
@@ -514,24 +512,25 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
               {listOn ? <PanelLeftClose /> : <PanelLeftOpen />}
             </Button>
           )}
-          <Mark className={cn('size-5 shrink-0', openTitle && 'hidden lg:block')} label={null} />
-          <span className={cn(openTitle && 'sr-only lg:not-sr-only')}>{name}</span>
+          <SparkCodeMark className={cn('size-5 text-brand', openTitle && 'hidden lg:block')} />
+          <span className={cn(openTitle && 'sr-only lg:not-sr-only')}>SparkCode</span>
+          {activeRow && <SessionMark row={activeRow} className="lg:hidden" />}
           {openTitle && <span className="truncate text-base font-medium lg:hidden">{openTitle}</span>}
         </span>
       }
-      description={health.isError ? 'Not available on this host' : listed ? <Activity rows={rows} active={sessionId} onSelect={onSelect} /> : <Skeleton className="h-4 w-48" />}
+      description={listed ? <Activity rows={rows} active={sessionId} onSelect={onSelect} /> : <Skeleton className="h-4 w-48" />}
       actions={
-        health.data && (
+        here.length > 0 && (
           <>
-            {health.data.fake && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agent</Badge>}
+            {here.some((a) => a.health?.fake) && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agents</Badge>}
             {/* on a phone the name of the open conversation needs the room */}
-            <PlanUsage profile={sessionId ? rowOf(sessionId)?.profile : undefined} model={sessionId ? rowOf(sessionId)?.model : undefined} className={cn(openTitle && 'hidden lg:flex')} />
+            <PlanUsage providers={here.map((a) => a.provider)} owner={{ provider: (sessionId ? agentOf(sessionId) : undefined)?.provider ?? here[0].provider, profile: activeRow?.profile, model: activeRow?.model }} className={cn(openTitle && 'hidden lg:flex')} />
             {sessionId && <MuteButton sessionId={sessionId} className="hidden sm:inline-flex" />}
             {layouts}
-            <Prompts box={active ? (boxes[active.key] ?? null) : null} />
+            <Prompts box={active ? (boxes[active.key] ?? null) : null} off={newOpen} />
             <Button size="sm" onClick={() => begin(null)} aria-label="New session">
               <Plus />
-              <span className={cn(openTitle && 'hidden sm:inline')}>New session</span>
+              <span className={cn(openTitle && 'hidden sm:inline')}>New<span className="max-sm:hidden"> session</span></span>
             </Button>
           </>
         )
@@ -539,29 +538,30 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
     />
   )
 
-  if (health.isPending) {
+  if (here.length === 0) {
     return (
       <>
         {header}
         <PageBody>
-          <Skeleton className="h-96 w-full" />
-        </PageBody>
-      </>
-    )
-  }
-  if (health.isError) {
-    return (
-      <>
-        {header}
-        <PageBody>
-          <EmptyState
-            title={`${name} isn’t available on this host`}
-            description={
-              <>
-                {health.error.message}. {setupHint}
-              </>
-            }
-          />
+          {agents.some((a) => a.missing === undefined) ? (
+            <Skeleton className="h-96 w-full" />
+          ) : (
+            <EmptyState
+              title="No agent is available on this host"
+              description={
+                <span className="mt-2 flex flex-col gap-3 text-left">
+                  {agents.map(({ provider: { id, name, Mark, setupHint } }) => (
+                    <span key={id} className="flex gap-3">
+                      <Mark className="mt-0.5 size-5 shrink-0" label={null} />
+                      <span>
+                        <span className="font-medium text-foreground">{name}</span> {setupHint}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              }
+            />
+          )}
         </PageBody>
       </>
     )
@@ -575,7 +575,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
         <div className={cn('grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4', (listOn || !sessionId) && 'lg:grid-cols-[18rem_minmax(0,1fr)]')}>
           <ShownSessions value={{ active: sessionId, open: shown.map((p) => p.id), beside: wide && sessionId && shown.length < MOST ? beside : null, drag: wide ? drag : null }}>
             <Card className={cn('min-h-0 gap-0 overflow-hidden py-0', sessionId && (listOn ? 'hidden lg:flex' : 'hidden'))}>
-              {listed ? <SessionList rows={rows} onSelect={onSelect} /> : <Skeleton className="m-2 h-40" />}
+              {listed ? <SessionList rows={rows} agents={here.map((a) => a.provider.id)} view={listView} host={host} onView={keepListView} onSelect={onSelect} /> : <Skeleton className="m-2 h-40" />}
             </Card>
           </ShownSessions>
           <div ref={setStage} className={cn('relative min-h-0 min-w-0', shown.length === 0 && 'hidden lg:block')} data-testid="stage">
@@ -585,6 +585,8 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
               const box = onStage.get(p.id)
               const use = () => setPlaces((now) => look(now, p.id))
               const title = titleOf(p.id)
+              const row = rowOf(p.id)
+              const agent = agentOf(p.id)
               const own = box && size ? { w: pixels(box.w, size.w), h: pixels(box.h, size.h) } : null
               const splitter = (side: Side & ('right' | 'bottom')) => (
                 <SplitMenu
@@ -617,19 +619,24 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
                     use()
                   }}
                 >
-                  {split && (
+                  {titled && (
                     <PaneTitle
                       title={title}
+                      // beside others, one that runs here has it in the row below
+                      cwd={split && row?.where === 'here' ? undefined : row?.cwd}
+                      alone={!split}
                       active={isActive}
-                      state={<Dot state={rowOf(p.id)?.state} />}
-                      big={big}
-                      splits={
+                      state={row && <SessionMark row={{ ...row, unread: false }} />}
+                      big={big && split}
+                      at={p.key}
+                      setRows={setTitleRows}
+                      splits={wide &&
                         <>
                           {splitter('right')}
                           {splitter('bottom')}
                         </>
                       }
-                      onDrag={(e) => !big && drag(e, p.id, title)}
+                      onDrag={(e) => split && !big && drag(e, p.id, title)}
                       onBig={() => {
                         setHeld(null)
                         setBig(!big)
@@ -642,17 +649,27 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
                       {/* one below another has less room for the conversation */}
                       <SmallBox value={box !== undefined && box.h[0] < 0.75 && (!isActive || held === p.key)}>
                         <Boxed at={p.key} setBoxes={setBoxes}>
-                          <Pane
-                            sessionId={p.id}
-                            terminals={terminals}
-                            known={known}
-                            own={sessions.data?.find((s) => s.id === p.id)}
-                            inWindow={(pane) => sessions.data?.find((s) => s.window?.pane === pane)?.id}
-                            past={past}
-                            allowBypass={health.data.allowBypass}
-                            windows={health.data.windows === true}
-                            onSelect={(to) => onOpen(toOpen(instead(tree!, p.id, to)))}
-                          />
+                          {agent ? (
+                            <ProviderProvider value={agent.provider}>
+                              <TitleRow value={titled && !split ? (titleRows[p.key] ?? undefined) : null}>
+                                <Pane sessionId={p.id} agent={agent} onSelect={(to) => onOpen(toOpen(instead(tree!, p.id, to)))} />
+                              </TitleRow>
+                            </ProviderProvider>
+                          ) : settled ? (
+                            <div className="grid h-full place-items-center">
+                              <EmptyState
+                                title="This session isn’t there"
+                                description="It may have been deleted, or its agent isn’t running right now."
+                                action={
+                                  <Button variant="outline" onClick={() => rearrange(without(tree, p.id))}>
+                                    Close
+                                  </Button>
+                                }
+                              />
+                            </div>
+                          ) : (
+                            <Skeleton className="h-full w-full" />
+                          )}
                         </Boxed>
                       </SmallBox>
                     </TakesKeyboard>
@@ -666,11 +683,11 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
               <Card className="h-full gap-0 overflow-hidden py-0">
                 <div className="grid h-full place-items-center">
                   <EmptyState
-                    title={`Start a ${program} session`}
-                    description="Pick a working directory and a permission mode. You can switch modes any time, just like in the terminal."
+                    title="Pick a session, or start one"
+                    description="Choose a folder and an agent, and say what it should do."
                     action={
                       <Button onClick={() => begin(null)}>
-                        <Mark mono label={null} className="size-4" />
+                        <Plus />
                         New session
                       </Button>
                     }
@@ -682,7 +699,7 @@ function SessionPageBody({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
           </div>
         </div>
       </PageBody>
-      <NewSessionDialog windows={health.data.windows} open={newOpen} onOpenChange={setNewOpen} defaultCwd={health.data.defaultCwd} sandboxOff={health.data.sandboxOff} sandboxNote={health.data.sandboxNote} creating={create.isPending || createInTmux.isPending} onCreate={(b, tmux) => (tmux && features.movesToTmux ? createInTmux.mutate({ cwd: b.cwd, mode: b.mode, profile: b.profile, options: b.options, ...tmux }) : create.mutate({ ...b, ...(tmux ? { tmux } : {}) }))} />
+      <NewSession open={newOpen} onOpenChange={setNewOpen} agents={agents} rows={rows} host={host} near={(spot?.at ? rowOf(spot.at) : activeRow)?.cwd} only={listView.agents.length === 1 ? listView.agents[0] : undefined} onStarted={onNew} />
     </>
   )
 }

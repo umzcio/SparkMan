@@ -293,7 +293,6 @@ describe('OmpSession', () => {
     expect((await app.request(`/api/omp/sessions/${s.id}/mcp`)).status).toBe(501)
     expect((await app.request(`/api/omp/sessions/${s.id}/model`, json({ model: 'sparkman/gpt-oss-120b' }))).status).toBe(200)
     expect((await app.request(`/api/omp/sessions/${s.id}/model`, json({ model: 'sparkman/nope' }))).status).toBe(409)
-    expect((await app.request('/api/claude/models')).status).toBe(404)
   })
 })
 

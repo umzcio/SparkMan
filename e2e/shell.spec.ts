@@ -2,7 +2,7 @@ import { expect, test } from './fixtures.ts'
 
 const PAGES: [string, string][] = [
   ['Nodes', 'Nodes'], ['Cooling', 'Cooling'], ['Endpoint', 'Endpoint'], ['Deployments', 'Deployments'], ['Benchmarks', 'Benchmarks'], ['Usage', 'Usage'], ['API Keys', 'API Keys'],
-  ['Logs', 'Logs'], ['Alerts', 'Alerts'], ['Updates', 'Updates'], ['Settings', 'Settings'], ['Claude', 'Claude'], ['Codex', 'Codex'], ['Overview', 'Overview'],
+  ['Logs', 'Logs'], ['Alerts', 'Alerts'], ['Updates', 'Updates'], ['Settings', 'Settings'], ['SparkCode', 'SparkCode'], ['Overview', 'Overview'],
 ]
 
 test('rail navigates to every page', async ({ page }) => {

@@ -49,7 +49,7 @@ const SHOTS: { name: string; run: (page: Page) => Promise<void> }[] = [
     run: async (p) => {
       await p.goto('/claude')
       await p.getByRole('button', { name: 'New session' }).first().click()
-      await p.getByRole('button', { name: 'Start session' }).click()
+      await p.getByTestId('start').click()
       const box = p.getByRole('textbox', { name: 'Message Claude' })
       await box.fill('Edit the replica count in the config')
       await box.press('Enter')
@@ -62,7 +62,7 @@ const SHOTS: { name: string; run: (page: Page) => Promise<void> }[] = [
     run: async (p) => {
       await p.goto('/codex')
       await p.getByRole('button', { name: 'New session' }).first().click()
-      await p.getByRole('button', { name: 'Start session' }).click()
+      await p.getByTestId('start').click()
       const box = p.getByRole('textbox', { name: 'Message Codex' })
       await box.fill('Make a plan, then check the disk')
       await box.press('Enter')

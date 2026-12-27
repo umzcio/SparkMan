@@ -8,7 +8,7 @@ async function newSession(page: Page, mode?: RegExp) {
     await page.getByRole('combobox', { name: 'Permission mode' }).click()
     await page.getByRole('option', { name: mode }).click()
   }
-  await page.getByRole('button', { name: 'Start session' }).click()
+  await page.getByTestId('start').click()
   await expect(page).toHaveURL(/session=/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Message Codex' })).toBeFocused()
@@ -114,7 +114,7 @@ test('Codex session starts in tmux, and both sides go on with it', async ({ page
   await dialog.getByRole('textbox', { name: 'Name of the tmux session' }).fill('new notes')
   await dialog.getByRole('combobox', { name: 'Permission mode' }).click()
   await page.getByRole('option', { name: /Ask every time/ }).click()
-  await dialog.getByRole('button', { name: 'Start session' }).click()
+  await dialog.getByTestId('start').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const place = page.getByRole('button', { name: 'Where it runs' })
   await expect(place).toContainText(/tmux new-notes/)

@@ -1,13 +1,16 @@
-import { Bot, Columns2, Eye, EyeOff, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, SquareTerminal } from 'lucide-react'
+import { ArrowDownUp, Bot, ChevronDown, Clock3, Columns2, Eye, EyeOff, Folder, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, Server, SquareTerminal } from 'lucide-react'
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { ago, arrange, type Row } from '@/host-sessions/arrange'
-import { MAX_TITLE } from '@/host-sessions/protocol'
+import { HostMark, type HostState } from '@/components/host-mark'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { ago, arrange, grouped, type AgentId, type Group, type Row, type SortBy } from '@/host-sessions/arrange'
+import type { ListView } from '@/host-sessions/list-view'
+import { MAX_TITLE, type HostInfo } from '@/host-sessions/protocol'
 import { cn } from '@/lib/utils'
 import { PointMenu, type Point } from './point-menu'
-import { useProfiles } from './profile-picker'
-import { useProvider } from './providers'
+import { useProfilesOf } from './profile-picker'
+import { CLAUDE, providerOf } from './providers'
+import { NeedsDot, SessionMark } from './session-mark'
 import { SessionRow, useRowLook, useShown } from './split-view'
 import { useMarks } from './use-marks'
 
@@ -15,19 +18,8 @@ const TEST_ID = { terminal: 'terminal-item', here: 'session-item', ended: 'past-
 /** so long a finger rests on one for its menu */
 const PRESS_MS = 450
 
-/** Amber: it waits for somebody. */
-export const NeedsDot = ({ className }: { className?: string }) => <span className={cn('size-1.5 shrink-0 rounded-full bg-level-warn motion-safe:animate-pulse', className)} />
-
-function Glyph({ row }: { row: Row }) {
-  const { Mark } = useProvider()
-  if (row.state === 'working') return <Mark className="spin-slow size-3" label="working" />
-  if (row.state === 'needs') return <NeedsDot />
-  if (row.unread) return <span className="size-1.5 rounded-full bg-brand" role="img" aria-label="new" />
-  return row.pinned ? <Pin className="size-3 text-muted-foreground" aria-label="pinned" /> : null
-}
-
 function Meta({ row, now }: { row: Row; now: number }) {
-  const { agents, where, tmux, fork, state, at } = row
+  const { agents, where, tmux, fork, state, at, pinned } = row
   const time = ago(at, now)
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
@@ -37,6 +29,7 @@ function Meta({ row, now }: { row: Row; now: number }) {
           {agents}
         </span>
       )}
+      {pinned && state === 'recent' && <Pin className="size-3" aria-label="pinned" />}
       {fork && <GitBranch className="size-3" aria-label="fork" />}
       {(where === 'terminal' || tmux) && (
         <span title={where === 'here' ? `Also open in tmux ${tmux}` : tmux ? `Runs in tmux ${tmux}` : 'Runs in a terminal'}>
@@ -82,16 +75,14 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
   const { active } = useShown()
   const needs = row.state === 'needs'
   const box = cn(
-    'grid w-full grid-cols-[0.875rem_minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-muted/50',
+    'grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-muted/50',
     look(row.id),
     needs && (row.id === active ? 'bg-level-warn/15 hover:bg-level-warn/15' : 'bg-level-warn/[0.07] hover:bg-level-warn/15'),
     row.hidden && row.state === 'recent' && 'opacity-55',
   )
   const parts = (name: ReactNode) => (
     <>
-      <span className="grid h-5 place-items-center">
-        <Glyph row={row} />
-      </span>
+      <SessionMark row={row} />
       {name}
       <Meta row={row} now={now} />
       {/* as high without a text: that of a terminal comes a moment later */}
@@ -116,10 +107,79 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
   )
 }
 
+const SORT_NAMES: Record<SortBy, string> = { project: 'By project', host: 'By host', time: 'By time' }
+const SORT_ICONS: Record<SortBy, typeof Folder> = { project: Folder, host: Server, time: Clock3 }
+
+/** Which agents are in the list, and in what order it is. */
+function ListControls({ view, agents, onView }: { view: ListView; /** those there are on this host */ agents: AgentId[]; onView: (view: Partial<ListView>) => void }) {
+  const chosen = view.agents.filter((a) => agents.includes(a))
+  const Icon = SORT_ICONS[view.sort]
+  return (
+    <div className="mx-2 mb-1 flex shrink-0 flex-col gap-0.5">
+      {agents.length > 1 && (
+        <div role="group" aria-label="Agents in the list" className="flex gap-0.5">
+          {agents.map((a) => {
+            const { Mark, name } = providerOf(a)
+            const on = chosen.includes(a)
+            return (
+              <button
+                key={a}
+                type="button"
+                aria-pressed={on}
+                aria-label={name}
+                title={on ? `${name}: click to take it out` : chosen.length > 0 ? `${name} as well` : `Only ${name}`}
+                onClick={() => onView({ agents: on ? chosen.filter((x) => x !== a) : [...chosen, a] })}
+                className={cn('grid h-8 flex-1 place-items-center rounded-lg transition-[background-color,opacity] duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-md:h-10', on ? 'bg-secondary hover:bg-secondary' : chosen.length > 0 && 'opacity-45 hover:opacity-100')}
+              >
+                <Mark className="size-4" label={null} />
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <div className="flex items-center text-xs text-muted-foreground">
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted/60 aria-expanded:text-foreground max-md:h-9" title="How the list is sorted">
+            <Icon className="size-3.5" />
+            {SORT_NAMES[view.sort]}
+            <ChevronDown className="size-3" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-52">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Sort the list</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={view.sort} onValueChange={(v) => onView({ sort: v as SortBy })}>
+              {(Object.keys(SORT_NAMES) as SortBy[]).map((s) => {
+                const Of = SORT_ICONS[s]
+                return (
+                  <DropdownMenuRadioItem key={s} value={s}>
+                    <Of />
+                    {SORT_NAMES[s]}
+                  </DropdownMenuRadioItem>
+                )
+              })}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+              <ArrowDownUp className="size-3" />
+              What needs you stays on top
+            </DropdownMenuLabel>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {chosen.length > 0 && (
+          <button type="button" className="ml-auto rounded-md px-2 py-1 transition-colors duration-150 hover:text-foreground" onClick={() => onView({ agents: [] })}>
+            Show all
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /** All sessions, wherever they run: those that wait for somebody, those at work, and the rest. */
-export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: string) => void }) {
+export function SessionList({ rows: every, agents, view, host, onView, onSelect }: { rows: Row[]; agents: AgentId[]; view: ListView; host?: HostInfo; onView: (view: Partial<ListView>) => void; onSelect: (id: string) => void }) {
+  const only = view.agents.filter((a) => agents.includes(a))
+  const rows = only.length > 0 ? every.filter((r) => only.includes(r.agent)) : every
   const { open: shown, beside } = useShown()
-  const profiles = useProfiles()
+  const profiles = useProfilesOf(CLAUDE)
   const { mark, rename, naming } = useMarks()
   const reduce = useReducedMotion()
   const [find, setFind] = useState('')
@@ -129,6 +189,8 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
   const { needs, working, recent, older, hidden: away } = arrange(rows, { find, all, hidden, open: [...shown, ...(renaming ? [renaming] : [])] })
   const now = Date.now()
   const finding = find.trim() !== ''
+  const groups = grouped(recent, view.sort, host?.name)
+  const hostState: HostState = every.some((r) => r.state !== 'recent') ? 'active' : 'online'
   /** whoever types sees the hits at once */
   const moves = !reduce && !finding
 
@@ -165,11 +227,14 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
     e.preventDefault()
   }
 
-  const group = (title: string, list: Row[], look: { warn?: boolean; count?: boolean } = {}) =>
+  const group = ({ key, title, rows: list }: Group, look: { warn?: boolean; count?: boolean; icon?: ReactNode } = {}) =>
     list.length > 0 && (
-      <section aria-label={title}>
-        <motion.h2 layout={moves ? 'position' : false} transition={MOVE} className={cn('flex items-baseline justify-between px-2 pt-3 pb-1 text-xs font-medium', look.warn ? 'text-level-warn' : 'text-muted-foreground')}>
-          {title}
+      <section key={key} aria-label={title} title={key.startsWith('/') ? key : undefined}>
+        <motion.h2 layout={moves ? 'position' : false} transition={MOVE} className={cn('flex items-center justify-between gap-2 px-2 pt-3 pb-1 text-xs font-medium', look.warn ? 'text-level-warn' : 'text-muted-foreground')}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {look.icon}
+            <span className="truncate">{title}</span>
+          </span>
           {look.count && <span className="font-normal tabular-nums">{list.length}</span>}
         </motion.h2>
         <ul className="flex flex-col gap-0.5">
@@ -179,13 +244,13 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
                 <Item
                   row={r}
                   title={naming?.id === r.id ? naming.title : r.title}
-                  login={profiles.length > 1 && r.profile && r.profile !== profiles[0].name ? r.profile : null}
+                  login={providerOf(r.agent).features.profiles && profiles.length > 1 && r.profile && r.profile !== profiles[0].name ? r.profile : null}
                   now={now}
                   naming={renaming === r.id}
                   onSelect={onSelect}
                   onName={(title) => {
                     setRenaming(null)
-                    if (title) rename({ id: r.id, title })
+                    if (title) rename({ agent: r.agent, id: r.id, title })
                   }}
                 />
               </SessionRow>
@@ -194,7 +259,8 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
         </ul>
       </section>
     )
-  const first = [...needs, ...working, ...recent][0]
+  const first = [...needs, ...working, ...(groups[0]?.rows ?? [])][0]
+  const iconOf = ({ key }: Group) => (key === 'pinned' ? <Pin className="size-3" /> : view.sort === 'time' ? undefined : view.sort === 'host' && host ? <HostMark os={host.os} state={hostState} /> : <Folder className="size-3" />)
   return (
     <>
       <div className="relative mx-2 mt-2 mb-1 shrink-0">
@@ -213,6 +279,7 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
           className="h-8 w-full rounded-lg bg-foreground/[0.045] pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:h-10 max-md:text-base"
         />
       </div>
+      <ListControls view={view} agents={agents} onView={onView} />
       <motion.div
         layoutScroll
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
@@ -232,9 +299,9 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
         }}
       >
         <LayoutGroup>
-          {group('Needs you', needs, { warn: true, count: true })}
-          {group('Working', working, { count: true })}
-          {group('Recent', recent)}
+          {group({ key: 'needs', title: 'Needs you', rows: needs }, { warn: true, count: true })}
+          {group({ key: 'working', title: 'Working', rows: working }, { count: true })}
+          {groups.map((g) => group(g, { icon: iconOf(g) }))}
         </LayoutGroup>
         {!first && <p className="enter-fade px-2 py-6 text-center text-sm text-muted-foreground">{finding ? 'No session says that.' : 'No sessions yet.'}</p>}
         {!finding && (older > 0 || all || away > 0) && (
@@ -279,11 +346,11 @@ export function SessionList({ rows, onSelect }: { rows: Row[]; onSelect: (id: st
             )}
             {at.state === 'recent' && (
               <>
-                <DropdownMenuItem onSelect={() => mark({ id: at.id, marks: { pinned: !at.pinned } })}>
+                <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { pinned: !at.pinned } })}>
                   {at.pinned ? <PinOff /> : <Pin />}
                   {at.pinned ? 'Unpin' : 'Pin'}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => mark({ id: at.id, marks: { hidden: !at.hidden } })}>
+                <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { hidden: !at.hidden } })}>
                   {at.hidden ? <Eye /> : <EyeOff />}
                   {at.hidden ? 'Show again' : 'Hide'}
                 </DropdownMenuItem>

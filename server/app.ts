@@ -8,6 +8,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, type AuthStore } from './auth.ts'
+import { foldersLike, stillThere } from './host-sessions/folders.ts'
 import { MCP_PATH, type FleetMcp } from './claude/fleet-mcp.ts'
 import {
   EFFORTS,
@@ -57,6 +58,7 @@ import {
   type SetModelBody,
   type SetProfileBody,
   type ClaudeProfile,
+  type HostInfo,
   type SetThinkingBody,
   type SubagentInfo,
   type TakeOverBody,
@@ -109,6 +111,7 @@ export interface AppConfig {
   codexElsewhere?: AgentElsewhere
   /** what is used of Codex's plan */
   codexPlans?: (fresh: boolean) => Promise<PlanOfLogin[]>
+  codexModels?: () => Promise<ModelOption[]>
   /** omp on the host (/api/omp), and the models it can use right now */
   omp?: { store: SessionStore; models: () => Promise<ModelOption[]>; windows?: AgentWindows; elsewhere?: AgentElsewhere }
   /** Google's Antigravity CLI on the host (/api/antigravity), its models and what is used of its plan */
@@ -132,6 +135,8 @@ export interface AppConfig {
   /** Tailscale logins allowed to use the agent (lower-case). Empty = no tailnet access. */
   allowedUsers: string[]
   defaultCwd: string
+  /** the machine this runs on */
+  host?: HostInfo
   fake: boolean
   /** directory with the built SPA (index.html); omitted in dev */
   staticDir?: string
@@ -174,6 +179,8 @@ interface AgentRoutes {
   canFork: boolean
   /** what a new session can start with, where that has to be picked */
   models?: () => Promise<ModelOption[]>
+  /** what it can start with instead of its usual one, for a login */
+  choices?: (profile?: string) => Promise<ModelOption[]>
   /** its sessions can be open in tmux and here at the same time */
   windows?: AgentWindows
   /** those of its sessions that weren't started here */
@@ -219,6 +226,7 @@ const HEARTBEAT_MS = 15_000
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 /** characters typed into a terminal for one message, and for an answer to a question there */
 const MAX_TYPED = 20_000
+const TOO_LONG = `That is too long to type into a terminal: ${MAX_TYPED.toLocaleString('en-US')} characters at most. Attach it as a file instead.`
 const MAX_ANSWER = 2000
 const MAX_FILE_BASE64 = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
@@ -422,6 +430,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     app.delete('/api/prompts/:id', (c) => answer(c, () => prompts.remove(c.req.param('id'))))
   }
 
+  /** the simulator's sessions run in folders that never were */
+  const hasFolder = (dir: string) => isDirectory(dir) || (cfg.fake && dir.startsWith('/srv/'))
   function mountAgent(base: string, store: SessionStore, agent: AgentRoutes, profiles?: ClaudeProfiles, terminals?: Terminals): void {
     const { models, windows, plans, elsewhere } = agent
     const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -429,7 +439,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     const lookups = () => base === '/api/claude' && cfg.lookups?.() === true
     app.get(`${base}/health`, async (c) => {
       const { off, note } = await sandbox()
-      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, ...(lookups() ? { lookups: true } : {}), ...(windows ? { windows: true } : {}), sandboxOff: off, sandboxNote: note })
+      return c.json<HealthResponse>({ ok: true, user: c.get('user'), fake: cfg.fake, defaultCwd: cfg.defaultCwd, allowBypass: cfg.allowBypass === true, ...(lookups() ? { lookups: true } : {}), ...(windows ? { windows: true } : {}), sandboxOff: off, sandboxNote: note, ...(cfg.host ? { host: cfg.host } : {}) })
     })
 
     const modeAllowed = (mode: unknown) => agent.isMode(mode) && (mode !== agent.optInMode || cfg.allowBypass === true)
@@ -440,9 +450,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const now = line?.now(state)
       return { ...(now ? { line: now } : {}), ...store.marks.of(id, { saidAt: line?.saidAt, wroteAt: line?.wroteAt, at, empty }) }
     }
-    const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
+    /** what sessions that are starting in tmux are told as soon as they are up */
+    const firsts = new Map<string, { text: string; failed?: string }>()
+    const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...(firsts.has(t.id) ? { first: firsts.get(t.id)!.text, firstFailed: firsts.get(t.id)!.failed } : {}), ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
 
-    if (models) app.get(`${base}/models`, (c) => models().then((all) => c.json<ModelOption[]>(all), (err: unknown) => c.json({ error: reason(err) }, 500)))
+    const choices = models ?? agent.choices
+    /** What is wrong with the model for a new session; null when it can be used. */
+    const modelError = async (model: unknown, profile?: string) => (model === undefined || (await choices?.(profile).catch(() => []))?.some((m) => m.value === model) ? null : 'This model can’t be used right now.')
+    if (choices) app.get(`${base}/models`, (c) => choices(c.req.query('profile')).then((all) => c.json<ModelOption[]>(all), (err: unknown) => c.json({ error: reason(err) }, 500)))
     if (plans) app.get(`${base}/plans`, (c) => plans(c.req.query('fresh') === '1').then((all) => c.json<PlanOfLogin[]>(all), (err: unknown) => c.json({ error: reason(err) }, 500)))
 
     app.post(`${base}/marks/:id`, async (c) => {
@@ -505,7 +520,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       if (mode !== undefined && !modeAllowed(mode)) return BYPASS_OFF
       if (cwd !== undefined) {
         if (typeof cwd !== 'string' || !path.isAbsolute(cwd.trim())) return 'Working directory must be an absolute path'
-        if (!isDirectory(cwd.trim())) return `No such directory: ${cwd.trim()}`
+        if (!hasFolder(cwd.trim())) return `No such directory: ${cwd.trim()}`
       }
       if (profile !== undefined && !profiles?.list().some((p) => p.name === profile)) return 'No such profile on this host'
       return validateOptions(options)
@@ -515,7 +530,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       const body = (await c.req.json().catch(() => ({}))) as CreateSessionBody
       const wrong = cannotStart(body)
       if (wrong) return c.json({ error: wrong }, 400)
-      if (body.model !== undefined && !(await agent.models?.().catch(() => []))?.some((m) => m.value === body.model)) return c.json({ error: 'This model can’t be used right now.' }, 400)
+      const badModel = await modelError(body.model, body.profile)
+      if (badModel) return c.json({ error: badModel }, 400)
       const noSandbox = body.options?.sandbox ? (await sandbox()).off : undefined
       if (noSandbox) return c.json({ error: `The sandbox isn’t available: ${noSandbox}` }, 400)
       if (body.options?.lookupOnly && !lookups()) return c.json({ error: 'Nothing can be looked up in SparkMan here.' }, 400)
@@ -545,7 +561,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     const openWindow = async (session: HostSession, name: string): Promise<TmuxWindow> => {
       if (!windows || !session.share) throw new UnsupportedError('Opening a session in tmux')
       const { cwd } = session.summary
-      if (!isDirectory(cwd)) throw new BusyError(`Its folder is gone: ${cwd}`)
+      if (!hasFolder(cwd)) throw new BusyError(`Its folder is gone: ${cwd}`)
       return windows.open(await session.share(), name, cwd)
     }
 
@@ -626,14 +642,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
     const messageLimit = bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'That is too much for one message: about 48 MB of files at most.' }, 413) })
     /** A message with what is attached to it, or what is wrong with it. */
-    const readMessage = async (c: Ctx): Promise<string | Required<SendMessageBody>> => {
-      const { text, images = [], files = [] } = await readBody<SendMessageBody>(c)
+    const checkMessage = ({ text, images = [], files = [] }: Partial<SendMessageBody>): string | Required<SendMessageBody> => {
       if (typeof text !== 'string') return 'Message text is required'
       if (!Array.isArray(images) || !Array.isArray(files) || images.length + files.length > MAX_ATTACHMENTS) return `Attach at most ${MAX_ATTACHMENTS} files`
       if (!images.every(isImage)) return 'Images must be PNG, JPEG, GIF or WebP, about 3.7 MB at most'
       if (!files.every(isFile)) return `Files must have a name and be ${MAX_FILE_BYTES / 1024 / 1024} MB at most`
       return text.trim() || images.length + files.length > 0 ? { text, images, files } : 'Message text is required'
     }
+    const readMessage = async (c: Ctx) => checkMessage(await readBody<SendMessageBody>(c))
 
     app.post(
       `${base}/sessions/:id/messages`,
@@ -816,17 +832,48 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         }
       }
       app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list().map(inTerminal)))
-      app.post(`${base}/terminals`, (c) =>
+      /** Types the first message as soon as the window takes one; until then somebody may have to answer something there. */
+      const tellFirst = async (id: string, text: string, pictures: string[]) => {
+        let tries = 20
+        while (terminals.list().some((t) => t.id === id)) {
+          const { ready } = await terminals.up(id)
+          if (ready)
+            try {
+              return await terminals.send(id, text, pictures)
+            } catch (err) {
+              // something opened in that window just now: nothing was typed yet
+              if (!(err instanceof BusyError) || --tries === 0) throw err
+            }
+          await new Promise((r) => setTimeout(r, 500).unref())
+        }
+      }
+      app.post(`${base}/terminals`, messageLimit, (c) =>
         attempt(c, async () => {
-          const { cwd, mode, profile, options, name } = await readBody<StartInTmuxBody>(c)
+          const { cwd, mode, profile, options, name, model, first } = await readBody<StartInTmuxBody>(c)
           const wrong = cannotStart({ cwd, mode, profile, options })
           if (wrong) return c.json({ error: wrong }, 400)
           const badName = nameError(name)
           if (badName) return c.json({ error: badName }, 400)
           const login = profile ?? profiles?.list()[0]?.name
           if (!login) return c.json({ error: 'Nobody is signed in to Claude Code on this host.' }, 400)
+          const badModel = await modelError(model, login)
+          if (badModel) return c.json({ error: badModel }, 400)
+          const message = first === undefined ? null : checkMessage(first)
+          if (typeof message === 'string') return c.json({ error: message }, 400)
+          if (message && message.text.length > MAX_TYPED) return c.json({ error: TOO_LONG }, 400)
           const { effort, fallbackModel, additionalDirectories } = options ?? {}
-          const session = await terminals.begin({ cwd: cwd?.trim() ?? cfg.defaultCwd, mode: (mode ?? 'default') as ClaudeMode, profile: login, options: { effort, fallbackModel, additionalDirectories }, ...(name ? { name: name.trim() } : {}) })
+          const session = await terminals.begin({ cwd: cwd?.trim() ?? cfg.defaultCwd, mode: (mode ?? 'default') as ClaudeMode, profile: login, options: { effort, fallbackModel, additionalDirectories }, ...(name ? { name: name.trim() } : {}), ...(model ? { model } : {}) })
+          if (message) {
+            const dir = store.filesDir(session.id)
+            const saved = saveAttachments(dir, message.images, message.files)
+            const text = message.text.trim()
+            firsts.set(session.id, { text })
+            tellFirst(session.id, withFiles(text, saved.files, true), saved.pictures.map((p) => path.join(dir, p)))
+              // its transcript has it a moment later
+              .then(() => setTimeout(() => firsts.delete(session.id), 3000).unref())
+              // the page puts it back into the message box
+              .catch((err: unknown) => firsts.set(session.id, { text, failed: reason(err) }))
+          }
           return c.json<TerminalSession>(inTerminal(session), 201)
         }),
       )
@@ -836,12 +883,13 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           const id = c.req.param('id')
           const m = await readMessage(c)
           if (typeof m === 'string') return c.json({ error: m }, 400)
-          if (m.text.length > MAX_TYPED) return c.json({ error: `That is too long to type into a terminal: ${MAX_TYPED.toLocaleString('en-US')} characters at most. Attach it as a file instead.` }, 400)
+          if (m.text.length > MAX_TYPED) return c.json({ error: TOO_LONG }, 400)
           // nothing is saved for a window that can't take it
           const { ready, blocked } = await terminals.up(id)
           if (!ready) throw new BusyError(blocked ?? 'Something is open in that window. Answer or close it first, then send your message.')
           const dir = store.filesDir(id)
           const saved = saveAttachments(dir, m.images, m.files)
+          if (firsts.get(id)?.failed) firsts.delete(id)
           await terminals.send(id, withFiles(m.text.trim(), saved.files, true), saved.pictures.map((p) => path.join(dir, p)))
           return c.json({ ok: true }, 202)
         }),
@@ -1125,10 +1173,17 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     })
   }
 
-  mountAgent('/api/claude', cfg.store, CLAUDE_ROUTES, cfg.claudeProfiles, cfg.terminals)
-  if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows, elsewhere: cfg.codexElsewhere, plans: cfg.codexPlans })
+  mountAgent('/api/claude', cfg.store, { ...CLAUDE_ROUTES, choices: async (profile = cfg.claudeProfiles?.list()[0]?.name) => (profile && (await cfg.claudeModels?.list(profile))) || [] }, cfg.claudeProfiles, cfg.terminals)
+  if (cfg.codexStore) mountAgent('/api/codex', cfg.codexStore, { ...CODEX_ROUTES, windows: cfg.codexWindows, elsewhere: cfg.codexElsewhere, plans: cfg.codexPlans, choices: cfg.codexModels })
   if (cfg.omp) mountAgent('/api/omp', cfg.omp.store, { ...OMP_ROUTES, models: cfg.omp.models, windows: cfg.omp.windows, elsewhere: cfg.omp.elsewhere })
   if (cfg.antigravity) mountAgent('/api/antigravity', cfg.antigravity.store, { ...ANTIGRAVITY_ROUTES, models: cfg.antigravity.models, plans: cfg.antigravity.plans, windows: cfg.antigravity.windows, elsewhere: cfg.antigravity.elsewhere })
+  // where a new session can run: folders that go on what was typed, and those of earlier sessions that are still there
+  app.get('/api/folders', async (c) => c.json(await foldersLike((c.req.query('like') ?? '').slice(0, 4096))))
+  app.post('/api/folders/there', async (c) => {
+    const { folders } = (await c.req.json().catch(() => ({}))) as { folders?: unknown }
+    if (!Array.isArray(folders) || folders.length > 200 || !folders.every((f) => typeof f === 'string' && path.isAbsolute(f))) return c.json({ error: 'folders must be a list of absolute paths' }, 400)
+    return c.json(cfg.fake ? folders.filter(hasFolder) : await stillThere(folders as string[]))
+  })
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

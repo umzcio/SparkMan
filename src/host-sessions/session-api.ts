@@ -62,8 +62,8 @@ export function createSessionApi(base: string) {
     health: () => call<HealthResponse>('/health'),
     /** Claude only: the logins on the host */
     profiles: () => call<ClaudeProfile[]>('/profiles'),
-    /** omp and Antigravity: what a session can start with */
-    models: () => call<ModelOption[]>('/models'),
+    /** what a session can start with; Claude: with a login */
+    models: (profile?: string) => call<ModelOption[]>(`/models${profile === undefined ? '' : `?${new URLSearchParams({ profile })}`}`),
     listSessions: () => call<SessionSummary[]>('/sessions'),
     createSession: (body: CreateSessionBody) => post<SessionSummary>('/sessions', body),
     getSession: (id: string) => call<SessionDetail>(`/sessions/${id}`),
@@ -140,3 +140,11 @@ export const claudeApi = createSessionApi('/api/claude')
 export const codexApi = createSessionApi('/api/codex')
 export const ompApi = createSessionApi('/api/omp')
 export const antigravityApi = createSessionApi('/api/antigravity')
+
+/** Folders on the host, for where a session runs. */
+export const foldersApi = {
+  /** those a path that is being typed can go on with */
+  like: (typed: string) => request<string[]>('/api/folders', `?${new URLSearchParams({ like: typed })}`),
+  /** those of them that are still there */
+  there: (folders: string[]) => request<string[]>('/api/folders', '/there', { method: 'POST', body: JSON.stringify({ folders }) }),
+}

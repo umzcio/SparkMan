@@ -20,6 +20,7 @@ import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
 import { SessionStore } from './host-sessions/store.ts'
+import { thisHost } from './host-sessions/this-host.ts'
 import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
 import { AuthStore } from './auth.ts'
@@ -33,7 +34,8 @@ import { createSshRunner } from './fleet/ssh.ts'
 import { createFakeAppServer, createFakeCodexTmux, FAKE_WINDOW_PORT } from './codex/fake-app-server.ts'
 import { CodexElsewhere } from './codex/elsewhere.ts'
 import { CodexHost } from './codex/host.ts'
-import { toPlans } from './codex/info.ts'
+import { toModels as toCodexModels, toPlans } from './codex/info.ts'
+import type { Model } from './codex/types.ts'
 import { codexHome, codexProcesses } from './codex/processes.ts'
 import { CodexScreens } from './codex/screens.ts'
 import { connectAppServer, spawnAppServer } from './codex/rpc.ts'
@@ -121,7 +123,7 @@ const claudeBin = () => {
 // what Claude can look up here: the fleet as SparkMan's pages show it, read-only
 const claudeTools = () => (fleet && env.SPARKMAN_CLAUDE_TOOLS !== '0' ? { server: FLEET_SERVER, make: () => fleetServer(fleetView(fleet)), allowed: FLEET_TOOLS } : null)
 const notices = new Notices(new NoticeStore(path.join(dataDir, 'notices.json')))
-const store: SessionStore = new SessionStore({ dir: dataDir, onEvent: ownSessions('/claude', notices, (id) => store.activity(id).tasks), queryFn, executable: claudeBin, tools: claudeTools, terminalTools: TERMINAL_SERVER, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
+const store: SessionStore = new SessionStore({ dir: dataDir, onEvent: ownSessions(notices, (id) => store.activity(id).tasks), queryFn, executable: claudeBin, tools: claudeTools, terminalTools: TERMINAL_SERVER, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 const stopWatching = keepApart(store, terminals)
 const terminalNotices = watchTerminals(terminals, notices)
 const claudeModels = createModelFacts({ queryFn, profiles: claudeProfiles, cwd: defaultCwd, executable: claudeBin })
@@ -145,7 +147,7 @@ const codexWindows = fakeCodex
 const codexStore = codexHost
   ? new SessionStore({
       dir: path.join(dataDir, 'codex'),
-      onEvent: ownSessions('/codex', notices, () => 0),
+      onEvent: ownSessions(notices, () => 0),
       defaultCwd,
       defaultMode: 'auto',
       allowBypass,
@@ -161,6 +163,16 @@ const codexElsewhere = codexHost && codexStore
   : undefined
 const stopCodexElsewhere = codexElsewhere?.watch()
 const codexUsage = codexHost ? kept(async () => toPlans((await codexHost.request<{ rateLimits: RateLimitSnapshot }>('account/rateLimits/read', {})).rateLimits)) : undefined
+const codexModels = codexHost
+  ? async () => {
+      const [{ data }, usual] = await Promise.all([
+        codexHost.request<{ data: Model[] }>('model/list', {}),
+        // its config names the one it starts with; without that it is the one Codex goes by
+        codexHost.request<{ config: { model?: string | null } }>('config/read', { includeLayers: false }).then((r) => r.config.model, () => null),
+      ])
+      return toCodexModels(data, usual ?? data.find((m) => m.isDefault)?.model)
+    }
+  : undefined
 if (codexHost?.shared && codexElsewhere) {
   // one that is at work in a terminal, or was when SparkMan ended, goes on here as well
   codexHost.onThread = (threadId) => void codexElsewhere.found(threadId).catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
@@ -252,7 +264,7 @@ if (ompHost && ompWindows) ompHost.windows = ompWindows
 const ompStore: SessionStore | null = ompHost
   ? new SessionStore({
       dir: ompDir,
-      onEvent: ownSessions('/omp', notices, (id) => ompStore?.activity(id).tasks ?? 0),
+      onEvent: ownSessions(notices, (id) => ompStore?.activity(id).tasks ?? 0),
       defaultCwd,
       defaultMode: 'ask',
       allowBypass,
@@ -299,7 +311,7 @@ if (agyHost && fake) agyHost.lookups = () => ({ server: { name: FLEET_SERVER }, 
 const agyStore: SessionStore | null = agyHost
   ? new SessionStore({
       dir: agyDir,
-      onEvent: ownSessions('/antigravity', notices, (id) => agyStore?.activity(id).tasks ?? 0),
+      onEvent: ownSessions(notices, (id) => agyStore?.activity(id).tasks ?? 0),
       defaultCwd,
       defaultMode: 'default',
       factory: (summary, events, hooks) => new AntigravitySession(summary, events, { ...hooks, host: agyHost, filesDir: path.join(agyDir, 'files', summary.id) }),
@@ -317,7 +329,7 @@ if (agyWindows && agyStore && agyElsewhere) {
 const stopAgyWindows = agyWindows?.watch()
 const antigravity = agyHost && agyStore ? { store: agyStore, models: agyHost.models, plans: agyHost.plans, ...(agyWindows ? { windows: agyWindows } : {}), ...(agyElsewhere ? { elsewhere: agyElsewhere } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: 'home-server', os: 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)

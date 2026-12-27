@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
 import type { MessageBox } from './message-box'
 
 const KEYS = 9
@@ -128,7 +129,7 @@ export function NewPrompt({ text, onClose }: { text: string; onClose: () => void
 }
 
 /** Texts one writes often: a click, or a key, puts them into the message box. */
-export function Prompts({ box }: { box: MessageBox | null }) {
+export function Prompts({ box, inDialog = false, off = false }: { box: MessageBox | null; /** among the buttons of a message box there */ inDialog?: boolean; /** such a dialog is open, and has the keys */ off?: boolean }) {
   const qc = useQueryClient()
   const { data: all } = usePrompts()
   const [open, setOpen] = useState(false)
@@ -151,7 +152,7 @@ export function Prompts({ box }: { box: MessageBox | null }) {
   const onKey = useRef<(e: KeyboardEvent) => void>(() => undefined)
   onKey.current = (e) => {
     const key = promptKey(e)
-    if (key === null || !all || draft) return
+    if (key === null || !all || draft || off) return
     if (key === 'P') setOpen((now) => !now)
     else if (all[key - 1]) pick(all[key - 1])
     else return
@@ -167,15 +168,15 @@ export function Prompts({ box }: { box: MessageBox | null }) {
   const written = open ? (box?.text().trim() ?? '') : ''
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={setOpen} modal={inDialog}>
         <PopoverTrigger asChild>
-          <Button size="sm" variant="outline" aria-label="Prompts" title={`Prompts (${keyName('P')})`}>
+          <Button type="button" size={inDialog ? 'icon' : 'sm'} variant={inDialog ? 'ghost' : 'outline'} className={cn(inDialog && 'rounded-lg')} aria-label="Prompts" title={`Prompts (${keyName('P')})`}>
             <MessageSquareText />
-            <span className="hidden sm:inline">Prompts</span>
+            {!inDialog && <span className="hidden sm:inline">Prompts</span>}
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          align="end"
+          align={inDialog ? 'start' : 'end'}
           collisionPadding={12}
           className="w-[26rem] max-w-[calc(100vw-1.5rem)] gap-0 p-0"
           onOpenAutoFocus={(e) => {

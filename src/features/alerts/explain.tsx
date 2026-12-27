@@ -19,7 +19,7 @@ export function ExplainButton({ incident, ...button }: { incident: Incident } & 
       await claudeApi.sendMessage(id, explainText(incident))
       return id
     },
-    onSuccess: (session) => navigate({ to: '/claude', search: { session } }),
+    onSuccess: (session) => navigate({ to: '/sparkcode', search: { session } }),
     onError: (e) => toast.error(`Claude couldn’t be asked: ${e.message}`),
     onSettled: () => qc.invalidateQueries({ queryKey: ['claude', 'sessions'] }),
   })

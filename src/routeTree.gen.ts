@@ -22,6 +22,7 @@ import { Route as LogsRouteImport } from './routes/logs'
 import { Route as NetworkRouteImport } from './routes/network'
 import { Route as OmpRouteImport } from './routes/omp'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SparkcodeRouteImport } from './routes/sparkcode'
 import { Route as StorageRouteImport } from './routes/storage'
 import { Route as UpdatesRouteImport } from './routes/updates'
 import { Route as UsageRouteImport } from './routes/usage'
@@ -97,6 +98,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SparkcodeRoute = SparkcodeRouteImport.update({
+  id: '/sparkcode',
+  path: '/sparkcode',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StorageRoute = StorageRouteImport.update({
   id: '/storage',
   path: '/storage',
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/network': typeof NetworkRoute
   '/omp': typeof OmpRoute
   '/settings': typeof SettingsRoute
+  '/sparkcode': typeof SparkcodeRoute
   '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
@@ -181,6 +188,7 @@ export interface FileRoutesByTo {
   '/network': typeof NetworkRoute
   '/omp': typeof OmpRoute
   '/settings': typeof SettingsRoute
+  '/sparkcode': typeof SparkcodeRoute
   '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
@@ -206,6 +214,7 @@ export interface FileRoutesById {
   '/network': typeof NetworkRoute
   '/omp': typeof OmpRoute
   '/settings': typeof SettingsRoute
+  '/sparkcode': typeof SparkcodeRoute
   '/storage': typeof StorageRoute
   '/updates': typeof UpdatesRoute
   '/usage': typeof UsageRoute
@@ -232,6 +241,7 @@ export interface FileRouteTypes {
     | '/network'
     | '/omp'
     | '/settings'
+    | '/sparkcode'
     | '/storage'
     | '/updates'
     | '/usage'
@@ -256,6 +266,7 @@ export interface FileRouteTypes {
     | '/network'
     | '/omp'
     | '/settings'
+    | '/sparkcode'
     | '/storage'
     | '/updates'
     | '/usage'
@@ -280,6 +291,7 @@ export interface FileRouteTypes {
     | '/network'
     | '/omp'
     | '/settings'
+    | '/sparkcode'
     | '/storage'
     | '/updates'
     | '/usage'
@@ -305,6 +317,7 @@ export interface RootRouteChildren {
   NetworkRoute: typeof NetworkRoute
   OmpRoute: typeof OmpRoute
   SettingsRoute: typeof SettingsRoute
+  SparkcodeRoute: typeof SparkcodeRoute
   StorageRoute: typeof StorageRoute
   UpdatesRoute: typeof UpdatesRoute
   UsageRoute: typeof UsageRoute
@@ -409,6 +422,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sparkcode': {
+      id: '/sparkcode'
+      path: '/sparkcode'
+      fullPath: '/sparkcode'
+      preLoaderRoute: typeof SparkcodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/storage': {
       id: '/storage'
       path: '/storage'
@@ -489,6 +509,7 @@ const rootRouteChildren: RootRouteChildren = {
   NetworkRoute: NetworkRoute,
   OmpRoute: OmpRoute,
   SettingsRoute: SettingsRoute,
+  SparkcodeRoute: SparkcodeRoute,
   StorageRoute: StorageRoute,
   UpdatesRoute: UpdatesRoute,
   UsageRoute: UsageRoute,

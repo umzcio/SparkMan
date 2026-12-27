@@ -112,7 +112,7 @@ test('elsewhere, and with Shift, the browser’s own menu comes', async ({ page 
   expect(await itsOwn(page, line, { modifiers: ['Shift'] })).toBe(true)
   expect(await itsOwn(page, box(page))).toBe(true)
   expect(await itsOwn(page, page.getByTestId('turn-end'))).toBe(true)
-  expect(await itsOwn(page, page.getByRole('heading', { name: 'Recent' }))).toBe(true)
+  expect(await itsOwn(page, page.getByTestId('sessions').getByRole('heading').last())).toBe(true)
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await itsOwn(page, line)).toBe(false)
 

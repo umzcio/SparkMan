@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lucide-react'
-import { useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type SlashCommandInfo, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import { sentTexts, type SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
 import { CopyButton } from '@/components/copy-button'
+import { draftOf, putBack } from '@/host-sessions/drafts'
 import { EmptyState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -32,13 +33,6 @@ const NOBODY: ReadonlyMap<string, unknown> = new Map()
 const NO_COMMANDS: MenuCommand[] = []
 const toMenu = (all: SlashCommandInfo[]): MenuCommand[] => all.map((c) => ({ ...c, skill: c.builtin !== true }))
 const onError = (e: Error) => toast.error(e.message)
-
-/** The sessions in terminals on the host; none for Codex and omp, and on a server that can't look. */
-export function useTerminals(): { terminals: TerminalSession[]; /** false until the host has said which there are */ known: boolean } {
-  const { api, id, features } = useProvider()
-  const q = useQuery({ queryKey: [id, 'terminals'], queryFn: api.terminals, enabled: features.terminals, refetchInterval: 2500, retry: false })
-  return { terminals: q.data ?? [], known: !features.terminals || !q.isPending }
-}
 
 function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake }: { session: TerminalSession; subagents: number; open: boolean; taking: boolean; onOpenChange: (open: boolean) => void; onTake: (wait: boolean) => void }) {
   const { name, program, outlivesSparkMan } = useProvider()
@@ -261,7 +255,7 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
   const pick = change?.pick
   const models = useQuery({ queryKey: [id, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: change !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
   // those of an agent whose models have names of their own
-  const all = useQuery({ queryKey: [id, 'models'], queryFn: api.models, enabled: !change && features.picksModel, retry: false, staleTime: 10 * 60_000 })
+  const all = useQuery({ queryKey: [id, 'models'], queryFn: () => api.models(), enabled: !change && features.picksModel, retry: false, staleTime: 10 * 60_000 })
   // the latest word on it: what is being changed, what was picked, and else what the last answer ran with
   const model = pick?.now?.model ?? view.picked?.model
   const effort = pick?.now?.effort ?? view.picked?.effort ?? (model ? null : view.effort)
@@ -349,7 +343,13 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
     },
     [api, qc, id, sessionId],
   )
-  const { sending, send, sent } = useOutbox(sessionId, view, post)
+  const { sending, send, sent } = useOutbox(sessionId, view, post, session.firstFailed ? undefined : session.first)
+  const { first, firstFailed } = session
+  useEffect(() => {
+    if (!first || !firstFailed || draftOf(sessionId).text.includes(first)) return
+    putBack(sessionId, { text: first, items: [] })
+    toast.error(firstFailed)
+  }, [sessionId, first, firstFailed])
   const fileUrl = useCallback((name: string) => api.fileUrl(sessionId, name), [api, sessionId])
   const attachments = useAttachments(sessionId)
   const takeBack = useTakeBack(sessionId, attachments, () => api.takeBackInTerminal(sessionId))

@@ -18,7 +18,7 @@ test('two conversations side by side, each with its own message', async ({ page 
   const [a, b, c] = [await session(page, 'first disks almost full'), await session(page, 'second disks almost full'), await session(page, 'third disks almost full')]
   await page.goto(`/claude?session=${a}`)
   await expect(panes(page)).toHaveCount(1)
-  await expect(page.getByTestId('pane-title')).toHaveCount(0)
+  await expect(page.getByTestId('pane-title')).toContainText('first disks almost full')
   await boxOf(page, 0).fill('half written')
 
   // with the button that comes when somebody points at it; the one that is open has none
@@ -63,7 +63,7 @@ test('two conversations side by side, each with its own message', async ({ page 
   // the left one closes: the right one stays as it is
   await boxOf(page, 1).fill('keep me')
   await paneAt(page, 0).getByRole('button', { name: /^Close / }).click()
-  await expect(page).toHaveURL(new RegExp(`/claude\\?session=${c}$`))
+  await expect(page).toHaveURL(new RegExp(`/sparkcode\\?session=${c}$`))
   await expect(panes(page)).toHaveCount(1)
   await expect(boxOf(page, 0)).toHaveValue('keep me')
   await page.goBack()
@@ -297,7 +297,7 @@ test('one that ended is down to a line, too', async ({ page }) => {
   const [a, b] = await Promise.all(['A', 'B'].map((n) => session(page, `line ${n} almost full`)))
   await page.goto(`/claude?session=${a}&beside=${b}`)
   const ended = page.locator('[data-session]').filter({ hasText: 'Clean up the backup script' })
-  await page.getByRole('searchbox', { name: 'Find a session' }).fill('backup')
+  await page.getByRole('searchbox', { name: 'Find a session' }).fill('backup claude')
   await expect(page.locator('[data-session]')).toHaveCount(1)
   await ended.hover()
   await ended.getByRole('button', { name: /beside$/ }).click()
@@ -314,7 +314,7 @@ test('the Mac app can ask what is on screen: not what a window hides', async ({ 
     page.evaluate((paths) => paths.map((path) => (window as unknown as { sparkman: { shows: (path: string) => boolean } }).sparkman.shows(path)), [...[a, b, c, d, 'other'].map((id) => `/claude?session=${id}`), `/codex?session=${a}`, '/alerts?incident=3'])
   await page.goto(`/claude?session=${a}&beside=${b}.${c}.${d}`)
   await expect(panes(page)).toHaveCount(4)
-  expect(await shown()).toEqual([true, true, true, true, false, false, false])
+  expect(await shown()).toEqual([true, true, true, true, false, true, false])
   await paneAt(page, FOUR[2]).getByRole('button', { name: /^Enlarge / }).click()
   await expect.poll(shown).toEqual([false, false, true, false, false, false, false])
   await page.setViewportSize({ width: 1100, height: 900 })
@@ -468,7 +468,7 @@ test('split buttons open another session, or a new one, next to this one', async
   await expect(pane(page, a).getByRole('button', { name: /^Split down/ })).toBeDisabled()
   await pane(page, b).getByRole('button', { name: /^Split down/ }).click()
   await page.getByRole('menuitem', { name: 'New session…' }).click()
-  await page.getByRole('button', { name: 'Start session' }).click()
+  await page.getByTestId('start').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(panes(page)).toHaveCount(4)
   const id = (await active(page).getAttribute('data-pane'))!

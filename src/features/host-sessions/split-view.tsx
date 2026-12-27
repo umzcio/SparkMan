@@ -1,6 +1,7 @@
 import { Columns2, Maximize2, Minimize2, X } from 'lucide-react'
-import { createContext, useContext, type PointerEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from 'react'
 import { Button } from '@/components/ui/button'
+import { folderName } from '@/host-sessions/arrange'
 import { cn } from '@/lib/utils'
 import type { StartDrag } from './layout-view'
 
@@ -63,20 +64,30 @@ export function useRowLook(): (id: string) => string | false {
   return (id) => (id === active ? 'bg-secondary' : open.includes(id) && 'bg-secondary/50')
 }
 
-/** Above each of several conversations: which one it is. */
-export function PaneTitle({ title, active, state, big, splits, onDrag, onBig, onClose }: { title: string; active: boolean; state: ReactNode; /** it has all the room for itself */ big: boolean; /** what splits it */ splits: ReactNode; onDrag: (e: PointerEvent) => void; onBig: () => void; onClose: () => void }) {
+/** Where a conversation that is open alone puts what it otherwise has in a row of its own; undefined until that is there. */
+export const TitleRow = createContext<HTMLElement | null | undefined>(null)
+
+/** Above a conversation: which one it is. */
+export function PaneTitle({ title, cwd, alone, active, state, big, splits, at, setRows, onDrag, onBig, onClose }: { title: string; cwd?: string; /** no other one is open */ alone: boolean; active: boolean; state: ReactNode; /** it has all the room for itself */ big: boolean; /** what splits it */ splits: ReactNode; /** its place, and where to tell that the conversation can put something here */ at: number; setRows: Dispatch<SetStateAction<Record<number, HTMLElement | null>>>; onDrag: (e: PointerEvent) => void; onBig: () => void; onClose: () => void }) {
+  const onRow = useCallback((el: HTMLElement | null) => setRows((all) => ({ ...all, [at]: el })), [at, setRows])
   const size = big ? 'Show the others again' : 'Enlarge'
   return (
     <div
       onPointerDown={(e) => !(e.target as Element).closest('button') && onDrag(e)}
-      className={cn('flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-4 transition-colors duration-150 select-none', !big && 'cursor-grab touch-none', active ? 'bg-secondary/60' : 'text-muted-foreground')} data-testid="pane-title">
+      className={cn('flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-4 transition-colors duration-150 select-none', !big && 'cursor-grab touch-none', alone ? 'h-11' : active ? 'bg-secondary/60' : 'text-muted-foreground')} data-testid="pane-title">
       {state}
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
+      <h2 className={cn('min-w-0 truncate text-sm font-medium', alone && 'max-w-[60%] shrink-0')}>{title}</h2>
+      <span className={cn('min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground', !alone && 'hidden @xl:block')} title={cwd}>
+        {cwd && (alone ? cwd : folderName(cwd))}
+      </span>
+      {alone && <span ref={onRow} className="flex shrink-0 items-center" />}
       <span className="flex shrink-0">
         {!big && splits}
-        <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" onClick={onBig} aria-label={big ? size : `${size} ${title}`} title={size}>
-          {big ? <Minimize2 /> : <Maximize2 />}
-        </Button>
+        {!alone && (
+          <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" onClick={onBig} aria-label={big ? size : `${size} ${title}`} title={size}>
+            {big ? <Minimize2 /> : <Maximize2 />}
+          </Button>
+        )}
         <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" onClick={onClose} aria-label={`Close ${title}`} title="Close">
           <X />
         </Button>

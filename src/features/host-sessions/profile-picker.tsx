@@ -3,12 +3,13 @@ import { UserRound } from 'lucide-react'
 import type { ClaudeProfile } from '@/host-sessions/protocol'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { useProvider } from './providers'
+import { useProvider, type AgentProvider } from './providers'
 import { barSelect } from './session-controls'
 
 /** The Claude Code logins on the host. Empty for Codex, and on a server without them. */
-export function useProfiles(): ClaudeProfile[] {
-  const { api, id, features } = useProvider()
+export const useProfiles = (): ClaudeProfile[] => useProfilesOf(useProvider())
+
+export function useProfilesOf({ api, id, features }: AgentProvider): ClaudeProfile[] {
   const profiles = useQuery({ queryKey: [id, 'profiles'], queryFn: api.profiles, enabled: features.profiles, retry: false, staleTime: 60_000 })
   return profiles.data ?? []
 }
@@ -25,32 +26,6 @@ function ProfileOption({ profile, note }: { profile: ClaudeProfile; note?: strin
       {profile.email && <span className="text-xs text-muted-foreground">{profile.email}</span>}
       {note && <span className="text-xs text-level-warn">{note}</span>}
     </span>
-  )
-}
-
-/** Choose the login for a new session. */
-export function ProfileField({ id, profiles, value, onChange }: { id: string; profiles: ClaudeProfile[]; value: string; onChange: (name: string) => void }) {
-  const current = profiles.find((p) => p.name === value)
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue>
-          {current && (
-            <span className="truncate">
-              {current.name}
-              {profilePlan(current) && <span className="text-muted-foreground"> — {profilePlan(current)}</span>}
-            </span>
-          )}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {profiles.map((p) => (
-          <SelectItem key={p.name} value={p.name}>
-            <ProfileOption profile={p} />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   )
 }
 
