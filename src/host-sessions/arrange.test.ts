@@ -23,6 +23,11 @@ it('has one once that is on its way from a terminal to here', () => {
   expect(toRows('claude', [terminal('a')], [own('a')], [past('a')]).map((r) => r.where)).toEqual(['terminal'])
 })
 
+it('takes a folder with a slash at its end for the same one', () => {
+  const rows = toRows('claude', [], [], [past('a', 3, { cwd: '/srv/docs/' }), past('b', 2, { cwd: '/srv/docs' }), past('c', 1, { cwd: '/' })])
+  expect(grouped(rows, 'project').map((g) => [g.title, ids(g.rows)])).toEqual([['docs', 'a,b'], ['/', 'c']])
+})
+
 it('groups by project, by host, or not at all, with the pinned ones on top', () => {
   const at = (id: string, cwd: string, more = {}) => ({ ...toRows('claude', [], [], [past(id, 1)])[0], cwd, ...more })
   const rows = [at('a', '/srv/docs'), at('b', '/srv/tools'), at('c', '/srv/docs'), at('d', '/srv/tools', { pinned: true }), at('e', '/home/me/docs')]

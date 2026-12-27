@@ -72,7 +72,8 @@ export function toRows(agent: AgentId, terminals: TerminalSession[], own: Sessio
   ]
   // one that is on its way from one of the lists to another can be in both
   const seen = new Set<string>()
-  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
+  // some agents write a folder down with a slash at its end: it is the same folder
+  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id)).map((r) => ({ ...r, cwd: r.cwd.replace(/(?<=.)\/+$/, '') }))
 }
 
 /** So many of those that nothing happens in, before somebody asks for more. */

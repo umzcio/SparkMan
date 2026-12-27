@@ -474,6 +474,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: a folder that one agent writes down with a slash at its end is no longer listed twice in *New session* and in
+  the list by project.
 - omp: the first message in a fork of a session that is open in tmux goes to the fork. It went into the window of the
   conversation the fork comes from.
 - **Models from the library start again when the library holds very large checksum lists.** SparkMan read every list whole and
