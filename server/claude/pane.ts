@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { EFFORTS, type ClaudeMode, type Effort, type TerminalKey, type TerminalOption, type TerminalScreen } from '../../src/host-sessions/protocol.ts'
+import { EFFORTS, TERMINAL_WRITE, type ClaudeMode, type Effort, type TerminalKey, type TerminalOption, type TerminalScreen } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { Tmux } from '../host-sessions/tmux.ts'
 
@@ -62,6 +62,8 @@ export interface PaneScreen extends TerminalScreen {
   stashed: boolean
   /** what stands above the last line across: the end of a message that is taller than the window */
   above: string
+  /** what is in the line of a screen with a `field`; Claude Code shows a code as stars, except for its end */
+  typed?: string
   /** how many times arrow down leads from the earlier message that stands in the box back to what was being written */
   back?: number
 }
@@ -117,6 +119,21 @@ function optionsOf(lines: string[], width: number): { options: TerminalOption[];
   const next = lines.slice(listed.at(-1)!.i + 1).flatMap((l) => GOES_ON.exec(l) ?? [])
   return { options: next.length > 0 ? [...options, { key: NEXT, label: next[2].trim(), ...(next[1] ? { here: true } : {}) }] : options, ...asked }
 }
+
+/** A line to write or paste into, as `/login` has for its code: what stands above it, and what is in it so far. */
+function fieldOf(lines: string[]): { field: string; typed: string; asked: number } | null {
+  const at = lines.findLastIndex((l) => /^\s*>(?:\s|$)/.test(l))
+  const field = lines[at - 1]?.trim()
+  if (!field) return null
+  const end = lines.findIndex((l, i) => i > at && !l.trim())
+  const below = end < 0 ? [] : lines.slice(end).filter((l) => l.trim())
+  // only the keys that close it are below; anything else is a quote in a text
+  if (below.length === 0 || below.length > 2 || !/\besc to\b/i.test(below[0])) return null
+  return { field, typed: lines.slice(at, end).join('').replace(/^\s*>/, '').trim(), asked: at - 1 }
+}
+
+// eslint-disable-next-line no-control-regex
+const LINK = /\u001b\]8;[^;]*;(https:\/\/[^\u0007\u001b]+)/
 
 /** What Claude Code calls its permission modes below the message box: `⏵⏵ accept edits on (shift+tab to cycle)`. */
 const MODES: Record<string, ClaudeMode> = { 'manual mode': 'default', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'don’t ask': 'dontAsk', 'bypass permissions': 'bypassPermissions' }
@@ -199,9 +216,11 @@ export function readScreen(ansi: string): PaneScreen {
   const text = shown.slice(-60).filter((l, i, all) => l || all[i - 1])
   // what a subagent on screen has numbered isn't an answer to anything
   const found = boxed ? { options: [] } : optionsOf(text, last === undefined ? Infinity : lines[last].text.trimEnd().length)
+  const its = boxed || found.options.length > 0 ? null : fieldOf(text)
+  const link = its && LINK.exec(ansi.split('\n').slice((last ?? -1) + 1).join('\n'))?.[1]
   const indent = Math.min(...text.filter(Boolean).map((l) => /^ */.exec(l)![0].length))
   const flush = text.map((l) => l.slice(Number.isFinite(indent) ? indent : 0))
-  return { ready: false, id: createHash('sha1').update(flush.join('\n')).digest('hex').slice(0, 16), lines: flush, ...found, draft: '', stashed: false, above }
+  return { ready: false, id: createHash('sha1').update(flush.join('\n')).digest('hex').slice(0, 16), lines: flush, ...found, ...its, ...(link ? { link } : {}), draft: '', stashed: false, above }
 }
 
 /** So much at once stays a message somebody wrote: Claude Code marks more than that as pasted from elsewhere. */
@@ -478,6 +497,7 @@ export class Pane {
   async answer(id: string, key: string, words?: string): Promise<PaneScreen> {
     const before = await this.screen()
     if (before.ready || before.id !== id) throw new BusyError(`${this.name} shows something else by now.`)
+    if (key === TERMINAL_WRITE) return this.write(before, words ?? '')
     const option = before.options.find((o) => o.key === key)
     if (!option && !(key in KEYS)) throw new BusyError('That isn’t one of the answers.')
     if (option && key.startsWith(ROW)) return this.answerRow(before, option)
@@ -500,6 +520,28 @@ export class Pane {
     if (!written.ok) throw new BusyError(`The answer didn’t get into ${this.name}. Look there first.`)
     await this.key('Enter')
     return (await this.until((s) => s.ready || s.id !== written.screen.id, 20)).screen
+  }
+
+  /** Writes into the line a screen has for that, in place of what is in it, and sends it once all of it is there. */
+  private async write(before: PaneScreen, words: string): Promise<PaneScreen> {
+    // eslint-disable-next-line no-control-regex
+    const text = words.replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()
+    if (before.field === undefined || !text) throw new BusyError('There is nothing to write into.')
+    // the key clears one line of the window, and a long code goes over several
+    for (let i = 0, now = before; now.typed && i < 40; i++) {
+      const { id } = now
+      await this.key('C-u')
+      now = (await this.until((s) => s.id !== id, 10)).screen
+    }
+    await this.put(text)
+    const flat = (s: string) => s.replace(/\s+/g, '')
+    const there = await this.until(({ field, typed = '' }) => {
+      const n = flat(typed).length
+      return field === before.field && n >= flat(text).length && n <= text.length && flat(text).endsWith(flat(typed).replace(/^.*\*/, ''))
+    }, 40)
+    if (!there.ok) throw new BusyError(`That didn’t get into ${this.name} as a whole. Try it again.`)
+    await this.key('Enter')
+    return (await this.until((s) => s.ready || s.id !== there.screen.id, 20)).screen
   }
 
   /** Goes to a line of a list without numbers, and presses Enter only when the mark is on it. A list that was only just drawn can lose a key or start over, so it goes there again. */

@@ -187,10 +187,10 @@ export interface TerminalsOptions {
   upMs?: number
 }
 
-/** a dialog of Claude Code's, with answers to pick */
-const asks = (s: PaneScreen): boolean => !s.ready && s.options.length > 0
+/** a dialog of Claude Code's, with answers to pick or something to write */
+const asks = (s: PaneScreen): boolean => !s.ready && (s.options.length > 0 || s.field !== undefined)
 
-const toScreen = ({ ready, id, lines, options, asked, mode }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }), ...(mode ? { mode } : {}) })
+const toScreen = ({ ready, id, lines, options, asked, field, link, mode }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }), ...(field === undefined ? {} : { field }), ...(link ? { link } : {}), ...(mode ? { mode } : {}) })
 
 const startingIn = (session: string) => `Claude Code is starting in tmux ${session}.`
 

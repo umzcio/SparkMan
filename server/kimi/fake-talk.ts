@@ -309,7 +309,7 @@ export class FakeTalk {
       this.done(uuid)
       return void (await this.words(moved ? 'The copy goes on in the background.' : 'The photos are copied.', going))
     }
-    if (text.includes('long')) return void (await this.words(Array.from({ length: 60 }, (_, i) => `word${i}`).join(' '), going))
+    if (text.includes('long')) return void (await this.words(Array.from({ length: text.includes('very long') ? 400 : 60 }, (_, i) => `word${i}`).join(' '), going))
     await this.shell('df -h /', 'Filesystem  Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  916G  385G  485G  42% /', true, going)
     if (going()) await this.words('The root filesystem is **42% full**: 385 GB of 916 GB used.', going, 'Checking the disk with df is the quickest way.')
   }

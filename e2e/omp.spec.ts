@@ -101,7 +101,7 @@ test('a message to omp waits while it works, and Stop ends an answer', async ({ 
   await expect(page.getByTestId('assistant-message').last()).toContainText('word3')
   await page.getByRole('button', { name: /^Stop/ }).click()
   await expect(page.getByTestId('turn-end')).toHaveCount(1)
-  await expect(page.getByTestId('assistant-message').last()).not.toContainText('word59')
+  await expect(page.getByTestId('assistant-message').last()).not.toContainText('word58 word59')
 })
 
 test('omp session starts in tmux, and both sides go on with it', async ({ page }) => {

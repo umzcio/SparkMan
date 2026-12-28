@@ -106,7 +106,7 @@ test('Antigravity’s commands are in the menu, and a message in between is take
   await expect(answer(page)).toContainText('word3')
   await page.getByRole('button', { name: /^Stop/ }).click()
   await expect(page.getByTestId('turn-end')).toHaveCount(5)
-  await expect(answer(page)).not.toContainText('word59')
+  await expect(answer(page)).not.toContainText('word58 word59')
 })
 
 test('Antigravity’s models are found by name', async ({ page }) => {

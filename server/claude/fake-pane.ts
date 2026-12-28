@@ -7,6 +7,8 @@ export interface FakeQuestion {
   multi?: boolean
   /** a list without numbers, as at the start: only the arrow keys and Enter pick */
   bare?: boolean
+  /** a line to paste into instead of options, below the page that gives the code; Enter sends what is in it */
+  field?: { label: string; link: string }
   /** the picked options, or the words written into the last one; null when it was closed with Escape */
   done: (answer: string[] | null) => void
 }
@@ -55,7 +57,7 @@ export class FakePane {
     this.question = q
     this.at = 0
     this.picked = new Set()
-    this.words = null
+    this.words = q.field ? '' : null
   }
 
   screen(): string {
@@ -116,6 +118,15 @@ export class FakePane {
       const box = this.box ? [`❯ ${first}${hint}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
       return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${this.past > 0 ? `─── History ${4 - this.past}/3 ${RULE}` : RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
     }
+    if (q.field) {
+      // broken wherever the window ends; the link itself stays whole
+      const { label, link } = q.field
+      const typed = [...(this.words ?? '')].map((c, i, all) => (i < all.length - 6 ? '*' : c)).join('')
+      const open = `\u001b]8;id=a1;${link}\u001b\\`
+      const shut = '\u001b]8;;\u001b\\'
+      return ['● Something said before', '', '▔'.repeat(60), ...q.lines.map((l) => `  ${l}`), '', `${open}${link.slice(0, 60)}${shut}`, ...(link.length > 60 ? [`${open}${link.slice(60)}${shut}`] : []), '', `  ${label}`, `  > ${typed.slice(0, 54)}`, ...(typed.length > 54 ? [`    ${typed.slice(54)}`] : []), '', '  esc to cancel', ''].join('\n')
+    }
+    if (q.options.length === 0) return ['● Something said before', '', '▔'.repeat(60), ...q.lines.map((l) => `  ${l}`), '', '  esc to cancel', ''].join('\n')
     if (q.bare) return ['', RULE, ...q.lines.map((l) => ` ${l}`), '', ...q.options.map((o, i) => ` ${i === this.at ? '❯' : ' '} ${o}`), '', ' enter to confirm · esc to cancel', ''].join('\n')
     const last = q.options.length - 1
     const options = q.options.flatMap((o, i) => [` ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
@@ -185,6 +196,10 @@ export class FakePane {
       } else answer([q.options[i]])
     }
     if (key === 'Escape') answer(null)
+    else if (q.field) {
+      if (key === 'C-u') this.words = (this.words ?? '').slice(0, Math.max(0, Math.ceil((this.words ?? '').length / 54) - 1) * 54)
+      else if (key === 'Enter' && this.words) answer([this.words])
+    } else if (n === 0) key === 'Enter' && answer([])
     // the same key as for the next mode
     else if (key === 'BTab') q.options.some((o) => /^Yes, and switch to accept edits/.test(o)) && pick(1)
     else if (key === 'Up' || key === 'Down') this.at = (this.at + (key === 'Up' ? n - 1 : 1)) % n

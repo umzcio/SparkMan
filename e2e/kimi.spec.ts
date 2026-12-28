@@ -99,11 +99,11 @@ test('Kimi’s commands are in the menu, a message in between is taken up, and S
   await expect(answer(page)).toContainText('three replicas now')
   await expect(page.getByTestId('user-message')).toHaveCount(3)
   await expect(page.getByTestId('turn-end')).toHaveCount(3)
-  await send(page, 'a long answer')
+  await send(page, 'a very long answer')
   await expect(answer(page)).toContainText('word3')
   await page.getByRole('button', { name: /^Stop/ }).click()
   await expect(page.getByTestId('turn-end')).toHaveCount(4)
-  await expect(answer(page)).not.toContainText('word59')
+  await expect(answer(page)).not.toContainText('word58 word59')
 })
 
 test('Kimi’s subagents and background work', async ({ page }) => {

@@ -360,6 +360,47 @@ describe('Pane', () => {
     expect(sent).toEqual([])
   })
 
+  describe('a line to paste into, as /login has', () => {
+    const LINK = `https://sign-in.example.com/authorize?state=${'k7'.repeat(24)}`
+    const login = (done: (a: string[] | null) => void) => ({ lines: ['Login', '', "Browser didn't open? Use the URL below to sign in (c to copy)"], options: [], field: { label: 'Paste code here if prompted', link: LINK }, done })
+
+    it('is found with its page, whose address the window broke in two', async () => {
+      const { window, pane } = make()
+      window.ask(login(() => undefined))
+      const s = await pane.screen()
+      expect(s).toMatchObject({ ready: false, options: [], field: 'Paste code here if prompted', typed: '', link: LINK })
+      expect(s.lines.slice(0, s.asked).join('\n')).not.toContain('Paste code here')
+    })
+
+    it('gets the whole code in place of what was in it, and only then Enter', async () => {
+      const { window, pane, sent } = make()
+      const answers: unknown[] = []
+      window.ask(login((a) => answers.push(a)))
+      window.paste('half of an old one that goes on in the next line of the window '.repeat(2))
+      const code = `${'abc-DEF_1'.repeat(9)}#state`
+      expect((await pane.answer((await pane.screen()).id, 'write', ` ${code}\n`)).ready).toBe(true)
+      expect(answers).toEqual([[code]])
+      expect(sent).toEqual([])
+    })
+
+    it('isn’t sent when it didn’t arrive as a whole, or when there is no such line', async () => {
+      const { window, pane } = make()
+      const answers: unknown[] = []
+      window.ask(login((a) => answers.push(a)))
+      const paste = window.paste.bind(window)
+      window.paste = (text) => paste(text.slice(3))
+      await expect(pane.answer((await pane.screen()).id, 'write', 'abcdefghijkl')).rejects.toThrow('didn’t get into')
+      window.ask({ lines: ['Proceed?'], options: ['Yes', 'No'], done: (a) => answers.push(a) })
+      await expect(pane.answer((await pane.screen()).id, 'write', 'abcdefghijkl')).rejects.toThrow('nothing to write into')
+      expect(answers).toEqual([])
+    })
+
+    it('isn’t seen in a text that quotes something', () => {
+      expect(readScreen(dialog('  From the mail:', '  > see you there', '', '  Best wishes', '', '  esc to cancel')).field).toBeUndefined()
+      expect(readScreen(dialog('  From the mail:', '  > see you there')).field).toBeUndefined()
+    })
+  })
+
   it('says so when the window ignores a key', async () => {
     const { window, pane } = make()
     window.ask({ lines: ['Proceed?'], options: ['Yes', 'No'], done: () => undefined })

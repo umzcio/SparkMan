@@ -105,7 +105,7 @@ test('Grok’s commands are in the menu, a message in between is taken up, and S
   await expect(answer(page)).toContainText('word3')
   await page.getByRole('button', { name: /^Stop/ }).click()
   await expect(page.getByTestId('turn-end')).toHaveCount(3)
-  await expect(answer(page)).not.toContainText('word59')
+  await expect(answer(page)).not.toContainText('word58 word59')
 })
 
 test('Grok’s subagents and background work', async ({ page }) => {

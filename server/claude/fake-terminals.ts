@@ -236,6 +236,16 @@ export class FakeTerminals extends Terminals {
           this.run({ ...t, id: randomUUID(), status: 'idle', sinceMs: 0 }, where, pid)
           return
         }
+        if (text === '/login') {
+          status('waiting')
+          const over = () => status('idle')
+          const method = () => pane.ask({ lines: ['Login', '', 'Select login method:'], options: ['Claude account with subscription', 'Anthropic Console account'], done: (a) => (a ? code() : over()) })
+          const code = () => pane.ask({ lines: ['Login', '', "Browser didn't open? Use the URL below to sign in (c to copy)"], options: [], field: { label: 'Paste code here if prompted', link: `https://sign-in.example.com/authorize?state=${'k7'.repeat(24)}` }, done: (a) => (a ? (a[0].includes('old') ? again() : done()) : over()) })
+          const again = () => pane.ask({ lines: ['Login', '', '✘ OAuth error: That code wasn’t accepted. Sign in again to get a new code.', '', 'Press Enter to retry'], options: [], done: (a) => (a ? method() : over()) })
+          const done = () => pane.ask({ lines: ['Login', '', 'Login successful. Press Enter to continue…'], options: [], done: over })
+          method()
+          return
+        }
         if (text.startsWith('/rename ')) {
           t.name = text.slice(8).trim()
           return status()

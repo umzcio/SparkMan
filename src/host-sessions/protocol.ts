@@ -375,8 +375,12 @@ export interface TerminalScreen {
   id: string
   lines: string[]
   options: TerminalOption[]
-  /** how many of the lines come before the options; left out when the options don't say all that follows */
+  /** how many of the lines come before the options, or before the line to write into; left out when the options don't say all that follows */
   asked?: number
+  /** it has a line to write or paste into: what stands above that */
+  field?: string
+  /** the page it wants opened, whole: a window breaks a long address in two */
+  link?: string
   /** why nothing can be written into it right now, whatever it shows */
   blocked?: string
   /** the permission mode, which stands below the message box */
@@ -385,10 +389,13 @@ export interface TerminalScreen {
   lacks?: ClaudeMode[]
 }
 
+/** the `key` that writes `words` into the line of a screen with a `field`, and sends them */
+export const TERMINAL_WRITE = 'write'
+
 export interface TerminalAnswerBody {
   /** `id` of the screen it answers */
   screen: string
-  /** the key of an option, or one of TERMINAL_KEYS */
+  /** the key of an option, one of TERMINAL_KEYS, or TERMINAL_WRITE */
   key: string
   words?: string
 }

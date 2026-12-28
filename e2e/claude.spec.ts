@@ -474,6 +474,30 @@ test.describe('sessions in terminals', () => {
     await expect(page.getByTestId('assistant-message').last()).toContainText('two thirds, then.')
   })
 
+  test('takes the code of a sign-in for a session in tmux', async ({ page }) => {
+    await page.goto('/claude')
+    await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()
+    const card = page.getByTestId('terminal-question')
+    const code = card.getByRole('textbox', { name: 'Paste code here if prompted' })
+    await send(page, '/login')
+    await card.getByRole('button', { name: /Claude account with subscription/ }).click()
+    // the page to sign in on, whole although the window broke it in two
+    await expect(card.getByRole('link', { name: 'Open sign-in.example.com' })).toHaveAttribute('href', /\/authorize\?state=(k7){24}$/)
+    await expect(card.getByRole('button', { name: 'Send' })).toBeDisabled()
+    await code.fill('an-old-code#abc')
+    await code.press('Enter')
+    await expect(card).toContainText('That code wasn’t accepted')
+    await card.getByRole('button', { name: 'Enter' }).click()
+    await card.getByRole('button', { name: /Claude account with subscription/ }).click()
+    await expect(code).toHaveValue('')
+    await code.fill('a-new-code#abc')
+    await card.getByRole('button', { name: 'Send' }).click()
+    await expect(card).toContainText('Login successful')
+    await card.getByRole('button', { name: 'Enter' }).click()
+    await expect(card).toHaveCount(0)
+    await expect(page.getByPlaceholder('Message Claude, or type / for commands')).toBeVisible()
+  })
+
   test('folds what Claude did into one line, and keeps what runs right now in sight', async ({ page }) => {
     await page.goto('/claude')
     await page.getByTestId('terminal-item').filter({ hasText: 'docs' }).click()

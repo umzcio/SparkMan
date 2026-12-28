@@ -492,6 +492,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: a Claude session in tmux that asks for **something to paste**, such as the code of `/login`, has a field for it and a
+  button that opens the sign-in page. Only its options and a few keys were there before. API: `field` and `link` in the screen
+  of a session in tmux, `key: "write"` in its answer.
 - SparkCode: a folder that one agent writes down with a slash at its end is no longer listed twice in *New session* and in
   the list by project.
 - omp: the first message in a fork of a session that is open in tmux goes to the fork. It went into the window of the

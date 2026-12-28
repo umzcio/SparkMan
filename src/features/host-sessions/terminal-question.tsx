@@ -1,10 +1,29 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, SquareCheck, Square, SquareTerminal } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ExternalLink, SquareCheck, Square, SquareTerminal } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { TERMINAL_KEYS, type TerminalAnswerBody, type TerminalKey, type TerminalOption, type TerminalScreen } from '@/host-sessions/protocol'
+import { TERMINAL_KEYS, TERMINAL_WRITE, type TerminalAnswerBody, type TerminalKey, type TerminalOption, type TerminalScreen } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 const KEYS: Record<TerminalKey, ReactNode> = { Escape: 'Esc', Up: <ArrowUp />, Down: <ArrowDown />, Left: <ArrowLeft />, Right: <ArrowRight />, Space: 'Space', Tab: 'Tab', Enter: 'Enter' }
+
+/** The line of a dialog that wants something pasted, such as the code of a sign-in. It is sent with Enter behind it. */
+function Field({ label, busy, onWrite }: { label: string; busy: boolean; onWrite: (words: string) => void }) {
+  const [words, setWords] = useState('')
+  return (
+    <form
+      className="flex min-w-0 flex-1 basis-72 gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (words.trim() && !busy) onWrite(words.trim())
+      }}
+    >
+      <Input value={words} onChange={(e) => setWords(e.target.value)} placeholder={label} aria-label={label} maxLength={2000} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="h-8 min-w-0 font-mono placeholder:font-sans" />
+      <Button type="submit" size="sm" disabled={busy || !words.trim()}>
+        Send
+      </Button>
+    </form>
+  )
+}
 
 /** What a session's tmux window asks, as it stands there, with its answers as buttons. Works for any of Claude Code's own dialogs. */
 export function TerminalQuestion({ screen, place, asks, busy, onAnswer }: { screen: TerminalScreen; place: string; asks: boolean; busy: boolean; onAnswer: (body: TerminalAnswerBody) => void }) {
@@ -14,6 +33,7 @@ export function TerminalQuestion({ screen, place, asks, busy, onAnswer }: { scre
   const press = (key: string) => onAnswer({ screen: screen.id, key })
   // the options are buttons: no need to read them twice
   const lines = screen.lines.slice(0, screen.asked)
+  const few = screen.options.length > 0 || screen.field !== undefined
   const option = writing && screen.options.find((o) => o.key === writing.key && o.words)
 
   return (
@@ -40,6 +60,19 @@ export function TerminalQuestion({ screen, place, asks, busy, onAnswer }: { scre
           ))}
         </div>
       )}
+      {screen.field !== undefined && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {screen.link && (
+            <Button size="sm" variant="outline" asChild>
+              <a href={screen.link} target="_blank" rel="noreferrer noopener">
+                <ExternalLink />
+                Open {new URL(screen.link).hostname}
+              </a>
+            </Button>
+          )}
+          <Field key={screen.field} label={screen.field} busy={busy} onWrite={(text) => onAnswer({ screen: screen.id, key: TERMINAL_WRITE, words: text })} />
+        </div>
+      )}
       {option && (
         <form
           className="enter-fade mt-2 flex gap-2"
@@ -58,12 +91,12 @@ export function TerminalQuestion({ screen, place, asks, busy, onAnswer }: { scre
         </form>
       )}
       <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Keys">
-        {(keys || screen.options.length === 0 ? TERMINAL_KEYS : (['Escape'] as const)).map((k) => (
+        {(keys || !few ? TERMINAL_KEYS : (['Escape'] as const)).map((k) => (
           <Button key={k} size="sm" variant="ghost" className="h-7 px-2 font-mono text-xs text-muted-foreground" disabled={busy} aria-label={k} onClick={() => press(k)}>
             {KEYS[k]}
           </Button>
         ))}
-        {!keys && screen.options.length > 0 && (
+        {!keys && few && (
           <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => setKeys(true)}>
             More keys
           </Button>
