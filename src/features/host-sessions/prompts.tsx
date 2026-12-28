@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { TOUCH } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import type { MessageBox } from './message-box'
 
@@ -182,7 +183,7 @@ export function Prompts({ box, inDialog = false, off = false }: { box: MessageBo
           onOpenAutoFocus={(e) => {
             picked.current = false
             // on a phone the keyboard would cover the list
-            if (matchMedia('(pointer: coarse)').matches) e.preventDefault()
+            if (matchMedia(TOUCH).matches) e.preventDefault()
           }}
           onCloseAutoFocus={(e) => picked.current && e.preventDefault()}
         >

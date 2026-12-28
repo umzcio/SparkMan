@@ -496,6 +496,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode on phones and tablets: **Return starts a new line** in the message box, and the arrow button sends. With a
+  keyboard attached, Ctrl or Cmd+Return sends as well. On a computer, Return still sends and Shift+Return is a new line.
+- SparkCode on phones and tablets: the on-screen keyboard no longer comes back by itself when you return from another
+  app. It opens when you tap the message box.
 - SparkCode: a Claude session in tmux that asks for **something to paste**, such as the code of `/login`, has a field for it and a
   button that opens the sign-in page. Only its options and a few keys were there before. API: `field` and `link` in the screen
   of a session in tmux, `key: "write"` in its answer.

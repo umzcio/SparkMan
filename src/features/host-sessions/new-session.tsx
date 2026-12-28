@@ -17,7 +17,7 @@ import { changeDraft, draftOf, putBack, type Draft } from '@/host-sessions/draft
 import { limitsOf } from '@/host-sessions/limits'
 import { FALLBACK_MODELS, MIN_TOKEN_BUDGET, type ClaudeProfile, type Effort, type FallbackModel, type HostInfo, type HostMode, type ModelOption, type SessionOptions, type SessionSummary, type TerminalSession } from '@/host-sessions/protocol'
 import { foldersApi } from '@/host-sessions/session-api'
-import { useCoarsePointer } from '@/lib/use-coarse-pointer'
+import { TOUCH, useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import { AttachmentList } from './composer'
 import type { MessageBox } from './message-box'
@@ -641,7 +641,7 @@ export function NewSession({ open, onOpenChange, ...rest }: Props & { open: bool
         className="top-0 left-0 h-dvh w-full max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none p-0 md:top-1/2 md:left-1/2 md:h-[39rem] md:max-h-[calc(100dvh-1.5rem)] md:max-w-[min(57.5rem,calc(100%-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl"
         // the message box takes the keyboard then, not the button that opened this
         onCloseAutoFocus={(e) => e.preventDefault()}
-        onOpenAutoFocus={(e) => matchMedia('(pointer: coarse)').matches && e.preventDefault()}
+        onOpenAutoFocus={(e) => matchMedia(TOUCH).matches && e.preventDefault()}
         data-testid="new-session"
       >
         <Maker {...rest} />

@@ -333,7 +333,8 @@ export function Composer({
               setText(suggestion)
               return
             }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // the keyboard of a phone has no Shift+Return: there, Return is a new line, and the button sends
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (!touch || e.metaKey || e.ctrlKey)) {
               e.preventDefault()
               submit()
             }

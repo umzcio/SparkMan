@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatUsd } from '@/lib/format'
+import { useKeyboardStaysAway } from '@/lib/use-coarse-pointer'
 import { useMedia } from '@/lib/use-media'
 import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
@@ -383,6 +384,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const left = JSON.stringify({ open, active: idAt(places.active), last: idAt(places.last), big } satisfies View)
   useEffect(() => keepView('sparkcode', left), [left])
   useEffect(() => forgetDrafts(), [])
+  useKeyboardStaysAway()
   /** the active one whose box stays at one line: somebody pressed in the conversation, which must not move under the pointer */
   const [held, setHeld] = useState<number | null>(null)
   const pressed = useRef(false)

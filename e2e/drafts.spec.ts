@@ -167,4 +167,35 @@ test.describe('on a phone', () => {
     await expect(row(page, id)).toBeVisible()
     await expect(page.getByTestId('pane')).toHaveCount(0)
   })
+  test('Return is a new line, the button sends, and the keyboard is gone after another app', async ({ page }) => {
+    const id = await session(page, 'one')
+    await page.goto(`/claude?session=${id}`)
+    await boxOf(page).tap()
+    await page.keyboard.type('first line')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('second line')
+    await expect(boxOf(page)).toHaveValue('first line\nsecond line')
+    await expect(page.getByText('second line', { exact: false }).locator('visible=true')).toHaveCount(1)
+
+    // off to another app and back
+    const goAway = (hidden: boolean) =>
+      page.evaluate((h) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, hidden)
+    await expect(boxOf(page)).toBeFocused()
+    await goAway(true)
+    await goAway(false)
+    await expect(boxOf(page)).not.toBeFocused()
+    await expect(boxOf(page)).toHaveValue('first line\nsecond line')
+
+    await page.getByRole('button', { name: 'Send', exact: true }).tap()
+    await expect(boxOf(page)).toHaveValue('')
+    await expect(page.getByTestId('pane')).toContainText('second line')
+    // a keyboard that is attached to it
+    await boxOf(page).fill('with a keyboard')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(boxOf(page)).toHaveValue('')
+    await expect(page.getByTestId('pane')).toContainText('with a keyboard')
+  })
 })
