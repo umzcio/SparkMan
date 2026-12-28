@@ -407,15 +407,15 @@ describe('pnpm job', () => {
       execFile(path.resolve('node_modules/.bin/tsx'), ['server/job-cli.ts', ...args], { env: { ...process.env, SPARKMAN_FLEET_CONFIG: path.join(dir, 'none.json'), SPARKMAN_JOBS_DIR: dir, ...env } }, (e, out, err) => resolve({ code: Number(e?.code ?? 0), out, err })))
 
   it('records what a job says about itself, and lets it change that', async () => {
-    const about = ['--progress', `${dir}/r/*.json`, '--total=4', '--project', 'Atlas']
+    const about = ['--progress', `${dir}/r/*.json`, '--total=4', '--project', 'Atlas', '--node', 'spark-01, spark-02,']
     const r = await job(['run', '--name', 'suite', ...about, '--step', 'one', '--', 'bash', '-c', 'echo $SPARKMAN_JOB_ID'])
     const id = r.out.trim()
     expect(r.code).toBe(0)
     expect(isJobId(id)).toBe(true)
-    expect(readJobTrack(dir, id)).toEqual({ progress: `${dir}/r/*.json`, total: 4, step: 'one', project: 'Atlas' })
+    expect(readJobTrack(dir, id)).toEqual({ progress: `${dir}/r/*.json`, total: 4, step: 'one', project: 'Atlas', nodes: ['spark-01', 'spark-02'] })
     expect(JSON.parse(readFileSync(jobFiles(dir, id).record, 'utf8'))).toMatchObject({ name: 'suite', state: 'done', results: { files: `${dir}/r/*.json`, done: 0 } })
     // from inside the job, without its id
-    const set = await job(['set', '--step=', '--total', '5', '--log', `${dir}/x.log`], { SPARKMAN_JOB_ID: id })
+    const set = await job(['set', '--step=', '--node=', '--total', '5', '--log', `${dir}/x.log`], { SPARKMAN_JOB_ID: id })
     expect(set.err).toContain(`0 of 5 (no file matches ${dir}/r/*.json yet); log ${dir}/x.log (not there yet)`)
     expect(readJobTrack(dir, id)).toEqual({ progress: `${dir}/r/*.json`, total: 5, project: 'Atlas', log: `${dir}/x.log` })
     const [list, bad, unknown] = await Promise.all([job(['list']), job(['set', id, '--progress', 'r/*.json']), job(['set', 'job-zz-ffffff', '--step', 'x'])])

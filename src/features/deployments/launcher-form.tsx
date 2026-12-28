@@ -19,7 +19,7 @@ const CAP_LABELS: [ModelCap, string][] = [
   ['images', 'Read images'],
 ]
 
-const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', model: null, engineKey: false }
+const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', project: '', model: null, engineKey: false }
 const NO_MODEL = '__none__'
 
 /** where the server puts an entry when the form leaves the folder empty (HF snapshots into the HF cache) */
@@ -43,7 +43,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const nodes = useNodes()
   const save = useSaveLauncher()
   const init = editing === 'new' ? EMPTY : editing
-  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, model: init.model ?? null, engineKey: init.engineKey === true })
+  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, project: init.project ?? '', model: init.model ?? null, engineKey: init.engineKey === true })
   const library = useLibrary()
   // partial downloads can't be served, so they are never offered
   const entries = (library.data ?? []).filter((e) => !e.problem)
@@ -217,6 +217,13 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
           </div>
           <p className="text-xs text-muted-foreground">Engines don’t report these; the gateway’s model registry passes them on to clients like Kimi Code.</p>
         </fieldset>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="ln-project">Project</Label>
+          <Input id="ln-project" value={form.project ?? ''} maxLength={40} onChange={(e) => set({ project: e.target.value })} placeholder="optional" />
+          <p className="text-xs text-muted-foreground">
+            A full suite waits until a node’s GPU has been quiet for 15 minutes. Load from launchers and jobs of the same project doesn’t count.
+          </p>
+        </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="ln-notes">Notes</Label>
           <Textarea id="ln-notes" value={form.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} />

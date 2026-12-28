@@ -45,6 +45,8 @@ export interface JobTrack {
   /** what it is doing now */
   step?: string
   project?: string
+  /** the nodes whose GPUs it uses */
+  nodes?: string[]
 }
 
 function folder(dir: string, id: string): string {
@@ -73,6 +75,7 @@ export function readJobTrack(dir: string, id: string): JobTrack {
   }
   const out: JobTrack = {}
   for (const k of ['progress', 'log', 'step', 'project'] as const) if (typeof v[k] === 'string' && v[k]) out[k] = v[k]
+  if (Array.isArray(v.nodes)) out.nodes = v.nodes.filter((n) => typeof n === 'string')
   if (Number.isInteger(v.total) && (v.total as number) > 0) out.total = v.total as number
   return out
 }
@@ -215,7 +218,7 @@ export class JobStore {
     const { results, ...about } = rec
     const track = readJobTrack(this.dir, id)
     const state = rec.state === 'running' ? (this.alive(rec.runnerPid ?? rec.pid) ? 'running' : 'lost') : rec.state === 'failed' && wasStopped(rec) ? 'stopped' : rec.state
-    const job: JobInfo = { ...about, state, project: track.project ?? projectOf(rec.name), ...(track.step ? { step: track.step } : {}), outputBytes: fileSize(jobFiles(this.dir, id).output) }
+    const job: JobInfo = { ...about, state, project: track.project ?? projectOf(rec.name), ...(track.nodes?.length ? { nodes: track.nodes } : {}), ...(track.step ? { step: track.step } : {}), outputBytes: fileSize(jobFiles(this.dir, id).output) }
     if (results && results.files === track.progress) job.progress = { done: results.done, ...(track.total && { total: track.total }), ...(results.lastAt && { lastAt: results.lastAt }) }
     const entry = { stamp, job, track }
     if (rec.state !== 'running') this.ended.set(id, entry)

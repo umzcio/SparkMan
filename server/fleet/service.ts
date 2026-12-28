@@ -15,6 +15,7 @@ import { AlertEngine, type NodeState } from './alerts.ts'
 import { UpdateManager } from './updates.ts'
 import { JobStore } from './jobs.ts'
 import { CoolingManager } from './cooling.ts'
+import { notQuiet, QUIET_MS, sameProject, type Sample } from './quiet.ts'
 import { NetworkManager } from './network.ts'
 import { StorageManager } from './storage.ts'
 import { DeploymentManager } from './deployments.ts'
@@ -319,9 +320,13 @@ export class FleetService {
         const dep = dm.list().find((d) => d.launcherId !== except && d.engine !== 'Ollama' && d.status !== 'stopped' && d.replicas.some((r) => r.nodeIds.includes(id)))
         if (dep) return `${id} is serving ${dep.model}`
         if (this.benches?.list().some((b) => b.status === 'running' && b.nodeIds.includes(id))) return `a bench is running on ${id}`
-        const util = this.db.db.prepare('SELECT AVG(gpuUtil) AS u FROM samples WHERE node = ? AND t > ?').get(id, this.now() - 15 * 60_000) as { u: number | null }
-        if (util.u !== null && util.u > 20) return `${id}'s GPU was ${Math.round(util.u)}% busy over the last 15 minutes`
-        return null
+        const now = this.now()
+        const samples = this.db.db.prepare('SELECT t, gpuUtil FROM samples WHERE node = ? AND t > ? AND gpuUtil IS NOT NULL').all(id, now - QUIET_MS) as unknown as Sample[]
+        const project = except ? dm.launchers.projectOf(except) : ''
+        return notQuiet(id, samples, {
+          launchers: except ? dm.launchers.ownRuns(id, except) : [],
+          jobs: () => (project ? (this.jobs?.list() ?? []).filter((j) => j.nodes?.includes(id) && sameProject(j.project, project) && (j.endedAt ?? now) > now - QUIET_MS) : []),
+        }, now)
       },
       start: async (id) => void (await dm.startLauncher(id)),
       stop: (id) => dm.stopDeployment(id),

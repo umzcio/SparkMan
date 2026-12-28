@@ -404,7 +404,7 @@ export class Simulator {
     if (!/^[\w.+-]+\.sh$/.test(startScript)) throw new SimError('invalid', 'Start script must be a file name ending in .sh, in that folder')
     const port = Number(input.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SimError('invalid', 'Port must be 1–65535')
-    return { name, nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), model: input.model ?? null, engineKey: input.engineKey === true }
+    return { name, nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), project: input.project?.trim() ?? '', model: input.model ?? null, engineKey: input.engineKey === true }
   }
 
   createLauncher(input: Partial<LauncherInput>): Launcher {

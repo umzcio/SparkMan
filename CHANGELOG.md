@@ -394,6 +394,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- Benchmarks: a full suite no longer waits for GPU load that came from its **own project**. It still wants 15 quiet minutes on
+  a node, but time in which launchers of the same project ran there doesn't count, nor does the load of the project's
+  finished jobs. All other load counts as before. Launchers have a **Project** for this (`project` in the API; without one,
+  only the launcher's own earlier runs are left out), and jobs say which nodes they use with `pnpm job run --node <id>`.
 - Gateway: when a model has several copies, a request goes to the **freest one**. The gateway asks each server how busy it is,
   so it also sees requests that went straight to a server; it used to count only its own, and could pick a full copy while
   another had nothing to do. A conversation stays with the copy that has already read it until it would have to wait there.

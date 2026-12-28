@@ -159,6 +159,35 @@ describe('launchers', () => {
     expect(m.list()).toHaveLength(0)
   })
 
+  it('remembers when launchers of a project ran on a node, and not those of others', async () => {
+    const { m, advance } = setup()
+    const a = m.launchers.create({ ...RING, project: ' Atlas ' })
+    const b = m.launchers.create({ ...RING, name: 'b', project: 'atlas', nodeIds: ['spark-02'] })
+    const other = m.launchers.create({ ...RING, name: 'other', project: 'nova', nodeIds: ['spark-02'] })
+    const alone = m.launchers.create({ ...RING, name: 'alone', nodeIds: ['spark-02'] })
+    expect(a.project).toBe('Atlas')
+    await m.startLauncher(a.id)
+    advance(60_000)
+    expect(m.launchers.ownRuns('spark-02', b.id)).toEqual([{ nodeIds: RING.nodeIds, from: 1_000_000, to: null }])
+    await m.stopDeployment(a.id)
+    await vi.waitFor(() => expect(m.launchers.list().find((l) => l.id === a.id)!.state).toBe('idle'))
+    const run = { nodeIds: RING.nodeIds, from: 1_000_000, to: 1_060_000 }
+    expect(m.launchers.ownRuns('spark-02', b.id)).toEqual([run])
+    expect(m.launchers.ownRuns('spark-02', a.id)).toEqual([run])
+    expect(m.launchers.ownRuns('spark-04', a.id)).toEqual([])
+    expect(m.launchers.ownRuns('spark-02', other.id)).toEqual([])
+    expect(m.launchers.ownRuns('spark-02', alone.id)).toEqual([])
+    // its own runs count without a project, and moving it to another project takes them along
+    m.launchers.update(a.id, { ...RING, project: '' })
+    expect(m.launchers.ownRuns('spark-02', a.id)).toEqual([run])
+    expect(m.launchers.ownRuns('spark-02', b.id)).toEqual([])
+    // kept inside SparkMan, and forgotten after an hour
+    expect(m.launchers.list()[0]).not.toHaveProperty('runs')
+    advance(2 * 60 * 60_000)
+    m.launchers.archive(a.id, true)
+    expect(m.launchers.ownRuns('spark-02', a.id)).toEqual([])
+  })
+
   it('fails when the start script exits non-zero, and goes down after missed probes', async () => {
     const { m, proc, serve } = setup()
     const l = m.launchers.create(RING)

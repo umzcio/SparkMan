@@ -16,6 +16,7 @@
  *   --log <file>          the log the command writes itself, when that is where its output goes
  *   --step "<text>"       what it is doing now
  *   --project <name>      what it belongs to; without it, the start of its name
+ *   --node <id>[,<id>…]   the nodes whose GPUs it uses, so a full suite of the same project doesn't wait for its load
  * Jobs live in `jobsDir` from the site config (SPARKMAN_FLEET_CONFIG, default /etc/sparkman/fleet.json), else
  * SPARKMAN_JOBS_DIR, else /var/lib/sparkman/jobs: the same place the server reads.
  */
@@ -37,7 +38,8 @@ about the job:
        --total <n>           how many results there will be
        --log <file>          the log the command writes itself
        --step "<text>"       what it is doing now
-       --project <name>      what it belongs to (default: the start of its name)`
+       --project <name>      what it belongs to (default: the start of its name)
+       --node <id>[,<id>…]   the nodes whose GPUs it uses`
 
 function fail(message: string, code = 2): never {
   console.error(message)
@@ -103,7 +105,7 @@ async function tail(id: string | undefined, follow: boolean, output: boolean): P
   }
 }
 
-const ABOUT = ['progress', 'total', 'log', 'step', 'project'] as const
+const ABOUT = ['progress', 'total', 'log', 'step', 'project', 'node'] as const
 type About = Partial<Record<(typeof ABOUT)[number], string>>
 
 /** One `--key value` or `--key=value` of what a job says about itself; how many arguments it took, 0 when it isn't one. */
@@ -121,7 +123,11 @@ function withAbout(track: JobTrack, given: About): JobTrack {
   for (const k of ABOUT) {
     const v = given[k]?.trim()
     if (v === undefined) continue
-    if (!v) delete out[k]
+    if (k === 'node') {
+      const nodes = v.split(',').map((n) => n.trim()).filter(Boolean)
+      if (nodes.length) out.nodes = nodes
+      else delete out.nodes
+    } else if (!v) delete out[k]
     else if (k === 'total') out.total = /^[1-9]\d*$/.test(v) ? Number(v) : fail(`--total takes a whole number, not ${v}`)
     // pnpm runs this from the SparkMan folder, so a relative path would count the wrong files without a word
     else if ((k === 'progress' || k === 'log') && !path.isAbsolute(v)) fail(`--${k} takes a full path, not ${v}`)

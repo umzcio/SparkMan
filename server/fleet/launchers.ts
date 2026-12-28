@@ -4,6 +4,7 @@ import type { ModelDeployer } from '../models/deploy.ts'
 import { nodeDirFor, pathOf } from '../models/library.ts'
 import type { FleetDb } from './db.ts'
 import type { EngineKeys } from './engine-keys.ts'
+import { sameProject, type Span } from './quiet.ts'
 import { shq } from './ssh.ts'
 
 /**
@@ -19,6 +20,11 @@ export interface LaunchHost {
   changed(topic: 'deployments' | 'nodes' | 'activity'): void
 }
 
+/** a time its scripts ran, on the nodes it had then */
+export interface LauncherRun extends Span {
+  nodeIds: string[]
+}
+
 interface Stored extends LauncherInput {
   id: string
   state: LauncherState
@@ -32,12 +38,17 @@ interface Stored extends LauncherInput {
   /** undefined on launchers saved before these existed */
   lastStartedAt?: number | null
   archived?: boolean
+  /** the last hour's runs */
+  runs?: LauncherRun[]
 }
 
 /** a start script that exits 0 (containers detached) gets this long to answer on its port */
 export const LOAD_TIMEOUT_MS = 60 * 60_000
 export const STOP_TIMEOUT_S = 15 * 60
 const MISSES_DOWN = 3
+/** states in which its scripts have started and aren't known to be gone */
+const RUNNING: LauncherState[] = ['starting', 'serving', 'down', 'stopping']
+const RUNS_KEPT_MS = 60 * 60_000
 const MAX_NODES = 8
 const LOG_LINES = 400
 const PROBE_MS = 2500
@@ -94,8 +105,10 @@ export function validateLauncher(input: Partial<LauncherInput>, known: (id: stri
   if (maxOutput !== null && (!Number.isInteger(maxOutput) || maxOutput < 1 || maxOutput > 10_000_000)) throw new Error('Max output must be a whole number of tokens')
   const contextWindow = input.contextWindow == null || String(input.contextWindow) === '' ? null : Number(input.contextWindow)
   if (contextWindow !== null && (!Number.isInteger(contextWindow) || contextWindow < 1 || contextWindow > 100_000_000)) throw new Error('Context window must be a whole number of tokens')
+  const project = String(input.project ?? '').trim()
+  if (project.length > 40) throw new Error('Project: 40 characters at most')
   const caps = CAPS.filter((c) => Array.isArray(input.caps) && input.caps.includes(c))
-  return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, model: validateModel(input.model), engineKey: input.engineKey === true }
+  return { name, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, project, model: validateModel(input.model), engineKey: input.engineKey === true }
 }
 
 /** an entry key as people say it: org/name@rev for HF snapshots, the folder otherwise */
@@ -165,8 +178,33 @@ export class LauncherManager {
     return JSON.parse(row.data) as Stored
   }
 
-  private save(l: Stored): void {
+  private save(launcher: Stored): void {
+    const l = { ...launcher, runs: this.runsOf(launcher) }
     this.db.db.prepare('INSERT OR REPLACE INTO launchers (id, data) VALUES (?, ?)').run(l.id, JSON.stringify(l))
+  }
+
+  /** `runs` with the state it is in now: one begins when the scripts start and ends when it is stopped or has failed */
+  private runsOf(l: Stored): LauncherRun[] {
+    const runs = (l.runs ?? []).filter((r) => r.to === null || r.to > this.now() - RUNS_KEPT_MS)
+    const last = runs.at(-1)
+    const open = last !== undefined && last.to === null
+    if (RUNNING.includes(l.state) === open) return runs
+    if (open) return [...runs.slice(0, -1), { ...last, to: this.now() }]
+    return [...runs, { nodeIds: l.nodeIds, from: l.startedAt ?? this.now(), to: null }]
+  }
+
+  /** When this launcher, or another of its project, ran on a node lately. */
+  ownRuns(nodeId: string, id: string): LauncherRun[] {
+    const project = this.projectOf(id)
+    return this.all()
+      .filter((l) => l.id === id || sameProject(l.project, project))
+      .flatMap((l) => l.runs ?? [])
+      .filter((r) => r.nodeIds.includes(nodeId))
+  }
+
+  /** what a launcher belongs to, '' when it doesn't say */
+  projectOf(id: string): string {
+    return this.all().find((l) => l.id === id)?.project ?? ''
   }
 
   private set(id: string, patch: Partial<Stored>): Stored {
@@ -178,7 +216,7 @@ export class LauncherManager {
 
   list(): Launcher[] {
     // launchers saved before capabilities (or these fields) existed have none stored
-    return this.all().map(({ misses: _m, ...l }) => ({
+    return this.all().map(({ misses: _m, runs: _r, ...l }) => ({
       ...l, caps: l.caps ?? [], lastStartedAt: l.lastStartedAt ?? null, archived: l.archived === true, model: l.model ?? null, deploy: this.deploys.get(l.id) ?? null,
       engineKey: l.engineKey === true, engineKeySet: this.keys?.has(l.id) ?? false,
     }))

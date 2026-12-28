@@ -156,7 +156,8 @@ started itself; a server started by hand shows up as "discovered" with no capabi
    `name`, `nodeIds` (head first, every node it occupies), `dir`, `startScript` (the wrapper), `stopScript`
    (the recipe's stop), `port`, `sudo` (false unless the scripts need root), `model` (`{key, dir}`: the library
    entry and its folder on every node, §3), `caps` (`tools`, `thinking`, `images`), `maxOutput`, `contextWindow`,
-   `notes` (recipe, commit, revision, layout), `engineKey` (true for an engine that needs an API key, below).
+   `notes` (recipe, commit, revision, layout), `project` (the same word its jobs have: a full suite then doesn't wait
+   for GPU load from launchers and jobs of its own project), `engineKey` (true for an engine that needs an API key, below).
    **Engine API key**: some engines refuse to listen beyond loopback without a key, and then answer only requests
    that carry it. With `engineKey` on, SparkMan makes a key, writes it (0600) on the head at each start and passes
    its path to the start script as `SPARKMAN_ENGINE_KEY_FILE`; the script hands that file to the engine (its key-file

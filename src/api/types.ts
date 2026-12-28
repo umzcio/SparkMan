@@ -285,6 +285,8 @@ export interface LauncherInput {
   /** the window the scripts give the engine, for engines that don't report one (TensorFold's Zig engine); the reported one wins. null = unknown */
   contextWindow?: number | null
   notes: string
+  /** what it belongs to, as jobs have it: a full suite doesn't wait for load from launchers and jobs of its own project. '' or absent = none */
+  project?: string
   /** the library entry it serves: copied to every node and checked before each start; null = the scripts find their own weights */
   model?: LauncherModel | null
   /**
@@ -1202,6 +1204,8 @@ export interface Job {
   name: string
   /** what it belongs to: `--project`, else its name up to the first space, dash, slash or colon */
   project: string
+  /** the nodes whose GPUs it uses (`--node`), when it says so */
+  nodes?: string[]
   startedAt: number
   endedAt?: number
   state: JobState

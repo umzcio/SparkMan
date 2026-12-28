@@ -7,7 +7,8 @@
   them live on the Jobs page; `pnpm -s job list` / `pnpm -s job tail <id>` to check on them. Start the name with the
   project (`Atlas 2x: …`). When the job writes one file per finished item, add `--progress '<full path with wildcards>'
   --total <n>` so the page shows how far it is and how long it has left; add `--log <file>` when its output goes to a log
-  of its own. `pnpm -s job set <id> …` says or changes any of these, and `--step "<text>"`, while it runs.
+  of its own, and `--node <id>[,<id>…]` when it uses the GPUs of Sparks, so that a full suite of the same project doesn't
+  wait for its load. `pnpm -s job set <id> …` says or changes any of these, and `--step "<text>"`, while it runs.
 - **This site's specifics** (hosts, models library, node groups, fabric addresses, recipe folders, where credentials
   live, hardware quirks): `/etc/sparkman/site-notes.md` on the SparkMan host. Read it first. It is deliberately not
   in this repository; never copy hostnames, addresses or personal details into the repo.
