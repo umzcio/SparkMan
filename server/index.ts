@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
@@ -20,8 +20,11 @@ import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
 import { SessionStore } from './host-sessions/store.ts'
+import { createAgentVersions } from './host-sessions/agent-versions.ts'
+import { thisBuild } from './host-sessions/build.ts'
 import { thisHost } from './host-sessions/this-host.ts'
 import { OtherHosts } from './other-hosts/hosts.ts'
+import { createInstall } from './other-hosts/install.ts'
 import { listenOn } from './other-hosts/listen.ts'
 import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
@@ -139,6 +142,9 @@ const claudeBin = () => {
   const found = fake ? null : findBinary(env.SPARKMAN_CLAUDE_BIN ?? 'claude')
   return found ? realpathSync(found) : undefined
 }
+
+/** the version of the one inside the SDK, for a machine without a Claude Code of its own */
+const insideSdk = () => (JSON.parse(readFileSync(path.resolve('node_modules/@anthropic-ai/claude-agent-sdk/package.json'), 'utf8')) as { claudeCodeVersion?: string }).claudeCodeVersion ?? null
 
 // what Claude can look up here: the fleet as SparkMan's pages show it, read-only
 const claudeTools = () => (fleet && env.SPARKMAN_CLAUDE_TOOLS !== '0' ? { server: FLEET_SERVER, make: () => fleetServer(fleetView(fleet)), allowed: FLEET_TOOLS } : null)
@@ -429,9 +435,15 @@ const grok = grokHost && grokStore ? { store: grokStore, models: grokHost.models
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
 // other machines whose agents SparkCode shows; in the simulator only when a test names a file
 const hostsFile = env.SPARKMAN_HOSTS_FILE ?? (fake || helperSocket ? null : '/etc/sparkman/hosts.json')
-const otherHosts = hostsFile ? new OtherHosts(hostsFile, notices) : undefined
+// (the simulator's has made-up letters, and an installer that a test brings along)
+const build = fake ? { code: env.SPARKMAN_FAKE_CODE ?? 'simulated', commit: env.SPARKMAN_FAKE_CODE ?? 'a1b2c3d', date: '2026-12-01T12:00:00Z' } : thisBuild(process.cwd())
+const installer = fake ? env.SPARKMAN_FAKE_INSTALLER : path.resolve('deploy/helper.sh')
+const otherHosts = hostsFile ? new OtherHosts(hostsFile, { notices, code: build.code, ...(installer ? { install: createInstall(installer, hostsFile) } : {}) }) : undefined
+const agentVersions = fake
+  ? async () => ({ claude: '2.1.0', codex: '0.167.0', omp: '19.8.0', antigravity: '1.6.0', kimi: '2.11.0', grok: env.SPARKMAN_FAKE_HOST ? '1.0.0' : '2.0.0' })
+  : createAgentVersions({ claude: claudeBin, codex: () => codexBin, omp: () => ompBin, antigravity: () => agyBin, kimi: () => kimiBin, grok: () => grokBin }, { claude: insideSdk })
 otherHosts?.start()
-const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, agentVersions, host: { ...(fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost()), build }, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = helperSocket ? listenOn(helperSocket, app.fetch, env.SPARKMAN_HELPER_OWNER) : serve({ fetch: app.fetch, port, hostname }, (info) => started(`http://${hostname}:${info.port}`))
 if (helperSocket) server.once('listening', () => started(helperSocket))
@@ -439,6 +451,7 @@ if (helperSocket) server.once('listening', () => started(helperSocket))
 function started(at: string) {
   console.log(`SparkMan host agent listening on ${at}${fake ? ' (FAKE agent)' : ''}`)
   console.log(`  data: ${dataDir}   default cwd: ${defaultCwd}   bypass mode: ${allowBypass ? 'ENABLED' : 'disabled'}`)
+  if (build.commit) console.log(`  version: ${build.commit} (${build.code})`)
   console.log(`  claude profiles: ${claudeProfiles.list().map((p) => p.name).join(', ')}`)
   if (!fake) console.log(`  claude: ${claudeBin() ?? 'the one inside the SDK (no claude on PATH; set SPARKMAN_CLAUDE_BIN)'}`)
   console.log(`  codex: ${codexBin ?? 'not found (set SPARKMAN_CODEX_BIN)'}${codexSocket ? `, as a service at ${codexSocket}` : ''}`)

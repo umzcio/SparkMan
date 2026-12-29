@@ -1,14 +1,16 @@
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { HostInfo, OtherHost } from '../../src/host-sessions/protocol.ts'
+import type { HostInfo, OtherHost, SessionSummary, UpdateAnswer } from '../../src/host-sessions/protocol.ts'
 import type { Notices } from '../notices/notices.ts'
 import { readHosts, type OtherHostConfig } from './config.ts'
+import type { Install } from './install.ts'
 import { Link } from './link.ts'
 import { passOn } from './notices.ts'
 
 const LOOK_MS = 5000
 const AGAIN_MS = 3000
+const AGENTS = ['claude', 'codex', 'omp', 'antigravity', 'kimi', 'grok']
 
 interface Known {
   cfg: OtherHostConfig
@@ -17,6 +19,16 @@ interface Known {
   online: boolean
   why?: string
   stopNotices: () => void
+  updating: boolean
+  updateFailed?: string
+}
+
+export interface OtherHostsOptions {
+  notices?: Notices
+  /** what this SparkMan runs, see `codeOf`: a helper with something else is out of date */
+  code?: string
+  install?: Install
+  lookMs?: number
 }
 
 /** The other machines whose agents SparkCode shows, and whether their helpers answer. They are in a file, which may change at any time. */
@@ -24,13 +36,17 @@ export class OtherHosts {
   private all: Known[] = []
   private readonly file: string
   private readonly notices?: Notices
+  private readonly code?: string
+  private readonly install?: Install
   private readonly dir = mkdtempSync(path.join(os.tmpdir(), 'sparkcode-hosts-'))
   private changed = NaN
   private timer: NodeJS.Timeout | null = null
   private readonly lookMs: number
 
-  constructor(file: string, notices?: Notices, lookMs = LOOK_MS) {
+  constructor(file: string, { notices, code, install, lookMs = LOOK_MS }: OtherHostsOptions = {}) {
     this.file = file
+    this.code = code
+    this.install = install
     this.lookMs = lookMs
     this.notices = notices
     this.read()
@@ -54,7 +70,45 @@ export class OtherHosts {
   }
 
   list(): OtherHost[] {
-    return this.all.map(({ cfg, info, online, why }) => ({ id: cfg.id, name: cfg.name ?? info?.name ?? cfg.id, os: info?.os ?? 'linux', online, ...(online || !why ? {} : { why }) }))
+    return this.all.map(({ cfg, info, online, why, updating, updateFailed }) => ({
+      id: cfg.id,
+      name: cfg.name ?? info?.name ?? cfg.id,
+      os: info?.os ?? 'linux',
+      online,
+      ...(online || !why ? {} : { why }),
+      ...(info?.build ? { build: info.build } : {}),
+      ...(info && this.code !== undefined && info.build?.code !== this.code ? { outdated: true } : {}),
+      ...(updating ? { updating } : {}),
+      ...(updateFailed ? { updateFailed } : {}),
+    }))
+  }
+
+  /** The helper starts anew with an update, which ends what the agents are in the middle of there, except in tmux: `force` does it all the same. */
+  async update(id: string, force: boolean): Promise<UpdateAnswer | { error: string; status: 404 | 409 }> {
+    const h = this.all.find((x) => x.cfg.id === id)
+    if (!h) return { error: 'Not found', status: 404 }
+    if (!this.install || !h.cfg.ssh) return { error: 'This host can’t be updated from here.', status: 409 }
+    if (h.updating) return { ok: true }
+    if (h.online && !force) {
+      const busy = await this.busyOn(h)
+      if (busy.length > 0) return { busy }
+      // somebody else was faster
+      if (h.updating) return { ok: true }
+    }
+    h.updating = true
+    h.updateFailed = undefined
+    void this.install(h.cfg)
+      .then(() => this.look(h))
+      .catch((err: unknown) => void (h.updateFailed = err instanceof Error ? err.message : String(err)))
+      .finally(() => void (h.updating = false))
+    return { ok: true }
+  }
+
+  /** what its agents are in the middle of, outside tmux */
+  private async busyOn(h: Known): Promise<string[]> {
+    // an agent that isn't there has none
+    const all = await Promise.all(AGENTS.map((a) => h.link.json<SessionSummary[]>(`/api/${a}/sessions`).catch(() => [])))
+    return all.flat().filter((s) => s.state !== 'idle').map((s) => s.title)
   }
 
   link(id: string): Link | null {
@@ -88,7 +142,7 @@ export class OtherHosts {
     if (old) drop(old)
     const link = new Link(cfg, this.dir)
     link.start()
-    return { cfg, link, info: old?.info ?? null, online: false, stopNotices: this.notices ? passOn(link, { id: cfg.id, name: () => this.nameOf(cfg.id) }, this.notices) : () => undefined }
+    return { cfg, link, info: old?.info ?? null, online: false, updating: false, stopNotices: this.notices ? passOn(link, { id: cfg.id, name: () => this.nameOf(cfg.id) }, this.notices) : () => undefined }
   }
 
   private async look(h: Known): Promise<void> {

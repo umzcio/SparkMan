@@ -651,7 +651,21 @@ export interface HostInfo {
   name: string
   /** its system by its short name: `ubuntu`, `debian`, `macos` */
   os: string
+  /** what its server runs; one from before 12/2026 doesn't say */
+  build?: Build
 }
+
+/** What a server for the agents was started from. */
+export interface Build {
+  /** the same on two machines when what their agents run through is the same */
+  code: string
+  commit?: string
+  /** of the commit */
+  date?: string
+}
+
+/** The agents' own programs on a machine: only those it has, null for one that doesn't say its version. */
+export type AgentVersions = Partial<Record<'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi' | 'grok', string | null>>
 
 /** Another machine whose coding agents SparkCode shows. */
 export interface OtherHost extends HostInfo {
@@ -660,7 +674,15 @@ export interface OtherHost extends HostInfo {
   online: boolean
   /** why it doesn't */
   why?: string
+  /** its helper isn't the same as this SparkMan */
+  outdated?: boolean
+  updating?: boolean
+  /** why the last update from here didn't work */
+  updateFailed?: string
 }
+
+/** What came of asking for an update: it began, or it would cut off these conversations and wants to be told so. */
+export type UpdateAnswer = { ok: true } | { busy: string[] }
 
 export interface HealthResponse {
   ok: true

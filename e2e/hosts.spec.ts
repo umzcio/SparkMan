@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,8 +19,22 @@ const freePort = () =>
 interface Two {
   url: string
   /** the helper on the other machine comes and goes */
-  helper: { start: () => void; stop: () => Promise<void> }
+  helper: { start: (code?: string) => void; stop: () => Promise<void> }
+  /** what the installer was called with, once it was; it does nothing else */
+  installed: () => string | null
 }
+
+/** Stands in for ssh: forwards the socket, as `ssh -N -L <here>:<there>` does. */
+const SSH = `#!${process.execPath}
+const net = require('node:net')
+const [here, there] = process.argv[process.argv.indexOf('-L') + 1].split(':')
+net.createServer((a) => {
+  const b = net.connect(there)
+  a.on('error', () => b.destroy()).on('close', () => b.destroy())
+  b.on('error', () => a.destroy()).on('close', () => a.destroy())
+  a.pipe(b).pipe(a)
+}).listen(here)
+`
 
 /** SparkMan, and a pretend second machine with a helper: only a socket is between them. */
 const test = base.extend<{ two: Two }>({
@@ -28,7 +42,10 @@ const test = base.extend<{ two: Two }>({
     const dir = mkdtempSync(path.join(os.tmpdir(), 'two-hosts-'))
     const socket = path.join(dir, 'helper.sock')
     const file = path.join(dir, 'hosts.json')
-    writeFileSync(file, JSON.stringify([{ id: 'garage', name: 'garage-box', socket }]))
+    writeFileSync(file, JSON.stringify([{ id: 'garage', name: 'garage-box', ssh: 'garage', socket }]))
+    mkdirSync(path.join(dir, 'bin'))
+    writeFileSync(path.join(dir, 'bin', 'ssh'), SSH, { mode: 0o755 })
+    writeFileSync(path.join(dir, 'install.sh'), `sleep 1; echo "$@" > ${dir}/installed`)
     const run = (env: Record<string, string>) => spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env: { ...ENV, ...env }, stdio: 'ignore' })
     const end = (p: ChildProcess) =>
       new Promise<void>((done) => {
@@ -36,8 +53,8 @@ const test = base.extend<{ two: Two }>({
         p.kill('SIGTERM')
       })
     let other: ChildProcess | null = null
-    const helper = {
-      start: () => void (other = run({ SPARKMAN_HELPER_SOCKET: socket, SPARKMAN_FAKE_HOST: 'garage-box' })),
+    const helper: Two['helper'] = {
+      start: (code) => void (other = run({ SPARKMAN_HELPER_SOCKET: socket, SPARKMAN_FAKE_HOST: 'garage-box', ...(code ? { SPARKMAN_FAKE_CODE: code } : {}) })),
       stop: async () => {
         if (other) await end(other)
         other = null
@@ -45,10 +62,10 @@ const test = base.extend<{ two: Two }>({
     }
     helper.start()
     const port = await freePort()
-    const main = run({ SPARKMAN_PORT: String(port), SPARKMAN_HOSTS_FILE: file })
+    const main = run({ SPARKMAN_PORT: String(port), SPARKMAN_HOSTS_FILE: file, SPARKMAN_FAKE_INSTALLER: path.join(dir, 'install.sh'), PATH: `${path.join(dir, 'bin')}:${process.env.PATH}` })
     const url = `http://127.0.0.1:${port}`
     await expect.poll(async () => (await fetch(`${url}/api/hosts`).then((r) => r.json(), () => []) as { online?: boolean }[])[0]?.online, { timeout: 30_000 }).toBe(true)
-    await ready({ url, helper })
+    await ready({ url, helper, installed: () => (existsSync(path.join(dir, 'installed')) ? readFileSync(path.join(dir, 'installed'), 'utf8').trim() : null) })
     // before it loses what it follows
     await page.goto('about:blank')
     await Promise.all([helper.stop(), end(main)])
@@ -63,6 +80,8 @@ test('sessions of another machine are in the list, by project, by host and alone
   await page.goto(`${two.url}/sparkcode`)
   await expect(there(page).first()).toBeVisible()
   await expect(there(page).first()).toContainText('garage-box')
+  // this one says so just as much
+  await expect(list(page).locator('[data-session]:not([data-session^="garage~"])').first()).toContainText('home-server')
   // the same agents run on both, with the same ids
   const both = await list(page).locator('[data-session]').count()
 
@@ -130,7 +149,8 @@ test('a machine that goes away is gray, and its session comes back with it', asy
   await page.keyboard.press('Escape')
   two.helper.start()
   await expect(page.getByTestId('host-away')).toHaveCount(0, { timeout: 25_000 })
-  // the browser says so itself when it asks for something from a machine that isn't there
+  // the browser says so itself when it asks for something from a machine that isn't there, or, as the simulator forgets its sessions, for one it no longer has
+  await page.goto('about:blank')
   consoleErrors.splice(0)
 })
 
@@ -197,4 +217,45 @@ test('a tmux session of another machine is written to, answered and gets new one
   await box.fill('Still there?')
   await page.keyboard.press('Enter')
   await expect(pane.getByTestId('assistant-message').last()).toContainText('Done, in this terminal.')
+})
+
+test('Settings say what runs on each host, and bring one up to date', async ({ page, two, consoleErrors }) => {
+  await page.goto(`${two.url}/sparkcode`)
+  await expect(there(page).first()).toBeVisible()
+  await two.helper.stop()
+  two.helper.start('b0bb1e5')
+  const hosts = page.getByTestId('hosts')
+  await expect(async () => {
+    await hosts.click()
+    await expect(page.getByTestId('host-table').locator('[data-host="garage"]')).toContainText('Update needed', { timeout: 1000 })
+  }).toPass({ timeout: 25_000 })
+  await page.getByTestId('host-table').getByRole('link', { name: 'Versions and updates' }).click()
+  consoleErrors.splice(0)
+
+  const list = page.getByTestId('settings-sparkcode-hosts')
+  const garage = list.locator('[data-host="garage"]')
+  await expect(list.locator('[data-host=""]')).toContainText('this host · SparkMan a1b2c3d')
+  await expect(list.locator('[data-host=""]').getByTestId('agent-versions')).toContainText('Grok2.0.0')
+  await expect(garage).toContainText('SparkMan b0bb1e5')
+  await expect(garage.getByTestId('agent-versions')).toContainText('Grok1.0.0')
+
+  // it would stop a reply: say so first
+  const api = `${two.url}/api/hosts/garage/claude/sessions`
+  const { id } = (await (await page.request.post(api, { data: {} })).json()) as { id: string }
+  await page.request.post(`${api}/${id}/messages`, { data: { text: 'How full is the root disk?' } })
+  await garage.getByRole('button', { name: 'Update' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('garage-box is in the middle of something')
+  await expect(dialog).toContainText('How full is the root disk?')
+  await dialog.getByRole('button', { name: 'Not now' }).click()
+  expect(two.installed()).toBeNull()
+  await garage.getByRole('button', { name: 'Update' }).click()
+  await dialog.getByRole('button', { name: 'Update anyway' }).click()
+  await expect(garage).toContainText('Updating…')
+  await expect.poll(two.installed).toBe('garage --id garage')
+  await two.helper.stop()
+  two.helper.start()
+  await expect(garage).toContainText('up to date', { timeout: 25_000 })
+  await expect(garage.getByRole('button', { name: 'Update' })).toHaveCount(0)
+  consoleErrors.splice(0)
 })

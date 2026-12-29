@@ -1,11 +1,11 @@
 import { PassThrough, Readable } from 'node:stream'
 import type { ReadableStream as NodeStream } from 'node:stream/web'
 import type { Context, Hono } from 'hono'
-import type { OtherHost } from '../../src/host-sessions/protocol.ts'
+import type { OtherHost, UpdateAnswer } from '../../src/host-sessions/protocol.ts'
 import type { OtherHosts } from './hosts.ts'
 
-/** what a page may ask another machine for: its agents, and folders for them */
-const OPEN = /^\/(?:(?:claude|codex|omp|antigravity|kimi|grok)\/|folders(?:\/there)?$)/
+/** what a page may ask another machine for: its agents, their versions, and folders for them */
+const OPEN = /^\/(?:(?:claude|codex|omp|antigravity|kimi|grok)\/|folders(?:\/there)?$|host\/agents$)/
 /** what goes along with an answer; cookies and the rest don't */
 const ALONG = ['content-type', 'content-length', 'content-disposition', 'cache-control', 'referrer-policy', 'content-security-policy']
 const NOTHING = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
@@ -29,6 +29,11 @@ export function passedHeaders(from: Record<string, string | string[] | undefined
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mountOtherHosts(app: Hono<any>, hosts: OtherHosts): void {
   app.get('/api/hosts', (c) => c.json<OtherHost[]>(hosts.list()))
+  app.post('/api/hosts/:host/update', async (c) => {
+    const { force } = (await c.req.json().catch(() => ({}))) as { force?: unknown }
+    const said = await hosts.update(c.req.param('host'), force === true)
+    return 'error' in said ? c.json({ error: said.error }, said.status) : c.json<UpdateAnswer>(said)
+  })
   app.all('/api/hosts/:host/*', (c: Context) => {
     const id = c.req.param('host') ?? ''
     const link = hosts.link(id)

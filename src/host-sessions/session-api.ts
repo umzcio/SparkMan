@@ -1,4 +1,7 @@
 import type {
+  AgentVersions,
+  HostInfo,
+  UpdateAnswer,
   HostMode,
   Capabilities,
   ClaudeProfile,
@@ -156,6 +159,10 @@ export const foldersApi = foldersAt('/api/folders')
 /** Other machines whose agents are shown here, too. */
 export const hostsApi = {
   list: () => request<OtherHost[]>('/api/hosts', ''),
+  /** this machine, and the versions of the agents on it or on another one */
+  here: () => request<HostInfo>('/api/host', ''),
+  agents: (host?: string) => request<AgentVersions>(host === undefined ? '/api/host' : `/api/hosts/${host}/host`, '/agents'),
+  update: (host: string, force: boolean) => request<UpdateAnswer>(`/api/hosts/${host}`, '/update', { method: 'POST', body: JSON.stringify({ force }) }),
   agent: (host: string, agent: string): SessionApi => createSessionApi(`/api/hosts/${host}/${agent}`),
   folders: (host: string | undefined) => (host === undefined ? foldersApi : foldersAt(`/api/hosts/${host}/folders`)),
 }

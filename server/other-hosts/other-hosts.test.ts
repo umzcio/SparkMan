@@ -1,17 +1,22 @@
 // @vitest-environment node
+import type { spawn } from 'node:child_process'
 import { mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Build } from '../../src/host-sessions/protocol.ts'
 import type { Notice } from '../../src/notices/protocol.ts'
 import { Notices } from '../notices/notices.ts'
 import { NoticeStore } from '../notices/store.ts'
 import { checkHosts, HELPER_SOCKET, readHosts } from './config.ts'
 import { OtherHosts } from './hosts.ts'
 import { Link } from './link.ts'
+import { createInstall, type Install } from './install.ts'
 import { listenOn } from './listen.ts'
 import { eventReader } from './notices.ts'
 import { mountOtherHosts, passedHeaders } from './routes.ts'
@@ -71,11 +76,15 @@ describe('through a socket', () => {
   let app: Hono
   const asked: { method: string; url: string; headers: Record<string, string>; body: string }[] = []
   let tell: (n: Partial<Notice>) => void
+  let build: Build | undefined
+  let state = 'idle'
+  const install = vi.fn<Install>(async () => undefined)
   const socket = () => path.join(dir, 'helper', 'helper.sock')
 
   const helper = () => {
     const h = new Hono()
-    h.get('/api/host', (c) => c.json({ name: 'garage-box', os: 'debian' }))
+    h.get('/api/host', (c) => c.json({ name: 'garage-box', os: 'debian', ...(build ? { build } : {}) }))
+    h.get('/api/claude/sessions', (c) => c.json([{ title: 'Find the big logs', state }, { title: 'Done', state: 'idle' }]))
     h.get('/api/notices/stream', (c) =>
       streamSSE(c, async (stream) => {
         tell = (n) => void stream.writeSSE({ event: 'notice', id: '7', data: JSON.stringify(n) })
@@ -93,11 +102,14 @@ describe('through a socket', () => {
 
   beforeEach(async () => {
     asked.length = 0
+    build = undefined
+    state = 'idle'
+    install.mockClear()
     server = listenOn(socket(), helper().fetch)
     await new Promise((done) => server.once('listening', done))
     notices = new Notices(new NoticeStore(path.join(dir, 'notices.json')))
     writeFileSync(path.join(dir, 'hosts.json'), JSON.stringify([{ id: 'garage', socket: socket() }]))
-    hosts = new OtherHosts(path.join(dir, 'hosts.json'), notices, 200)
+    hosts = new OtherHosts(path.join(dir, 'hosts.json'), { notices, lookMs: 200, code: 'abc', install })
     hosts.start()
     app = new Hono()
     mountOtherHosts(app, hosts)
@@ -114,7 +126,7 @@ describe('through a socket', () => {
   })
 
   test('it says who it is', async () => {
-    expect(await (await app.request('/api/hosts')).json()).toEqual([{ id: 'garage', name: 'garage-box', os: 'debian', online: true }])
+    expect(await (await app.request('/api/hosts')).json()).toEqual([{ id: 'garage', name: 'garage-box', os: 'debian', online: true, outdated: true }])
   })
 
   test('a request goes there without cookies and names', async () => {
@@ -174,6 +186,55 @@ describe('through a socket', () => {
     expect(await (await res).text()).toContain('data: none')
   })
 
+  describe('an update', () => {
+    const status = () => hosts.list()[0]
+    const update = (body = {}) => app.request('/api/hosts/garage/update', { method: 'POST', body: JSON.stringify(body) })
+    // it is on this machine; ssh only counts for whether it can be updated
+    const reached = () => void (hosts['all'][0].cfg = { ...hosts['all'][0].cfg, ssh: 'garage' })
+
+    test('is needed when the helper runs something else, or doesn’t say', async () => {
+      expect(status().outdated).toBe(true)
+      build = { code: 'abc', commit: '1234567' }
+      await vi.waitFor(() => expect(status()).toEqual({ id: 'garage', name: 'garage-box', os: 'debian', online: true, build }))
+      build = { code: 'abd' }
+      await vi.waitFor(() => expect(status().outdated).toBe(true))
+    })
+
+    test('asks first when it would cut something off', async () => {
+      reached()
+      state = 'running'
+      expect(await (await update()).json()).toEqual({ busy: ['Find the big logs'] })
+      expect(install).not.toHaveBeenCalled()
+      let done = () => {}
+      install.mockImplementationOnce(() => new Promise<void>((resolve) => (done = resolve)))
+      expect(await (await update({ force: true })).json()).toEqual({ ok: true })
+      expect(status().updating).toBe(true)
+      // a second click doesn't start another
+      await update({ force: true })
+      expect(install).toHaveBeenCalledTimes(1)
+      build = { code: 'abc' }
+      done()
+      await vi.waitFor(() => expect(status()).toEqual({ id: 'garage', name: 'garage-box', os: 'debian', online: true, build }))
+    })
+
+    test('says why it didn’t work, until the next one', async () => {
+      reached()
+      install.mockRejectedValueOnce(new Error('sudo there asks for a password'))
+      await update()
+      await vi.waitFor(() => expect(status()).toMatchObject({ updateFailed: 'sudo there asks for a password' }))
+      expect(status().updating).toBeUndefined()
+      await update()
+      await vi.waitFor(() => expect(status().updating).toBeUndefined())
+      expect(status().updateFailed).toBeUndefined()
+    })
+
+    test('isn’t possible for one without ssh, or that isn’t there', async () => {
+      expect((await update()).status).toBe(409)
+      expect((await app.request('/api/hosts/attic/update', { method: 'POST', body: '{}' })).status).toBe(404)
+      expect(install).not.toHaveBeenCalled()
+    })
+  })
+
   test('one that is gone says so', async () => {
     server.closeAllConnections()
     await new Promise((done) => server.close(done))
@@ -181,6 +242,23 @@ describe('through a socket', () => {
     expect(res.status).toBe(502)
     expect(await res.json()).toEqual({ error: 'garage-box can’t be reached right now.' })
   })
+})
+
+test('the installer’s last words are the reason', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const child = () => Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() })
+  const started = [child(), child()]
+  const run = vi.fn((..._: unknown[]) => started[run.mock.calls.length - 1])
+  const go = createInstall('/x/helper.sh', '/x/hosts.json', run as unknown as typeof spawn)
+  const cfg = { id: 'garage', ssh: 'me@garage', socket: HELPER_SOCKET }
+  const bad = go(cfg)
+  started[0].stderr.write('\u001b[1;31m!!\u001b[0m Node.js 22+ is needed there\n')
+  setTimeout(() => started[0].emit('close', 1, null), 10)
+  await expect(bad).rejects.toThrow(/^Node\.js 22\+ is needed there$/)
+  const good = go(cfg)
+  started[1].emit('close', 0, null)
+  await good
+  expect(run.mock.calls[0]).toEqual(['bash', ['/x/helper.sh', 'me@garage', '--id', 'garage'], expect.objectContaining({ env: expect.objectContaining({ SPARKMAN_HOSTS_FILE: '/x/hosts.json' }) })])
 })
 
 test('ssh only forwards the socket, and comes back after it broke off', async () => {

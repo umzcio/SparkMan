@@ -326,7 +326,7 @@ export function SessionList({ rows: every, agents, view: wanted, host, others, o
                   row={r}
                   title={naming?.id === r.id ? naming.title : r.title}
                   // under the heading of its machine it is clear
-                  on={r.host && !look.byHost ? machineOf(r.host.id) : undefined}
+                  on={machines.length > 1 && !look.byHost ? machineOf(hostOf(r)) : undefined}
                   login={providerOf(r.agent).features.profiles && r.profile && profiles(r.host?.id).length > 1 && r.profile !== profiles(r.host?.id)[0].name ? r.profile : null}
                   now={now}
                   naming={renaming === r.id}

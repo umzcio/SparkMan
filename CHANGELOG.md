@@ -24,6 +24,10 @@ match, and the commit is tagged `v<version>`.
   logins and history. The helper has no network port: SparkMan reaches it through ssh. A machine that can't be reached is
   gray until it is back; its sessions in tmux go on. New: `/etc/sparkman/hosts.json`, `GET /api/hosts` and
   `/api/hosts/<id>/…`, which has the API of each agent there.
+- Settings → **SparkCode hosts**: which version of SparkMan's helper runs on each machine, whether it needs an update, and
+  the versions of the coding agents there. **Update** brings a helper up to date with one click, and asks first when that
+  would stop a reply. The *Hosts* list in SparkCode says *Update needed*, too. API: `POST /api/hosts/<id>/update`,
+  `GET /api/host/agents`.
 - SparkCode: every heading in the list **folds up** with a click: projects, hosts, *Needs you* and *Working*. It then says how
   many sessions are in it, and a dot that something is new. *Collapse all* and *Expand all* are in the menu that sorts the list.
 - SparkCode: **pinned** sessions are at the top, above those at work, and stay there while they work. One at work can be

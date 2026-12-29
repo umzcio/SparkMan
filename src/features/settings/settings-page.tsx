@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Bell, FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Sun, type LucideIcon } from 'lucide-react'
+import { Bell, FlaskConical, Info, KeyRound, Moon, Network, Palette, Plug, Server, Sun, type LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
 import { antigravityApi, claudeApi, codexApi, grokApi, kimiApi, ompApi } from '@/host-sessions/session-api'
@@ -29,6 +29,7 @@ import { getSession, signOut } from '@/features/auth/login-screen'
 import { useFleetDataSource, useSimulatorOn } from '@/lib/data-source'
 import { cn } from '@/lib/utils'
 import { useLocalSetting } from '@/lib/use-local-setting'
+import { Hosts } from './hosts'
 import { Notifications } from './notifications'
 import { Group, Row } from './row'
 
@@ -38,6 +39,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'fleet', label: 'Fleet connection', icon: Network, blurb: 'How SparkMan reaches the Sparks: agentless, over SSH, reading the DGX Spark manageability tools’ JSON.' },
   { id: 'gateway', label: 'Gateway', icon: Plug, blurb: 'Defaults for the OpenAI-compatible endpoint your coding agents point at.' },
   { id: 'claude-codex', label: 'Coding agents', icon: KeyRound, blurb: 'Claude Code, Codex and omp running on this SparkMan host, and who may use them.' },
+  { id: 'hosts', label: 'SparkCode hosts', icon: Server, blurb: 'The machines whose coding agents are in SparkCode, and what runs on them. These aren’t the Sparks.' },
   { id: 'simulator', label: 'Simulator', icon: FlaskConical, blurb: 'Inject failures to exercise offline, error and incident states. Resets on page reload.' },
   { id: 'about', label: 'About', icon: Info, blurb: 'Where this console’s data comes from.' },
 ] as const satisfies readonly { id: string; label: string; icon: LucideIcon; blurb: string }[]
@@ -339,6 +341,7 @@ const BODY: Record<SettingsSection, () => ReactNode> = {
   fleet: Fleet,
   gateway: Gateway,
   'claude-codex': Agents,
+  hosts: Hosts,
   simulator: Simulator,
   about: About,
 }

@@ -58,6 +58,7 @@ import {
   type SetModelBody,
   type SetProfileBody,
   type ClaudeProfile,
+  type AgentVersions,
   type HostInfo,
   type SetThinkingBody,
   type SubagentInfo,
@@ -145,6 +146,7 @@ export interface AppConfig {
   host?: HostInfo
   /** other machines whose agents are shown here, too */
   otherHosts?: OtherHosts
+  agentVersions?: () => Promise<AgentVersions>
   fake: boolean
   /** directory with the built SPA (index.html); omitted in dev */
   staticDir?: string
@@ -1200,6 +1202,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   })
   // SparkMan on another machine asks this one who it is
   if (cfg.host) app.get('/api/host', (c) => c.json<HostInfo>(cfg.host!))
+  app.get('/api/host/agents', async (c) => c.json<AgentVersions>((await cfg.agentVersions?.()) ?? {}))
   if (cfg.otherHosts) mountOtherHosts(app, cfg.otherHosts)
   else app.get('/api/hosts', (c) => c.json([]))
   if (cfg.prompts) mountPrompts(cfg.prompts)

@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Server } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Check, ChevronDown, ChevronRight, Server } from 'lucide-react'
 import { HostMark, HostTag, systemName, type HostState } from '@/components/host-mark'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -16,14 +17,16 @@ export interface Machine extends HostInfo {
   /** at work, or waiting for somebody */
   active: number
   why?: string
+  /** its helper isn't the same as this SparkMan */
+  outdated?: boolean
 }
 
 export function machinesOf(here: HostInfo | undefined, others: OtherHost[], rows: Row[]): Machine[] {
-  const of = (id: string, info: HostInfo, online: boolean, why?: string): Machine => {
+  const of = (id: string, info: HostInfo, online: boolean, why?: string, outdated = false): Machine => {
     const active = rows.filter((r) => hostOf(r) === id && r.state !== 'recent').length
-    return { id, name: info.name, os: info.os, active, state: !online ? 'offline' : active > 0 ? 'active' : 'online', ...(why ? { why } : {}) }
+    return { id, name: info.name, os: info.os, active, state: !online ? 'offline' : active > 0 ? 'active' : 'online', ...(why ? { why } : {}), ...(outdated ? { outdated } : {}) }
   }
-  return [...(here ? [of('', here, true)] : []), ...others.map((o) => of(o.id, o, o.online, o.why))]
+  return [...(here ? [of('', here, true)] : []), ...others.map((o) => of(o.id, o, o.online, o.why, o.outdated && !o.updating))]
 }
 
 export const MachineTag = ({ machine: { name, os, state }, className }: { machine: Machine; className?: string }) => <HostTag name={state === 'offline' ? `${name} · offline` : name} os={os} state={state} className={className} />
@@ -94,6 +97,7 @@ export function HostsButton({ machines, agents, className }: { machines: Machine
                   <span className="block truncate text-xs text-muted-foreground" title={off ? m.why : undefined}>
                     {[systemName(m.os), ...(m.id === '' ? ['this host'] : []), off ? 'offline' : m.active > 0 ? `${m.active} active` : 'quiet'].join(' · ')}
                   </span>
+                  {m.outdated && !off && <span className="block text-xs text-level-warn">Update needed</span>}
                 </span>
                 <span className={cn('flex shrink-0 gap-1.5', off && 'opacity-45 grayscale')}>
                   {has.map(({ provider: { scope, name, Mark } }) => (
@@ -104,6 +108,10 @@ export function HostsButton({ machines, agents, className }: { machines: Machine
             )
           })}
         </ul>
+        <Link to="/settings" search={{ section: 'hosts' }} className="mt-1 flex items-center justify-between rounded-lg border-t px-2 py-2 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          Versions and updates
+          <ChevronRight className="size-3.5" />
+        </Link>
       </PopoverContent>
     </Popover>
   )
