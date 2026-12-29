@@ -1,4 +1,5 @@
 import type {
+  AgentUpdates,
   AgentVersions,
   HostInfo,
   UpdateAnswer,
@@ -26,6 +27,7 @@ import type {
   PlanUsage,
   PluginActionBody,
   PluginInfo,
+  RestartBody,
   RewindResult,
   SessionDetail,
   SessionSummary,
@@ -124,6 +126,8 @@ export function createSessionApi(base: string) {
     plans: (fresh = false) => call<PlanOfLogin[]>(`/plans${fresh ? '?fresh=1' : ''}`),
     // in the list: pinned, hidden, looked at, and another name
     mark: (id: string, marks: MarksBody) => post<{ ok: true }>(`/marks/${id}`, marks),
+    /** closes it in its window and opens the same conversation there again; `never`: not any more */
+    restart: (id: string, when: RestartBody['when']) => post<{ ok: true }>(`/restart/${id}`, { when } satisfies RestartBody),
     rename: (id: string, title: string) => post<{ ok: true }>(`/names/${id}`, { title }),
     mcp: (id: string) => call<McpServerInfo[]>(`/sessions/${id}/mcp`),
     mcpAction: (id: string, name: string, action: McpActionBody['action']) => post<McpServerInfo[]>(`/sessions/${id}/mcp/${encodeURIComponent(name)}`, { action }),
@@ -157,11 +161,16 @@ const foldersAt = (base: string) => ({
 export const foldersApi = foldersAt('/api/folders')
 
 /** Other machines whose agents are shown here, too. */
+const at = (host?: string) => (host === undefined ? '/api/host' : `/api/hosts/${host}/host`)
+
 export const hostsApi = {
   list: () => request<OtherHost[]>('/api/hosts', ''),
   /** this machine, and the versions of the agents on it or on another one */
   here: () => request<HostInfo>('/api/host', ''),
-  agents: (host?: string) => request<AgentVersions>(host === undefined ? '/api/host' : `/api/hosts/${host}/host`, '/agents'),
+  agents: (host?: string) => request<AgentVersions>(at(host), '/agents'),
+  /** which of the agents there have a later version; `fresh`: not what was found within the last hour */
+  agentUpdates: (host?: string, fresh = false) => request<AgentUpdates>(at(host), `/agents/updates${fresh ? '?fresh=1' : ''}`),
+  updateAgent: (host: string | undefined, agent: string, force: boolean) => request<UpdateAnswer>(at(host), `/agents/${agent}/update`, { method: 'POST', body: JSON.stringify({ force }) }),
   update: (host: string, force: boolean) => request<UpdateAnswer>(`/api/hosts/${host}`, '/update', { method: 'POST', body: JSON.stringify({ force }) }),
   agent: (host: string, agent: string): SessionApi => createSessionApi(`/api/hosts/${host}/${agent}`),
   folders: (host: string | undefined) => (host === undefined ? foldersApi : foldersAt(`/api/hosts/${host}/folders`)),

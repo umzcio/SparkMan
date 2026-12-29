@@ -3,9 +3,10 @@ import { FollowedWindows } from '../host-sessions/followed-windows.ts'
 import { quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
 import { linesIn } from '../host-sessions/tail.ts'
 import { KimiRecords } from './records.ts'
+import { readKimiScreen } from './screen.ts'
 import { KimiWindow, type KimiWindowEvents, type KimiWindowOptions } from './window.ts'
 
-export interface KimiWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs'>, Pick<KimiWindowOptions, 'everyMs'> {
+export interface KimiWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs' | 'program' | 'end'>, Pick<KimiWindowOptions, 'everyMs'> {
   records: KimiRecords
   /** what a shell on this host calls it */
   bin?: string
@@ -33,16 +34,20 @@ export class KimiWindows extends FollowedWindows {
   readonly records: KimiRecords
 
   constructor(opts: KimiWindowsOptions) {
-    const { tmux, freshMs, tickMs, upMs, bin = 'kimi', records } = opts
+    const { tmux, freshMs, tickMs, upMs, program, end, bin = 'kimi', records } = opts
     const on = opts.on ?? ((pid: number) => records.on(pid))
     super({
-      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs }).filter(([, v]) => v !== undefined)),
+      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs, program, end }).filter(([, v]) => v !== undefined)),
       name: 'Kimi',
       tag: 'kimi',
       on,
       mark: '@sparkman-kimi',
       otherwise: 'kimi',
       keyOf: (s) => s.threadId,
+      draft: (ansi) => {
+        const now = readKimiScreen(ansi)
+        return now.kind === 'box' ? now.draft : null
+      },
       command: (id) => {
         const s = this.starts.get(id)
         // whoever begins a session in a folder here trusts it, on the page as well

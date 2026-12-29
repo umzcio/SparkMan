@@ -2,9 +2,10 @@ import type { GrokMode } from '../../src/host-sessions/protocol.ts'
 import { FollowedWindows } from '../host-sessions/followed-windows.ts'
 import { quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
 import type { GrokRecords } from './records.ts'
+import { readGrokScreen } from './screen.ts'
 import { GrokWindow, type GrokWindowEvents } from './window.ts'
 
-export interface GrokWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs'> {
+export interface GrokWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs' | 'program' | 'end'> {
   records: GrokRecords
   /** what a shell on this host calls it */
   bin?: string
@@ -34,16 +35,20 @@ export class GrokWindows extends FollowedWindows {
   readonly records: GrokRecords
 
   constructor(opts: GrokWindowsOptions) {
-    const { tmux, freshMs, tickMs, upMs, records, bin = 'grok' } = opts
+    const { tmux, freshMs, tickMs, upMs, program, end, records, bin = 'grok' } = opts
     const on = opts.on ?? ((pid: number) => records.on(pid))
     super({
-      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs }).filter(([, v]) => v !== undefined)),
+      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs, program, end }).filter(([, v]) => v !== undefined)),
       name: 'Grok',
       tag: 'grok',
       on,
       mark: '@sparkman-grok',
       otherwise: 'grok',
       keyOf: (s) => s.threadId,
+      draft: (ansi) => {
+        const now = readGrokScreen(ansi)
+        return now.kind === 'box' ? now.draft : null
+      },
       command: (id) => [quoted(bin), '-r', quoted(id), ...FLAGS[this.starts.get(id) ?? 'default']].join(' '),
       // one without a word in it is nobody's session yet
       found: (pid) => {

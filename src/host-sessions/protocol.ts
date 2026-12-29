@@ -256,8 +256,25 @@ export interface SessionLine {
 }
 
 /** What a list of sessions says beside the session itself. */
+/** A later version of its agent is on the machine than the one that runs in its window. */
+export interface SessionUpdate {
+  from: string
+  to: string
+  /** it is about to close and open again: once it is done, or right now */
+  restart?: 'waiting' | 'now'
+}
+
+/** `done`: as soon as nothing of it is at work; `never`: not any more */
+export interface RestartBody {
+  when: 'now' | 'done' | 'never'
+}
+
 export interface Listed {
   line?: SessionLine
+  /** left out when somebody doesn't want to hear about that version */
+  update?: SessionUpdate
+  /** why it couldn't be closed and opened again */
+  restartFailed?: string
   /** it has said something since somebody last looked at it here */
   unread?: boolean
   pinned?: boolean
@@ -265,7 +282,7 @@ export interface Listed {
 }
 
 /** `seen`: somebody looks at it right now */
-export type MarksBody = { pinned?: boolean; hidden?: boolean; seen?: boolean }
+export type MarksBody = { pinned?: boolean; hidden?: boolean; seen?: boolean; /** nothing more about this version of its agent */ skip?: string }
 
 export const MAX_TITLE = 100
 
@@ -330,6 +347,8 @@ export interface TerminalSession extends Listed {
   subagents: number
   /** it moves here as soon as Claude is done */
   taking: boolean
+  /** of the Claude Code that runs in it */
+  version?: string
   /** started from here a moment ago: Claude Code isn't up yet, or asks something first, such as whether to trust the folder */
   starting?: boolean
   /** what it is told as soon as it is up */
@@ -666,6 +685,20 @@ export interface Build {
 
 /** The agents' own programs on a machine: only those it has, null for one that doesn't say its version. */
 export type AgentVersions = Partial<Record<'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi' | 'grok', string | null>>
+
+/** An agent's program on a machine, and a later version of it. */
+export interface AgentUpdate {
+  /** only when it is a later one than the one there */
+  latest?: string
+  /** why nobody knows whether there is one */
+  unknown?: string
+  updating?: boolean
+  /** why the last update from here didn't work */
+  failed?: string
+  /** the version before the last update from here */
+  was?: string
+}
+export type AgentUpdates = Partial<Record<keyof AgentVersions, AgentUpdate>>
 
 /** Another machine whose coding agents SparkCode shows. */
 export interface OtherHost extends HostInfo {

@@ -1,4 +1,4 @@
-import { ArrowDownUp, Bot, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clock3, Columns2, Eye, EyeOff, Folder, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, Server, SquareTerminal } from 'lucide-react'
+import { ArrowDownUp, ArrowUpCircle, Bot, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clock3, Columns2, Eye, EyeOff, Folder, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, Server, SquareTerminal } from 'lucide-react'
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { HostMark } from '@/components/host-mark'
@@ -21,7 +21,7 @@ const TEST_ID = { terminal: 'terminal-item', here: 'session-item', ended: 'past-
 const PRESS_MS = 450
 
 function Meta({ row, now }: { row: Row; now: number }) {
-  const { agents, where, tmux, fork, state, at, pinned } = row
+  const { agents, where, tmux, fork, state, at, pinned, update } = row
   const time = ago(at, now)
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
@@ -32,6 +32,11 @@ function Meta({ row, now }: { row: Row; now: number }) {
         </span>
       )}
       {pinned && state === 'needs' && <Pin className="size-3" aria-label="pinned" />}
+      {update && (
+        <span title={update.restart ? `Restarts with ${update.to}` : `${update.to} is ready. This one still runs ${update.from}.`} data-testid="has-update">
+          <ArrowUpCircle className="size-3 text-brand" aria-label={`${update.to} is ready`} />
+        </span>
+      )}
       {fork && <GitBranch className="size-3" aria-label="fork" />}
       {(where === 'terminal' || tmux) && (
         <span title={where === 'here' ? `Also open in tmux ${tmux}` : tmux ? `Runs in tmux ${tmux}` : 'Runs in a terminal'}>

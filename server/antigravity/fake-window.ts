@@ -141,6 +141,10 @@ export class FakeAgyTui implements FakeTui {
     else if (k === 'Escape' && this.working) this.stop()
   }
 
+  quit(): void {
+    this.over = true
+  }
+
   type(text: string): void {
     this.paste(text)
     this.key('Enter')
@@ -296,8 +300,8 @@ export class FakeAgyTui implements FakeTui {
 export function createFakeAgyWindows(opts: { delayMs?: number; home?: string } & Partial<AntigravityWindowsOptions> = {}): { windows: AntigravityWindows; tmux: Tmux; tui: (id: string) => FakeAgyTui | undefined; again: () => AntigravityWindows; records: FakeRecords; byHand: (session: string, cwd: string) => FakeAgyTui; quit: () => void } {
   const { delayMs = 0, home = mkdtempSync(path.join(os.tmpdir(), 'sparkman-fake-agy-')), ...more } = opts
   const records = new FakeRecords(home)
-  const { tmux, on: running, byHand, quit, all } = createFakeScreens('agy', (typed, cwd) => (/^agy$| --conversation /.test(typed) ? new FakeAgyTui(typed, records, cwd, delayMs) : null))
+  const { tmux, program, end, on: running, byHand, quit, all } = createFakeScreens('agy', (typed, cwd) => (/^agy$| --conversation /.test(typed) ? new FakeAgyTui(typed, records, cwd, delayMs) : null))
   const on = (pid: number) => running(pid)?.held.at(-1) ?? null
-  const again = () => new AntigravityWindows({ startsDir: path.join(home, 'starts'), home, tmux, on, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
+  const again = () => new AntigravityWindows({ startsDir: path.join(home, 'starts'), home, tmux, program, end, on, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
   return { records, byHand: (session, cwd) => byHand(session, cwd, 'agy'), quit, windows: again(), tmux, tui: (id) => all().find((t) => t.held.includes(id)), again }
 }

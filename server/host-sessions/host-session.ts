@@ -73,6 +73,10 @@ export interface HostSession {
   readonly activity: { asks: boolean; /** when its process started; null without one */ since: number | null; /** what it runs in the background */ tasks: number }
   /** gets the conversation ready to be opened in another program too, and says what it is called there; left out by an agent that can't */
   share?(): Promise<string>
+  /** it is open in a window, which is the one that works on it then */
+  readonly windowed?: boolean
+  /** its window closes only to open again */
+  restarting?: boolean
   /** it has another title now */
   renamed?(): void
   /** end its process (it must be idle), so that something else can go on with the conversation */

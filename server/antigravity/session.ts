@@ -642,6 +642,11 @@ export class AntigravitySession implements HostSession {
 
   // ---- in a terminal ----
 
+  restarting = false
+  get windowed(): boolean {
+    return this.window !== null
+  }
+
   /** One that didn't come up is given up after a while. */
   private get opening(): boolean {
     return this.openingAt > 0 && Date.now() - this.openingAt < OPEN_MS
@@ -683,7 +688,7 @@ export class AntigravitySession implements HostSession {
     const window: AgyWindow | null = windows.join(threadId, this.summary.transcriptSeq, {
       line: (l) => window === this.window && this.onLine(l),
       screen: (s) => window === this.window && this.onScreen(s),
-      end: () => window === this.window && this.parted('Antigravity was closed in the terminal. This session goes on here.'),
+      end: () => window === this.window && this.parted(this.restarting ? 'Antigravity starts anew in its window.' : 'Antigravity was closed in the terminal. This session goes on here.'),
     })
     if (!window) return
     this.window = window

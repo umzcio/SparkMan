@@ -1,5 +1,6 @@
 import type { SessionSummary, TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { BusyError } from './host-session.ts'
+import { inFrontOf } from './restarts.ts'
 import { newWindow, runTmux, SHELL, tmuxSessions, type Tmux } from './tmux.ts'
 
 export interface AgentWindowsOptions {
@@ -19,6 +20,11 @@ export interface AgentWindowsOptions {
   found?: (pid: number, key: string) => string | undefined
   /** a window has just come up */
   opened?: (key: string) => Promise<void>
+  /** what stands unsent in its message box, by what the window shows; null when the box isn't there */
+  draft?: (ansi: string) => string | null
+  /** the program in the window whose shell is `pid`, and how it is told to end */
+  program?: (pid: number) => number | null
+  end?: (pid: number) => void
   tmux?: Tmux
   /** how old the list of windows may be */
   freshMs?: number
@@ -39,6 +45,8 @@ export class AgentWindows {
   protected readonly tmux: Tmux
   private readonly opts: AgentWindowsOptions
   private there = new Map<string, TmuxWindow>()
+  /** the shell of each */
+  private readonly shells = new Map<string, number>()
   private lookedAt = 0
 
   constructor(opts: AgentWindowsOptions) {
@@ -72,7 +80,10 @@ export class AgentWindows {
       p.key = key
       await this.tmux(['set-option', '-p', '-t', p.window.pane, this.opts.mark, key]).catch(() => '')
     }
-    this.there = new Map(panes.filter((p) => p.key && this.opts.up?.(p.key, p.pid) !== false).map((p) => [p.key, p.window]))
+    const up = panes.filter((p) => p.key && this.opts.up?.(p.key, p.pid) !== false)
+    this.there = new Map(up.map((p) => [p.key, p.window]))
+    this.shells.clear()
+    for (const p of up) this.shells.set(p.key, p.pid)
   }
 
   /** Throws when no window can be opened on this host. */
@@ -95,6 +106,54 @@ export class AgentWindows {
     const window = this.of(key)
     if (!window) throw new BusyError('Its window isn’t in tmux.')
     await this.tmux(['send-keys', '-t', window.pane, 'Enter'])
+  }
+
+  /** The process that has a session open in its window. */
+  pidOf(key: string): number | null {
+    const shell = this.shells.get(key)
+    return shell === undefined ? null : (this.opts.program ?? inFrontOf)(shell)
+  }
+
+  /** What stands unsent in the message box of its window. */
+  protected async unsent(_key: string, window: TmuxWindow): Promise<string | null> {
+    return this.opts.draft ? this.opts.draft(await this.tmux(['capture-pane', '-p', '-e', '-t', window.pane])) : ''
+  }
+
+  /** Writes that there again, without sending it. */
+  async restore(key: string, text: string): Promise<void> {
+    const window = this.of(key)
+    if (!window) throw new BusyError('Its window isn’t in tmux.')
+    const { tickMs = 200, upMs = 10_000 } = this.opts
+    for (const end = Date.now() + upMs; ; await nap(tickMs)) {
+      const there = await this.unsent(key, window)
+      // some, such as omp, remember it themselves
+      if (there === text) return
+      if (there === '') break
+      if (Date.now() > end) throw new BusyError(`The message box of tmux ${window.session} isn’t free.`)
+    }
+    await this.tmux(['load-buffer', '-b', 'sparkman-restore', '-'], text)
+    await this.tmux(['paste-buffer', '-p', '-d', '-b', 'sparkman-restore', '-t', window.pane])
+  }
+
+  /** Ends the program in the window of a session, which stays there with a shell in it; says what stood unsent in its box. */
+  async leave(key: string): Promise<string> {
+    await this.look(true)
+    const window = this.of(key)
+    const pid = this.pidOf(key)
+    if (!window || pid === null) throw new BusyError('Its window isn’t in tmux any more.')
+    const draft = await this.unsent(key, window)
+    if (draft === null) throw new BusyError(`Something is open in tmux ${window.session}. Answer or close it there first.`)
+    // the window breaks lines, too: which of them somebody meant can't be seen
+    if (draft.includes('\n')) throw new BusyError(`A half-written message is in tmux ${window.session} that would get lost. Send or clear it there first.`)
+    ;(this.opts.end ?? ((p) => void process.kill(p, 'SIGTERM')))(pid)
+    const { tickMs = 200, upMs = 10_000 } = this.opts
+    for (const end = Date.now() + upMs; ; await nap(tickMs)) {
+      const program = await this.tmux(['display-message', '-p', '-t', window.pane, '#{pane_current_command}']).catch(() => '')
+      if (!program || SHELL.test(program)) break
+      if (Date.now() > end) throw new BusyError(`${this.opts.name} is taking long to end in tmux ${window.session}. Look there.`)
+    }
+    await this.look(true)
+    return draft
   }
 
   /** Opens a session in tmux: in the window it has, else in the one it had, else in a new one. */

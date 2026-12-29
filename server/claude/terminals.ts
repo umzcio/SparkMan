@@ -1,7 +1,7 @@
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, utimesSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { ClaudeMode, Effort, EventEnvelope, StartInTmuxBody, SubagentInfo, TakenBack, TerminalScreen, TerminalSession, TmuxWindow } from '../../src/host-sessions/protocol.ts'
+import { EFFORTS, isClaudeMode, type ClaudeMode, type Effort, type EventEnvelope, type StartInTmuxBody, type SubagentInfo, type TakenBack, type TerminalScreen, type TerminalSession, type TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { splitFiles } from '../host-sessions/files.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
@@ -9,6 +9,7 @@ import { newWindow, runTmux, SHELL, type Tmux } from '../host-sessions/tmux.ts'
 import { NotOfferedError, Pane, type PaneScreen } from './pane.ts'
 import { byCall, readPicture } from './pictures.ts'
 import type { ClaudeProfiles } from './profiles.ts'
+import { keptOptions, modelBy, modelIn } from './start-options.ts'
 import { TranscriptFeed } from './transcript.ts'
 
 /** What this needs from the host; the simulator brings its own. */
@@ -17,6 +18,8 @@ export interface TerminalHost {
   alive(pid: number, startedAs: string): boolean
   /** the config folder a process was started with; undefined when that can't be read */
   configDir(pid: number): string | null | undefined
+  /** what a process was started with, its own name first */
+  args(pid: number): string[]
   /** ask a process to end */
   end(pid: number): void
   /** does this terminal device hand its keys to this process: not to a shell it was suspended to, or to another program */
@@ -47,6 +50,13 @@ export const HOST: TerminalHost = {
       return undefined
     }
   },
+  args: (pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').slice(0, -1)
+    } catch {
+      return []
+    }
+  },
   end: (pid) => void process.kill(pid, 'SIGTERM'),
   inFront: (pid, tty) => {
     // its process group, and the one that has the terminal
@@ -72,6 +82,8 @@ interface SessionFile {
   kind?: string
   tmux?: string
   name?: string
+  /** of the Claude Code that runs */
+  version?: string
   /** `idle`, `busy`, `waiting` (for an answer of the person), `shell` (only a background command runs) */
   status?: string
   statusUpdatedAt?: number
@@ -215,6 +227,15 @@ interface Opening {
   asks: boolean
 }
 
+/** a word a shell takes as it is, or in quotes */
+const plain = (s: string) => (/^[\w./:@=,-]+$/.test(s) ? s : quoted(s))
+
+/** What somebody had begun to write must not get lost with a window. */
+const withDraft = (err: unknown, draft: string): Error => {
+  const why = err instanceof Error ? err.message : String(err)
+  return new BusyError(draft ? `${why} This stood in its message box: ${draft}` : why)
+}
+
 const stillStarting = (to: TmuxWindow) => `Claude Code hasn’t started in tmux ${to.session} yet. It may be asking you something there.`
 
 /** The Claude Code sessions people run in terminals on this host, and what every session has said, from its transcript. */
@@ -231,6 +252,8 @@ export class Terminals {
   private seen = new Map<number, Running>()
   /** on their way here */
   private readonly moving = new Map<string, Running>()
+  /** of those, the ones that only close to be opened again in the same window */
+  private readonly reopening = new Set<string>()
   /** what is being typed into a window: one thing at a time */
   private readonly typing = new Map<string, Promise<unknown>>()
   /** on their way to tmux; `late`: nothing has shown up there in time, but it may still */
@@ -286,7 +309,8 @@ export class Terminals {
       ...(tmux ? { tmux } : {}),
       ...stateOf(s),
       subagents: this.subagents(s.sessionId, s.startedAt ?? 0).filter((a) => a.state === 'running').length,
-      taking: this.waiting.has(s.sessionId) || this.moving.has(s.sessionId),
+      taking: this.waiting.has(s.sessionId) || (this.moving.has(s.sessionId) && !this.reopening.has(s.sessionId)),
+      ...(s.version ? { version: s.version } : {}),
     }
   }
 
@@ -297,7 +321,8 @@ export class Terminals {
 
   /** Every session a process on this host has open, also those that aren't in a terminal. */
   open(): Set<string> {
-    return new Set(this.running().map((s) => s.sessionId))
+    const running = this.running().map((s) => s.sessionId)
+    return new Set([...running, ...this.opening.keys()])
   }
 
   list(): TerminalSession[] {
@@ -353,6 +378,8 @@ export class Terminals {
   holds(id: string): string | null {
     const s = this.running().find((r) => r.sessionId === id)
     if (s) return isPersons(s) ? 'This session is open in a terminal. Take it over to go on with it here.' : 'This session runs in the background on this host. It can go on here once that has ended.'
+    const opening = this.opening.get(id)
+    if (opening) return startingIn(opening.to.session)
     const start = this.starting.get(id)
     if (!start) return null
     return start.late && start.to ? stillStarting(start.to) : 'This session is on its way to tmux.'
@@ -651,6 +678,74 @@ export class Terminals {
     }, this.opts.pollMs ?? 1000)
     timer.unref?.()
     this.waiting.set(id, timer)
+  }
+
+  /** Nothing of it is at work: it could be closed without cutting anything off. Null when it doesn't run any more. */
+  done(id: string): boolean | null {
+    const s = this.running().find((r) => r.sessionId === id)
+    return s ? !this.moving.has(id) && this.isDone(s) : null
+  }
+
+  /**
+   * Closes Claude Code in a window and opens the same conversation there again, which is how a session gets a new version:
+   * with the login, the permission mode and the options it had. What stood half-written in its message box is put back.
+   * Resolves once it is up, also when it asks something first that somebody has to answer.
+   */
+  async reopen(id: string): Promise<void> {
+    const s = this.running().find((r) => r.sessionId === id)
+    const tmux = tmuxOf(s?.tmux)
+    if (!s || !tmux || !isPersons(s)) throw new BusyError('That session isn’t open in tmux any more.')
+    if (!this.transcript(id)) throw new BusyError('Nothing has been said in it yet. Close it there, and start a new session.')
+    const { title, profile, cwd } = this.toSession(s)
+    const said = (await this.feed(id)?.all()) ?? []
+    const spoken = said.map((e) => e.event)
+    const last = spoken.findLast((e) => e.kind === 'mode')
+    const effort = spoken.findLast((e) => e.kind === 'context')?.effort
+    const argv = this.host.args(s.pid)
+    const kept = keptOptions(argv)
+    // it goes on with the model that answered last, which while planning, or right after somebody picked one, is another
+    const pick = said.findLast((e) => e.event.kind === 'picked' && e.event.model !== undefined && e.ts >= (s.startedAt ?? 0))?.event
+    const model = (pick?.kind === 'picked' && pick.model && modelBy(pick.model)) || (pick ? undefined : modelIn(argv))
+    const { draft, to } = await this.inWindow(id, async (pane) => {
+      const left = await pane.leave()
+      const now = this.running().find((r) => r.sessionId === id)
+      if (!now || !this.isDone(now)) throw new BusyError('Claude is at work in it.')
+      const mode = left.mode ?? (last?.kind === 'mode' && isClaudeMode(last.mode) ? last.mode : 'default')
+      const command = [this.resume({ id, profile, mode }), ...(model ? [`--model ${plain(model)}`] : []), ...(effort && (EFFORTS as readonly string[]).includes(effort) ? [`--effort ${effort}`] : []), ...kept.map(plain)].join(' ')
+      this.moving.set(id, s)
+      this.reopening.add(id)
+      try {
+        this.host.end(s.pid)
+        for (let i = 0; this.host.alive(s.pid, s.procStart); i++) {
+          if (i >= (this.opts.endTries ?? 100)) throw new BusyError(`Claude Code is taking long to end in ${pane.name}. Look there.`)
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        for (let i = 0; i < 30 && !(await this.atPrompt(tmux.pane)); i++) await new Promise((r) => setTimeout(r, this.opts.tickMs ?? 50))
+        const window = await this.windowFor({ title, cwd, tmux })
+        const now = Date.now()
+        this.opening.set(id, { title, profile, cwd, to: window, at: now, since: now, asks: false })
+        await this.host.tmux(['send-keys', '-t', window.pane, 'C-u'])
+        await this.host.tmux(['send-keys', '-t', window.pane, '-l', command])
+        await this.host.tmux(['send-keys', '-t', window.pane, 'Enter'])
+        this.lookAfter(id)
+        return { draft: left.draft, to: window }
+      } catch (err) {
+        this.opening.delete(id)
+        throw left.draft && !this.host.alive(s.pid, s.procStart) ? withDraft(err, left.draft) : err
+      } finally {
+        this.moving.delete(id)
+        this.reopening.delete(id)
+      }
+    })
+    const back = () => this.running().some((r) => r.sessionId === id && r.pid !== s.pid)
+    while (!back() && this.opening.has(id)) await new Promise((r) => setTimeout(r, this.opts.pollMs ?? 250))
+    if (!back()) throw withDraft(new BusyError(`Claude Code didn’t start again in tmux ${to.session}. The conversation is among the earlier ones.`), draft)
+    if (!draft) return
+    try {
+      await this.inWindow(id, (pane) => pane.begin(draft))
+    } catch (err) {
+      throw withDraft(err, draft)
+    }
   }
 
   /** Two processes must never write one conversation: this one starts only after the one in the terminal is gone. */

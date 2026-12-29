@@ -114,7 +114,7 @@ describe('Codex sessions nobody started here', () => {
     const asked = { request: async (method: string, params: { threadId: string }) => (method === 'mcpServerStatus/list' ? { data: [{ name: 'codex_tui', httpOrigin: answers[params.threadId] ? `http://127.0.0.1:${answers[params.threadId]}` : null }] } : host.request(method, params)) } as unknown as CodexHost
     let now = 0
     const screens = new CodexScreens(asked, (pid) => (pid === 100 ? [41234] : []), () => (now += 60_000))
-    const windows = new CodexWindows({ socket: '/s', tmux: createFakeCodexTmux(fake, [{ session: 'by-hand', cwd: '/srv' }]), screens, freshMs: 0 })
+    const windows = new CodexWindows({ socket: '/s', ...createFakeCodexTmux(fake, [{ session: 'by-hand', cwd: '/srv' }]), screens, freshMs: 0 })
     await vi.waitFor(async () => {
       await windows.look(true)
       expect(windows.of(hand.threadId)?.session).toBe('by-hand')

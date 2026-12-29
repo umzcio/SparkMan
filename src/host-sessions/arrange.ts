@@ -1,5 +1,5 @@
 import { idOn } from './on-host'
-import type { OtherHost, PastSession, SessionLine, SessionSummary, TerminalSession } from './protocol'
+import type { OtherHost, PastSession, SessionLine, SessionSummary, SessionUpdate, TerminalSession } from './protocol'
 
 /** The coding agents SparkMan drives. */
 export type AgentId = 'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi' | 'grok'
@@ -30,10 +30,12 @@ export interface Row {
   unread: boolean
   pinned: boolean
   hidden: boolean
+  /** a later version of its agent is there than the one it runs with */
+  update?: SessionUpdate
   fork: boolean
 }
 
-const marks = (s: TerminalSession | SessionSummary | PastSession) => ({ ...(s.line ? { line: s.line } : {}), unread: s.unread === true, pinned: s.pinned === true, hidden: s.hidden === true })
+const marks = (s: TerminalSession | SessionSummary | PastSession) => ({ ...(s.line ? { line: s.line } : {}), unread: s.unread === true, pinned: s.pinned === true, hidden: s.hidden === true, ...(s.update ? { update: s.update } : {}) })
 
 export function toRows(agent: AgentId, terminals: TerminalSession[], own: SessionSummary[], past: PastSession[], host?: OtherHost): Row[] {
   const rows = [

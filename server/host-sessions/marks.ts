@@ -14,6 +14,8 @@ interface Marks {
   pinned: string[]
   /** when a session was put away; 0: it stays in the list even when it is empty */
   hidden: Record<string, number>
+  /** the version of its agent that somebody doesn't want to hear about */
+  skipped?: Record<string, string>
 }
 
 /** What a list knows about a session, to say how it is marked. */
@@ -40,7 +42,8 @@ export function marksError(body: unknown): string | null {
   const b = body as Partial<Record<keyof MarksBody, unknown>> | null
   if (typeof b !== 'object' || b === null) return 'Nothing to change'
   const set = [b.pinned, b.hidden, b.seen].filter((v) => v !== undefined)
-  return set.length > 0 && set.every((v) => typeof v === 'boolean') ? null : 'pinned, hidden and seen are true or false'
+  if (b.skip !== undefined && !(typeof b.skip === 'string' && /^[\w.+-]{1,40}$/.test(b.skip))) return 'skip is a version'
+  return (set.length > 0 || b.skip !== undefined) && set.every((v) => typeof v === 'boolean') ? null : 'pinned, hidden and seen are true or false'
 }
 
 /** What people did with the sessions in the list, in one file on the host: the same on every device. */
@@ -69,7 +72,12 @@ export class MarkStore {
     }
   }
 
-  set(id: string, { pinned, hidden, seen }: MarksBody): void {
+  /** Whether somebody said "not now" to this version. */
+  skips(id: string, version: string): boolean {
+    return this.marks.skipped?.[id] === version
+  }
+
+  set(id: string, { pinned, hidden, seen, skip }: MarksBody): void {
     const m = this.marks
     const others = m.pinned.filter((p) => p !== id)
     this.marks = {
@@ -77,6 +85,7 @@ export class MarkStore {
       seen: seen ? newest({ ...m.seen, [id]: this.now() }) : m.seen,
       pinned: pinned === undefined ? m.pinned : pinned ? [...others, id].slice(-MOST) : others,
       hidden: hidden === undefined ? m.hidden : newest({ ...m.hidden, [id]: hidden ? this.now() : 0 }),
+      ...(skip === undefined ? (m.skipped ? { skipped: m.skipped } : {}) : { skipped: Object.fromEntries([...Object.entries(m.skipped ?? {}).filter(([k]) => k !== id), [id, skip]].slice(-MOST)) }),
     }
     this.write()
   }

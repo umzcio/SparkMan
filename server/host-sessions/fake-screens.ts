@@ -1,3 +1,4 @@
+import { newPid } from './fake-tmux.ts'
 import type { Tmux } from './tmux.ts'
 
 /** A program with a screen that takes keys, in a window of the simulator. */
@@ -7,12 +8,14 @@ export interface FakeTui {
   screen(): string
   paste(text: string): void
   key(k: string): void
+  quit(): void
 }
 
 /** Scripted stand-in for tmux, whose windows know nothing but one program. `start`: runs what was typed at the prompt of a window. */
 export function createFakeScreens<T extends FakeTui>(name: string, start: (typed: string, cwd: string, pid: number) => T | null) {
   const panes: { pane: string; session: string; cwd: string; mark: string; typed: string; tui: T | null }[] = []
   const buffers = new Map<string, string>()
+  const pids = new WeakMap<T, number>()
   const live = (p: (typeof panes)[number] | undefined) => (p?.tui && !p.tui.over ? p.tui : null)
   const pidOf = (p: (typeof panes)[number]) => 1000 + panes.indexOf(p)
   const program = (p: (typeof panes)[number]) => (live(p) ? name : 'bash')
@@ -46,6 +49,14 @@ export function createFakeScreens<T extends FakeTui>(name: string, start: (typed
   }
   return {
     tmux,
+    /** a program is known by its window, and told to end like this */
+    program: (shell: number) => {
+      const its = live(panes[shell - 1000])
+      if (!its) return shell
+      if (!pids.has(its)) pids.set(its, newPid())
+      return pids.get(its)!
+    },
+    end: (pid: number) => void setTimeout(() => panes.find((p) => p.tui && pids.get(p.tui) === pid)?.tui?.quit(), 30),
     /** what runs in the window whose shell is `pid` */
     on: (pid: number) => live(panes[pid - 1000]),
     /** somebody starts it in a tmux session of their own */

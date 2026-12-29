@@ -314,7 +314,7 @@ export interface FakeGrokWindows {
 /** A tmux whose windows know nothing but Grok. */
 export function createFakeGrokWindows(records: FakeRecords, opts: { delayMs?: number } & Partial<GrokWindowsOptions> = {}): FakeGrokWindows {
   const { delayMs = 0, ...more } = opts
-  const { tmux, on, byHand, quit, all } = createFakeScreens('grok', (typed, cwd, pid) => (/(?:^| )'?grok'?(?: |$)/.test(typed) ? new FakeGrokTui(typed, records, cwd, delayMs, pid) : null))
-  const again = () => new GrokWindows({ records: new GrokRecords(records.home, 100), tmux, on: (pid) => on(pid)?.held.at(-1) ?? null, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
+  const { tmux, program, end, on, byHand, quit, all } = createFakeScreens('grok', (typed, cwd, pid) => (/(?:^| )'?grok'?(?: |$)/.test(typed) ? new FakeGrokTui(typed, records, cwd, delayMs, pid) : null))
+  const again = () => new GrokWindows({ records: new GrokRecords(records.home, 100), tmux, program, end, on: (pid) => on(pid)?.held.at(-1) ?? null, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
   return { tmux, again, windows: again(), byHand: (session, cwd) => byHand(session, cwd, 'grok'), tui: (id) => all().find((t) => t.held.includes(id)), quit }
 }

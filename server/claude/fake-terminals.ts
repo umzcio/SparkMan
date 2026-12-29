@@ -99,15 +99,17 @@ const PAST: Array<{ id: string; title: string; cwd: string; hoursAgo: number; li
 export class FakeTerminals extends Terminals {
   private readonly home: string
   private readonly processes: Set<number>
-  private readonly windows: Map<string, { session: string; cwd: string; claude?: FakePane }>
+  private readonly windows: Map<string, { session: string; cwd: string; claude?: FakePane; pid?: number }>
   private buffer = ''
   private closed = false
+  /** the Claude Code there is on the host: what a window runs is what there was when it started */
+  installed = () => '2.1.0'
   private nextPid = 900_000
   private spoke = false
 
   constructor(home: string, opts: Omit<TerminalsOptions, 'host'>) {
     const processes = new Set<number>()
-    const windows = new Map<string, { session: string; cwd: string; claude?: FakePane }>()
+    const windows = new Map<string, { session: string; cwd: string; claude?: FakePane; pid?: number }>()
     super({
       ...opts,
       pollMs: 300,
@@ -116,7 +118,12 @@ export class FakeTerminals extends Terminals {
         inFront: () => true,
         alive: (pid) => processes.has(pid),
         configDir: () => undefined,
-        end: (pid) => void setTimeout(() => processes.delete(pid), 50),
+        args: () => ['claude'],
+        end: (pid) =>
+          void setTimeout(() => {
+            processes.delete(pid)
+            for (const w of windows.values()) if (w.pid === pid) w.claude = undefined
+          }, 50),
         tmux: async (args, input) => this.fakeTmux(args, input),
       },
     })
@@ -190,13 +197,14 @@ export class FakeTerminals extends Terminals {
     mkdirSync(dir, { recursive: true })
     const at = Date.now() - t.sinceMs
     let last: Terminal['status'] | 'waiting' = t.status
+    const version = this.installed?.() ?? '2.1.0'
     const status = (now: Terminal['status'] | 'waiting' = last, since = Date.now()) => {
       last = now
-      writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, procStart: '1', startedAt: Date.now() - 3600_000, entrypoint: 'cli', kind: 'interactive', ...(t.tmux ? { tmux: `${t.tmux}:@0.${pane}` } : {}), name: t.name, status: now, statusUpdatedAt: since }))
+      writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: t.id, cwd: t.cwd, procStart: '1', startedAt: Date.now() - 3600_000, entrypoint: 'cli', kind: 'interactive', ...(t.tmux ? { tmux: `${t.tmux}:@0.${pane}` } : {}), name: t.name, version, status: now, statusUpdatedAt: since }))
     }
     status(t.status, at)
     const w = this.windows.get(pane)
-    if (w && !w.claude) w.claude = this.claude(t, pane, pid, status)
+    if (w && !w.claude) Object.assign(w, { claude: this.claude(t, pane, pid, status), pid })
   }
 
   /** Claude in a window: answers, asks when somebody writes "ask" or "run", works through some "steps", looks at a "chart", and lets a message wait while it is at work. */
@@ -300,7 +308,7 @@ export class FakeTerminals extends Terminals {
   }
 
   /** A new session: one whose name says "new" is in a folder Claude Code hasn't seen before. */
-  private begun(id: string, line: string, w: { session: string; cwd: string; claude?: FakePane }, target: string): void {
+  private begun(id: string, line: string, w: { session: string; cwd: string; claude?: FakePane; pid?: number }, target: string): void {
     const name = /--name '([^']+)'/.exec(line)?.[1] ?? path.basename(w.cwd)
     const profile = /\.(claude[\w-]*)' claude/.exec(line)?.[1] ?? 'claude'
     const up = () => {

@@ -10,7 +10,8 @@ import { createFakeAppServer, createFakeCodexTmux } from './fake-app-server.ts'
 import { CodexHost } from './host.ts'
 import { RpcClient, type CodexTransport, type RpcMessage } from './rpc.ts'
 import { CodexSession } from './session.ts'
-import { CodexWindows } from './windows.ts'
+import { reopenIn } from '../host-sessions/restarts.ts'
+import { CodexWindows, readCodexDraft } from './windows.ts'
 
 let dir: string
 const cleanup: (() => void)[] = []
@@ -316,7 +317,7 @@ describe('CodexSession', () => {
 /** Codex as a service: SparkMan is one program on it, `window` another. */
 function shared(opts: { allowBypass?: boolean; restMs?: number } = {}) {
   const fake = createFakeAppServer()
-  const windows = new CodexWindows({ socket: '/run/codex.sock', tmux: createFakeCodexTmux(fake), tickMs: 5, stayMs: 10, freshMs: 0 })
+  const windows = new CodexWindows({ socket: '/run/codex.sock', ...createFakeCodexTmux(fake), tickMs: 5, stayMs: 10, freshMs: 0 })
   const links: CodexTransport[] = []
   const start = () => {
     const host = new CodexHost(
@@ -371,6 +372,25 @@ describe('Codex as a service, shared with windows in terminals', () => {
     await second
     expect(said(s)).toEqual(['check the disk', 'I’ll check that for you.', 'Root filesystem is 42% full (2.1 TB free).', 'make a plan', 'Plan is underway.'])
     expect(s.allEvents().filter((e) => e.event.kind === 'turn_end')).toHaveLength(2)
+  })
+
+  it('closes and opens again in the same window', async () => {
+    const { store, windows } = shared()
+    const s = store.create()
+    const id = await s.share!()
+    const before = await windows.open(id, 'notes', '/srv')
+    const pid = windows.pidOf(id)
+    await reopenIn(windows, s, async () => windows.open(await s.share!(), 'other', '/srv'))
+    expect(windows.of(id)).toEqual(before)
+    expect(windows.pidOf(id)).not.toBe(pid)
+  })
+
+  it('tells what somebody has begun to write from what Codex puts there', () => {
+    const screen = (...box: string[]) => ['\u001b[2m• \u001b[0mDone.', '', ...box, '', '  \u001b[38;2;1;2;3mgpt high\u001b[39m'].join('\n')
+    expect(readCodexDraft(screen('\u001b[1m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m'))).toBe('')
+    expect(readCodexDraft(screen('\u001b[1m›\u001b[0m half a thought'))).toBe('half a thought')
+    expect(readCodexDraft(screen('\u001b[1m›\u001b[0m half a thought that', '  goes on'))).toBe('half a thought that\ngoes on')
+    expect(readCodexDraft('Select a model')).toBeNull()
   })
 
   it('takes an approval given in the window, and gives one the window is waiting for', async () => {

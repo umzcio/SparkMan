@@ -64,6 +64,8 @@ export interface PaneScreen extends TerminalScreen {
   above: string
   /** what is in the line of a screen with a `field`; Claude Code shows a code as stars, except for its end */
   typed?: string
+  /** the same as `draft`, without the breaks the window made in it */
+  whole?: string
   /** how many times arrow down leads from the earlier message that stands in the box back to what was being written */
   back?: number
 }
@@ -193,6 +195,21 @@ function sideOf(lines: string[], top: number): string[] | null {
   return box < 0 ? its : its.slice(0, box)
 }
 
+/** What stands in a box this wide, without the breaks that are only there because a line was full. */
+export function unwrapped(box: string[], width: number): string {
+  let out = ''
+  box.forEach((l, i) => {
+    const text = l.trimEnd()
+    const before = box[i - 1]?.trimEnd()
+    if (before === undefined) out = text
+    // the next word had no room any more, or the word itself was too long for a line
+    else if (before.length >= width - 1 && text) out += `${/ $/.test(box[i - 1].slice(0, width)) ? ' ' : ''}${text}`
+    else if (text && before && before.length + 1 + text.split(' ')[0].length >= width) out += ` ${text}`
+    else out += `\n${text}`
+  })
+  return out.trim()
+}
+
 /** What a Claude Code window shows: its message box, or something that has to be answered or closed first. */
 export function readScreen(ansi: string): PaneScreen {
   const lines = parseLines(ansi)
@@ -207,7 +224,7 @@ export function readScreen(ansi: string): PaneScreen {
     const box = lines.slice(top + 1, last).map((l) => l.written.slice(2))
     const mode = modeOf(lines.slice(last + 1))
     const [, at, of] = RULE.exec(lines[top].text) ?? []
-    return { ready: true, ...(at ? { back: Number(of) - Number(at) + 1 } : {}), id: '', lines: [], options: [], draft: box.join('\n').trim(), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
+    return { ready: true, ...(at ? { back: Number(of) - Number(at) + 1 } : {}), id: '', lines: [], options: [], draft: box.join('\n').trim(), whole: unwrapped(box, lines[last].text.trimEnd().length - 2), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
   }
   const shown = side ?? lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
   while (shown.length > 0 && !shown[0]) shown.shift()
@@ -258,6 +275,8 @@ export const typeable = (text: string): string =>
     .replace(/^[!&#]/, ' $&')
 
 const KEYS: Record<TerminalKey, string> = { Escape: 'Escape', Enter: 'Enter', Tab: 'Tab', Space: 'Space', Up: 'Up', Down: 'Down', Left: 'Left', Right: 'Right' }
+/** a box doesn't show more than some lines of a long message */
+const MOST_LINES = 8
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The tmux pane of a Claude Code session: what it shows, and typing into it the way a person would. */
@@ -328,6 +347,24 @@ export class Pane {
     await this.key('C-s')
     if (!(await this.until((s) => s.ready && !s.draft)).ok) throw new BusyError(`There is a half-written message in ${this.name}. Send or clear it there first.`)
     return true
+  }
+
+  /** What stands in the box, before Claude Code is closed; throws when something in there couldn't be written anew. */
+  async leave(): Promise<{ draft: string; mode?: ClaudeMode }> {
+    const { ready, back, draft, whole = draft, stashed, mode } = await this.screen()
+    if (!ready) throw this.notReady()
+    if (back) throw new BusyError(`An earlier message is in the message box of ${this.name}. Clear it there first.`)
+    if (stashed || PASTED.test(draft) || /\[Image #/.test(draft) || draft.split('\n').length > MOST_LINES) throw new BusyError(`A half-written message is in ${this.name} that would get lost. Send or clear it there first.`)
+    return { draft: whole, ...(mode ? { mode } : {}) }
+  }
+
+  /** Writes something into the empty box, and doesn't send it. */
+  async begin(text: string): Promise<void> {
+    // it draws its box a moment after it is up
+    const { ok, screen } = await this.until((s) => s.ready, 200)
+    if (!ok) throw this.notReady()
+    if (screen.draft) throw new BusyError(`Something else is in the message box of ${this.name} by now.`)
+    await this.put(typeable(text))
   }
 
   /** Picks another model or effort in the list `/model` opens, for this session only; says what it runs with then. */

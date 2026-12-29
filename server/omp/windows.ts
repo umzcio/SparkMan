@@ -7,7 +7,7 @@ import { Lines, OmpClient, type OmpStart, type OmpTransport } from './rpc.ts'
 import { ASK_TOOL } from './tools.ts'
 import type { HostTool, OmpFrame } from './types.ts'
 
-export interface OmpWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs'> {
+export interface OmpWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs' | 'program' | 'end'> {
   /** where the sockets of the windows are, and what starts each one; only this user can look into it */
   dir: string
   bin: string
@@ -53,9 +53,9 @@ export class OmpWindows extends AgentWindows {
   private readonly pids = new Map<string, number>()
 
   constructor(opts: OmpWindowsOptions) {
-    const { dir, tmux, freshMs, tickMs, upMs } = opts
+    const { dir, tmux, freshMs, tickMs, upMs, program, end } = opts
     super({
-      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs }).filter(([, v]) => v !== undefined)),
+      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs, program, end }).filter(([, v]) => v !== undefined)),
       name: 'omp',
       mark: '@sparkman-omp',
       otherwise: 'omp',
@@ -93,6 +93,17 @@ export class OmpWindows extends AgentWindows {
     try {
       await client.ready
       return await client.request('hello', {}, 5000)
+    } finally {
+      client.close()
+    }
+  }
+
+  /** omp says it itself, with the breaks somebody made in it. */
+  protected override async unsent(id: string): Promise<string | null> {
+    const client = new OmpClient(this.link(id), { frame: () => undefined, end: () => undefined })
+    try {
+      await client.ready
+      return (await client.request<{ text: string }>('typed', {}, 5000)).text
     } finally {
       client.close()
     }

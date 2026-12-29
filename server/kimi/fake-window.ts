@@ -262,7 +262,7 @@ export interface FakeKimiWindows {
 /** A tmux whose windows know nothing but Kimi. */
 export function createFakeKimiWindows(records: FakeRecords, opts: { delayMs?: number } & Partial<KimiWindowsOptions> = {}): FakeKimiWindows {
   const { delayMs = 0, ...more } = opts
-  const { tmux, on, byHand, quit, all } = createFakeScreens('kimi-code', (typed, cwd, pid) => (/(?:^| )kimi(?: |$)/.test(typed) ? new FakeKimiTui(typed, records, cwd, delayMs, pid) : null))
-  const again = () => new KimiWindows({ records: new KimiRecords(records.home, 100), tmux, on: (pid) => on(pid)?.held.at(-1) ?? null, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
+  const { tmux, program, end, on, byHand, quit, all } = createFakeScreens('kimi-code', (typed, cwd, pid) => (/(?:^| )kimi(?: |$)/.test(typed) ? new FakeKimiTui(typed, records, cwd, delayMs, pid) : null))
+  const again = () => new KimiWindows({ records: new KimiRecords(records.home, 100), tmux, program, end, on: (pid) => on(pid)?.held.at(-1) ?? null, freshMs: 100, tickMs: 20, everyMs: 60, typeMs: 10, ...more })
   return { tmux, again, windows: again(), byHand: (session, cwd) => byHand(session, cwd, 'kimi'), tui: (id) => all().find((t) => t.held.includes(id)), quit }
 }

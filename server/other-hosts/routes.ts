@@ -5,7 +5,7 @@ import type { OtherHost, UpdateAnswer } from '../../src/host-sessions/protocol.t
 import type { OtherHosts } from './hosts.ts'
 
 /** what a page may ask another machine for: its agents, their versions, and folders for them */
-const OPEN = /^\/(?:(?:claude|codex|omp|antigravity|kimi|grok)\/|folders(?:\/there)?$|host\/agents$)/
+const OPEN = /^\/(?:(?:claude|codex|omp|antigravity|kimi|grok)\/|folders(?:\/there)?$|host\/agents(?:\/updates|\/\w+\/update)?$)/
 /** what goes along with an answer; cookies and the rest don't */
 const ALONG = ['content-type', 'content-length', 'content-disposition', 'cache-control', 'referrer-policy', 'content-security-policy']
 const NOTHING = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"

@@ -1,5 +1,4 @@
 import { createFakeTmux } from '../host-sessions/fake-tmux.ts'
-import type { Tmux } from '../host-sessions/tmux.ts'
 import { RpcClient, type CodexTransport, type RpcMessage } from './rpc.ts'
 
 interface FakeThread {
@@ -470,7 +469,7 @@ export function createFakeAppServer(opts: { delayMs?: number } = {}): FakeAppSer
  * tmux with nothing but Codex windows in it, and somebody at the keyboard: approves what is asked when the message says
  * "approve in tmux", and after one that says "then you" writes something there.
  */
-export function createFakeCodexTmux(connect: () => CodexTransport, open: { session: string; cwd: string }[] = []): Tmux {
+export function createFakeCodexTmux(connect: () => CodexTransport, open: { session: string; cwd: string }[] = []): ReturnType<typeof createFakeTmux> {
   return createFakeTmux('codex', (typed, ended) => {
     const thread = /resume (\S+)/.exec(typed)?.[1]
     if (!thread) return null

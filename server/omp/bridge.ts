@@ -259,6 +259,8 @@ class Bridge {
         })
         return null
       }
+      case 'typed':
+        return { text: ctx.ui.getEditorText().trim() }
       case 'draft':
         // a command such as /skill:name, for the composer: only omp's own input knows those
         if (ctx.ui.getEditorText().trim()) throw new Error('Somebody is writing in the window. Send it again when the line there is empty.')

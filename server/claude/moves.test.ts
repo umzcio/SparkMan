@@ -109,6 +109,7 @@ describe('sessions that move between a terminal and here', () => {
       host: {
         inFront: () => true,
         alive: (pid, startedAs) => alive.has(pid) && startedAs === '7',
+        args: () => ['claude'],
         configDir: () => path.join(home, '.claude-work'),
         end: (pid) => {
           // as the real one: the file goes first, the process a moment later

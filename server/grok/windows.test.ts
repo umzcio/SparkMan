@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ImageAttachment } from '../../src/host-sessions/protocol.ts'
+import { reopenIn } from '../host-sessions/restarts.ts'
 import { answer, answers, ask, createFakeHost, notices, said, turns, users, wait } from './fake-sparkman.ts'
 import type { GrokSession } from './session.ts'
 
@@ -34,6 +35,37 @@ const results = (s: GrokSession) => said(s).flatMap((e) => (e.kind === 'tool_res
 const errors = (s: GrokSession) => said(s).flatMap((e) => (e.kind === 'error' ? [e.message] : []))
 
 describe('a Grok session in tmux', () => {
+  it('closes and opens again in the same window, with what stood half-written in its box', async () => {
+    const { one, tmux } = setup()
+    const { windows } = one
+    const s = await open(one)
+    const tui = () => tmux.tui(s.summary.threadId!)!
+    const was = tui()
+    const before = windows.of(s.summary.threadId)
+    tui().paste('half a thought')
+    await reopenIn(windows, s, async () => windows.open(await s.share(), 'other', dir))
+    expect(windows.of(s.summary.threadId)).toEqual(before)
+    expect(tui()).not.toBe(was)
+    expect(tui().screen()).toContain('half a thought')
+    expect(notices(s)).toContain('Grok starts anew in its window.')
+    // it is the window that goes on with it
+    tui().key('C-u')
+    s.send('How full is the disk?')
+    await wait(() => expect(tui().screen()).toContain('How full is the disk?'))
+    expect(s.windowed).toBe(true)
+  })
+
+  it('stays open with several half-written lines, which can’t be read back', async () => {
+    const { one, tmux } = setup()
+    const { windows } = one
+    const s = await open(one)
+    const tui = () => tmux.tui(s.summary.threadId!)!
+    const was = tui()
+    tui().paste('one\ntwo')
+    await expect(reopenIn(windows, s, async () => windows.open(await s.share(), 'other', dir))).rejects.toThrow('half-written message')
+    expect(tui()).toBe(was)
+  })
+
   it('is started with its conversation and its mode, and with nothing that Grok would keep for all others', async () => {
     const { one, records } = setup()
     const s = await open(one, { mode: 'plan', model: 'grok-5-fast', options: { effort: 'low' } })

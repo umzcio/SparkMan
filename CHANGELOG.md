@@ -28,6 +28,12 @@ match, and the commit is tagged `v<version>`.
   the versions of the coding agents there. **Update** brings a helper up to date with one click, and asks first when that
   would stop a reply. The *Hosts* list in SparkCode says *Update needed*, too. API: `POST /api/hosts/<id>/update`,
   `GET /api/host/agents`.
+- Settings → **SparkCode hosts**: **updates of the coding agents** on every machine, one by one or all at once, only when
+  somebody clicks. It shows the old and the new version, or why an update didn't work, and asks first when an update of Codex
+  would stop a reply. API: `GET /api/host/agents/updates`, `POST /api/host/agents/<agent>/update`.
+- SparkCode: a session in tmux that still runs an older version of its agent says that **a new one is ready**. A click closes
+  it and opens the same conversation in the same window, now or as soon as it is done, and keeps what stood unsent in its
+  message box. *Not now* hides it until the next version. API: `POST /api/<agent>/restart/<id>`.
 - SparkCode: every heading in the list **folds up** with a click: projects, hosts, *Needs you* and *Working*. It then says how
   many sessions are in it, and a dot that something is new. *Collapse all* and *Expand all* are in the menu that sorts the list.
 - SparkCode: **pinned** sessions are at the top, above those at work, and stay there while they work. One at work can be

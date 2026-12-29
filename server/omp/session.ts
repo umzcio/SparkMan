@@ -625,6 +625,11 @@ export class OmpSession implements HostSession {
     return this.id
   }
 
+  restarting = false
+  get windowed(): boolean {
+    return this.window !== null
+  }
+
   get inWindow(): boolean {
     return this.window !== null
   }
@@ -806,7 +811,7 @@ export class OmpSession implements HostSession {
     delete this.summary.ownRules
     this.forget()
     this.denyAll()
-    this.emit({ kind: 'notice', level: 'info', source: 'omp', text: ending === 'switched' ? 'The terminal went on with another conversation. This one goes on here.' : 'omp was closed in the terminal. This session goes on here.' })
+    this.emit({ kind: 'notice', level: 'info', source: 'omp', text: ending === 'switched' ? 'The terminal went on with another conversation. This one goes on here.' : this.restarting ? 'omp starts anew in its window.' : 'omp was closed in the terminal. This session goes on here.' })
     this.emit({ kind: 'commands_changed' })
     // for somebody who opens it there again from the shell's history
     void this.plan().then(({ start }) => this.deps.host.windows?.prepare(this.id, start)).catch(() => undefined)

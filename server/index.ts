@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,7 +22,10 @@ import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
 import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
 import { SessionStore } from './host-sessions/store.ts'
+import { AgentPrograms, createUpdaters } from './host-sessions/agent-updates.ts'
 import { createAgentVersions } from './host-sessions/agent-versions.ts'
+import { createFakePrograms } from './host-sessions/fake-programs.ts'
+import { createRunningVersion, Installed, Restarts } from './host-sessions/restarts.ts'
 import { thisBuild } from './host-sessions/build.ts'
 import { thisHost } from './host-sessions/this-host.ts'
 import { OtherHosts } from './other-hosts/hosts.ts'
@@ -166,7 +171,7 @@ const codexLookups = () => {
 }
 const codexHost = codexBin ? new CodexHost(fakeCodex ?? (codexSocket ? () => connectAppServer(codexSocket) : () => spawnAppServer(codexBin, codexLookups())), { shared: fake || codexSocket !== null }) : null
 const codexWindows = fakeCodex
-  ? new CodexWindows({ socket: '/run/sparkman-codex/codex.sock', tmux: createFakeCodexTmux(fakeCodex, [{ session: 'by-hand', cwd: defaultCwd }]), screens: new CodexScreens(codexHost!, (pid) => (pid === 100 ? [FAKE_WINDOW_PORT] : [])), stayMs: 300, freshMs: 200 })
+  ? new CodexWindows({ socket: '/run/sparkman-codex/codex.sock', ...createFakeCodexTmux(fakeCodex, [{ session: 'by-hand', cwd: defaultCwd }]), screens: new CodexScreens(codexHost!, (pid) => (pid === 100 ? [FAKE_WINDOW_PORT] : [])), stayMs: 300, freshMs: 200 })
   : codexSocket
     ? new CodexWindows({ socket: codexSocket, bin: env.SPARKMAN_CODEX_BIN, screens: new CodexScreens(codexHost!) })
     : undefined
@@ -439,11 +444,24 @@ const hostsFile = env.SPARKMAN_HOSTS_FILE ?? (fake || helperSocket ? null : '/et
 const build = fake ? { code: env.SPARKMAN_FAKE_CODE ?? 'simulated', commit: env.SPARKMAN_FAKE_CODE ?? 'a1b2c3d', date: '2026-12-01T12:00:00Z' } : thisBuild(process.cwd())
 const installer = fake ? env.SPARKMAN_FAKE_INSTALLER : path.resolve('deploy/helper.sh')
 const otherHosts = hostsFile ? new OtherHosts(hostsFile, { notices, code: build.code, ...(installer ? { install: createInstall(installer, hostsFile) } : {}) }) : undefined
-const agentVersions = fake
-  ? async () => ({ claude: '2.1.0', codex: '0.167.0', omp: '19.8.0', antigravity: '1.6.0', kimi: '2.11.0', grok: env.SPARKMAN_FAKE_HOST ? '1.0.0' : '2.0.0' })
-  : createAgentVersions({ claude: claudeBin, codex: () => codexBin, omp: () => ompBin, antigravity: () => agyBin, kimi: () => kimiBin, grok: () => grokBin }, { claude: insideSdk })
+const programs = { claude: claudeBin, codex: () => codexBin, omp: () => ompBin, antigravity: () => agyBin, kimi: () => kimiBin, grok: () => grokBin }
+const fakePrograms = fake ? createFakePrograms(env.SPARKMAN_FAKE_HOST !== undefined, () => installed.changed()) : null
+const agentVersions = fakePrograms?.versions ?? createAgentVersions(programs, { claude: insideSdk })
+// Codex's service goes on as it was until it is started anew, which ends what it is doing
+const updaters = createUpdaters()
+if (codexHost) {
+  updaters.codex.cuts = () => (codexStore?.list() ?? []).filter((s) => s.state === 'running').map((s) => s.title)
+  updaters.codex.after = async () => {
+    if (codexSocket) await promisify(execFile)('systemctl', [...(process.getuid?.() === 0 ? [] : ['--user']), 'restart', 'sparkman-codex'], { timeout: 60_000 })
+    else codexHost.close()
+  }
+}
+const agentPrograms = fakePrograms?.programs ?? new AgentPrograms({ versions: agentVersions, bins: programs, updaters, changed: () => installed.changed() })
+const installed = new Installed(agentVersions)
+const restarts = new Restarts(fake ? 200 : undefined)
+if (fakePrograms && fakeTerminals) fakeTerminals.installed = () => fakePrograms.now('claude')
 otherHosts?.start()
-const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, agentVersions, host: { ...(fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost()), build }, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, agentVersions, agentPrograms, installed, restarts, runningVersion: fakePrograms?.running ?? createRunningVersion(), host: { ...(fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost()), build }, fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = helperSocket ? listenOn(helperSocket, app.fetch, env.SPARKMAN_HELPER_OWNER) : serve({ fetch: app.fetch, port, hostname }, (info) => started(`http://${hostname}:${info.port}`))
 if (helperSocket) server.once('listening', () => started(helperSocket))
@@ -478,6 +496,7 @@ function shutdown() {
   store.closeAll()
   fleet?.stop()
   otherHosts?.stop()
+  restarts.close()
   stopCodexElsewhere?.()
   codexStore?.closeAll()
   stopOmpWindows?.()

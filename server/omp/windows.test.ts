@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionSummary } from '../../src/host-sessions/protocol.ts'
 import { createApp } from '../app.ts'
+import { reopenIn } from '../host-sessions/restarts.ts'
 import { SessionStore } from '../host-sessions/store.ts'
 import { createFakeOmp, FAKE_MODELS } from './fake-omp.ts'
 import { createFakeOmpTmux, type FakeOmpWindow } from './fake-window.ts'
@@ -28,12 +29,12 @@ function setup() {
   const terminal = new Map<string, FakeOmpWindow>()
   const inWindow: OmpFrame[] = []
   const home = path.join(dir, 'omp')
-  const { tmux, found } = createFakeOmpTmux(createFakeOmp({ delayMs: 2, home, seen: (f) => inWindow.push(f) }).start, (id, w) => terminal.set(id, w))
+  const { tmux, found, program, end } = createFakeOmpTmux(createFakeOmp({ delayMs: 2, home, seen: (f) => inWindow.push(f) }).start, (id, w) => terminal.set(id, w))
   ends.push(() => terminal.forEach((w) => w.quit()))
   const sparkman = () => {
     const own: OmpFrame[] = []
     const host = createFakeOmp({ home, seen: (f) => own.push(f) })
-    const windows = new OmpWindows({ dir: path.join(dir, 'w'), bin: '/opt/omp', env: { PATH: '/bin' }, bridge: '/srv/bridge.ts', tmux, found, freshMs: 0, tickMs: 5 })
+    const windows = new OmpWindows({ dir: path.join(dir, 'w'), bin: '/opt/omp', env: { PATH: '/bin' }, bridge: '/srv/bridge.ts', tmux, found, program, end, freshMs: 0, tickMs: 5 })
     host.windows = windows
     const store = new SessionStore({ dir, defaultCwd: dir, defaultMode: 'ask', allowBypass: true, factory: (summary, events, hooks) => new OmpSession(summary, events, { ...hooks, host, allowBypass: true, filesDir: path.join(dir, 'files') }) })
     windows.follow = async (id) => {
@@ -75,6 +76,32 @@ describe('omp in a tmux window', () => {
     expect(statSync(file).mode & 0o777).toBe(0o700)
     expect(statSync(path.join(dir, 'w')).mode & 0o777).toBe(0o700)
     expect(statSync(path.join(dir, 'w', `${s.id}.sock`)).mode & 0o777).toBe(0o600)
+  })
+
+  it('closes and opens again in the same window, with what stood half-written in its box', async () => {
+    const { sparkman, terminal } = setup()
+    const one = sparkman()
+    const s = await open(one)
+    const before = one.windows.of(s.id)
+    const was = terminal.get(s.id)!
+    was.draft('one\ntwo')
+    await expect(reopenIn(one.windows, s, async () => one.windows.open(await s.share(), 'other', dir))).rejects.toThrow('half-written message')
+    was.draft('half a thought')
+    const paste = vi.spyOn(one.windows as unknown as { tmux: (args: string[]) => Promise<string> }, 'tmux')
+    await reopenIn(one.windows, s, async () => {
+      const window = await one.windows.open(await s.share(), 'other', dir)
+      // omp remembers it
+      terminal.get(s.id)!.draft('half a thought')
+      return window
+    })
+    expect(paste.mock.calls.filter(([args]) => args[0] === 'paste-buffer')).toEqual([])
+    expect(one.windows.of(s.id)).toEqual(before)
+    expect(terminal.get(s.id)).not.toBe(was)
+    expect(said(s).flatMap((e) => (e.kind === 'notice' ? [e.text] : []))).toContain('omp starts anew in its window.')
+    s.send('check the disk')
+    await ask(s)
+    expect(s.activity.asks).toBe(true)
+    expect(s.windowed).toBe(true)
   })
 
   it('shows once what is written on either side, and who allowed it', async () => {

@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SessionSummary } from '../../src/host-sessions/protocol.ts'
+import { reopenIn } from '../host-sessions/restarts.ts'
 import { answer, answers, ask, createFakeHost, notices, said, turns, users, wait } from './fake-sparkman.ts'
 import { readKimiScreen } from './screen.ts'
 import type { KimiSession } from './session.ts'
@@ -33,6 +34,33 @@ async function setup(body: object = {}) {
 const PLAIN = { mode: 'yolo' as const }
 
 describe('a Kimi session in tmux', () => {
+  it('closes and opens again in the same window, with what stood half-written in its box', async () => {
+    const { s, windows, tmux } = await setup()
+    const tui = () => tmux.tui(s.summary.threadId!)!
+    const was = tui()
+    const before = windows.of(s.summary.threadId)
+    tui().paste('half a thought')
+    await reopenIn(windows, s, async () => windows.open(await s.share(), 'other', dir))
+    expect(windows.of(s.summary.threadId)).toEqual(before)
+    expect(tui()).not.toBe(was)
+    expect(tui().screen()).toContain('half a thought')
+    expect(notices(s)).toContain('Kimi starts anew in its window.')
+    // it is the window that goes on with it
+    tui().key('C-u')
+    s.send('How full is the disk?')
+    await wait(() => expect(tui().screen()).toContain('How full is the disk?'))
+    expect(s.windowed).toBe(true)
+  })
+
+  it('stays open with several half-written lines, which can’t be read back', async () => {
+    const { s, windows, tmux } = await setup()
+    const tui = () => tmux.tui(s.summary.threadId!)!
+    const was = tui()
+    tui().paste('one\ntwo')
+    await expect(reopenIn(windows, s, async () => windows.open(await s.share(), 'other', dir))).rejects.toThrow('half-written message')
+    expect(tui()).toBe(was)
+  })
+
   it('is started with its conversation and its settings, and shows what is said there', async () => {
     const { s, tui, windows, asked } = await setup({ model: 'kimi-code/k3', options: { effort: 'high' } })
     expect(windows.command(s.summary.threadId!)).toBe(`KIMI_CODE_TRUST_WORKSPACE=1 kimi -S ${s.summary.threadId} -m kimi-code/k3`)

@@ -835,6 +835,11 @@ export class GrokSession implements HostSession {
 
   // ---- in a terminal ----
 
+  restarting = false
+  get windowed(): boolean {
+    return this.window !== null
+  }
+
   /** One that didn't come up is given up after a while. */
   private get opening(): boolean {
     return this.openingAt > 0 && Date.now() - this.openingAt < OPEN_MS
@@ -879,7 +884,7 @@ export class GrokSession implements HostSession {
     const window: GrokWindow | null = windows.join(threadId, this.summary.transcriptSeq, {
       items: (items, now, place) => window === this.window && this.onItems(items, now, place),
       screen: (s) => window === this.window && this.onScreen(s),
-      end: () => window === this.window && this.parted('Grok was closed in the terminal. This session goes on here.'),
+      end: () => window === this.window && this.parted(this.restarting ? 'Grok starts anew in its window.' : 'Grok was closed in the terminal. This session goes on here.'),
     })
     if (!window) return
     this.window = window

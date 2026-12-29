@@ -20,6 +20,7 @@ import { ChatScroll } from './chat-scroll'
 import { Composer, SessionBar, type MenuCommand } from './composer'
 import { useTakeBack } from './message-box'
 import { ModePicker } from './mode-picker'
+import { NewVersion } from './new-version'
 import { useProvider } from './providers'
 import { OneLine, SmallBox } from './split-view'
 import { ReplyTo } from './reply-to'
@@ -290,6 +291,7 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
       )}
       {past}
       <span className="ml-auto flex min-w-0 shrink-0 items-center gap-0.5 @roomy:gap-1">
+        <NewVersion sessionId={session.id} update={session.update} restartFailed={session.restartFailed} busy={session.state !== 'idle' || session.subagents > 0} />
         {pick ? (
           <ModelMenu
             label={label}

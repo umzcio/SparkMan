@@ -8,11 +8,12 @@ const ask: Run = async (bin) => (await promisify(execFile)(bin, ['--version'], {
 
 /**
  * The versions of the agents' programs on this machine: null for one that doesn't say. Agents update themselves, so each
- * is asked again once its file is another one. `without`: what counts for an agent that has no program of its own here.
+ * is asked again once its file is another one, or with `again`. `without`: what counts for an agent that has no program of its own here.
  */
-export function createAgentVersions(bins: Partial<Record<keyof AgentVersions, () => string | null | undefined>>, without: Partial<Record<keyof AgentVersions, () => string | null>> = {}, run: Run = ask): () => Promise<AgentVersions> {
+export function createAgentVersions(bins: Partial<Record<keyof AgentVersions, () => string | null | undefined>>, without: Partial<Record<keyof AgentVersions, () => string | null>> = {}, run: Run = ask): (again?: keyof AgentVersions) => Promise<AgentVersions> {
   const known = new Map<string, { file: string; version: Promise<string | null> }>()
-  return async () => {
+  return async (again) => {
+    if (again) known.delete(again)
     const all = Object.entries(bins).map(async ([agent, where]) => {
       const bin = where()
       if (!bin) return agent in without ? ([agent, without[agent as keyof AgentVersions]!()] as const) : null

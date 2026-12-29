@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, PermissionDecisionBody, SessionSummary } from '../../src/host-sessions/protocol.ts'
 import { createApp } from '../app.ts'
 import { SessionStore } from '../host-sessions/store.ts'
+import { reopenIn } from '../host-sessions/restarts.ts'
 import { createFakeAgy } from './fake-agy.ts'
 import { createFakeAgyWindows } from './fake-window.ts'
 import type { AcpFrame } from './rpc.ts'
@@ -74,6 +75,39 @@ async function open(one: ReturnType<ReturnType<typeof setup>['sparkman']>, body 
 }
 
 describe('an Antigravity session in tmux', () => {
+  it('closes and opens again in the same window, with what stood half-written in its box', async () => {
+    const { sparkman, fake } = setup()
+    const one = sparkman()
+    const { windows } = one
+    const s = await open(one)
+    const tui = () => fake.tui(s.summary.threadId!)!
+    const was = tui()
+    const before = windows.of(s.summary.threadId)
+    tui().paste('half a thought')
+    await reopenIn(windows, s, async () => windows.open(await s.share(), 'other', dir))
+    expect(windows.of(s.summary.threadId)).toEqual(before)
+    expect(tui()).not.toBe(was)
+    expect(tui().screen()).toContain('half a thought')
+    expect(said(s).flatMap((e) => (e.kind === 'notice' ? [e.text] : []))).toContain('Antigravity starts anew in its window.')
+    // it is the window that goes on with it
+    tui().key('C-u')
+    s.send('How full is the disk?')
+    await wait(() => expect(tui().screen()).toContain('How full is the disk?'))
+    expect(s.windowed).toBe(true)
+  })
+
+  it('stays open with several half-written lines, which can’t be read back', async () => {
+    const { sparkman, fake } = setup()
+    const one = sparkman()
+    const { windows } = one
+    const s = await open(one)
+    const tui = () => fake.tui(s.summary.threadId!)!
+    const was = tui()
+    tui().paste('one\ntwo')
+    await expect(reopenIn(windows, s, async () => windows.open(await s.share(), 'other', dir))).rejects.toThrow('half-written message')
+    expect(tui()).toBe(was)
+  })
+
   it('is started with its conversation, its settings and its folder', async () => {
     const { sparkman } = setup()
     const one = sparkman()

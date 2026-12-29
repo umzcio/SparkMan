@@ -6,9 +6,10 @@ import { FollowedWindows } from '../host-sessions/followed-windows.ts'
 import { quoted, type AgentWindowsOptions } from '../host-sessions/windows.ts'
 import { linesIn } from '../host-sessions/tail.ts'
 import { AgyRecords, conversationOn } from './records.ts'
+import { readAgyScreen } from './screen.ts'
 import { AgyWindow, type AgyWindowEvents, type AgyWindowOptions } from './window.ts'
 
-export interface AntigravityWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs'>, Pick<AgyWindowOptions, 'everyMs'> {
+export interface AntigravityWindowsOptions extends Pick<AgentWindowsOptions, 'tmux' | 'freshMs' | 'tickMs' | 'upMs' | 'program' | 'end'>, Pick<AgyWindowOptions, 'everyMs'> {
   /** where Antigravity keeps what is its own */
   home: string
   /** what a shell on this host calls it */
@@ -55,17 +56,21 @@ export class AntigravityWindows extends FollowedWindows {
   readonly records: AgyRecords
 
   constructor(opts: AntigravityWindowsOptions) {
-    const { tmux, freshMs, tickMs, upMs, bin = 'agy' } = opts
+    const { tmux, freshMs, tickMs, upMs, program, end, bin = 'agy' } = opts
     const on = opts.on ?? ((pid: number) => conversationOn(pid, opts.home))
     const records = opts.records ?? new AgyRecords(opts.home)
     super({
-      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs }).filter(([, v]) => v !== undefined)),
+      ...Object.fromEntries(Object.entries({ tmux, freshMs, tickMs, upMs, program, end }).filter(([, v]) => v !== undefined)),
       name: 'Antigravity',
       tag: 'antigravity',
       on,
       mark: '@sparkman-agy',
       otherwise: 'antigravity',
       keyOf: (s) => s.threadId,
+      draft: (ansi) => {
+        const now = readAgyScreen(ansi)
+        return now.kind === 'box' ? now.draft : null
+      },
       command: (id) => {
         const s = this.starts.get(id)
         return [

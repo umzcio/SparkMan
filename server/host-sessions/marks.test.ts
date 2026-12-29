@@ -66,3 +66,12 @@ it('only takes marks', () => {
   expect(marksError({ pinned: true })).toBeNull()
   for (const wrong of [null, {}, { pinned: 1 }, { seen: true, hidden: 'yes' }]) expect(marksError(wrong)).not.toBeNull()
 })
+
+it('says nothing more about one version, but about the next', () => {
+  open().set('a', { skip: '2.1.4' })
+  expect(open().skips('a', '2.1.4')).toBe(true)
+  expect(open().skips('a', '2.1.5')).toBe(false)
+  expect(open().skips('b', '2.1.4')).toBe(false)
+  expect(marksError({ skip: 4 })).not.toBeNull()
+  expect(marksError({ skip: '2.1.4' })).toBeNull()
+})

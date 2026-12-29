@@ -18,6 +18,8 @@ describe('Terminals', () => {
   let tmuxAnswers: Record<string, string>
   let taken: TakenOver[]
   let t: Terminals
+  let argv: string[]
+  let tmux: ((args: string[], input?: string) => string) | null = null
 
   const session = (pid: number, more: object = {}, dir = '.claude') => {
     mkdirSync(path.join(home, dir, 'sessions'), { recursive: true })
@@ -39,6 +41,7 @@ describe('Terminals', () => {
     home = mkdtempSync(path.join(os.tmpdir(), 'terminals-'))
     alive = new Set()
     ended = []
+    argv = ['claude']
     tmuxCalls = []
     tmuxAnswers = {}
     front = true
@@ -52,19 +55,22 @@ describe('Terminals', () => {
     t = new Terminals({
       profiles: createProfiles({ home, env: {} }),
       pollMs: 10,
+      launchMs: 300,
       onTaking: () => undefined,
       onStarted: () => undefined,
       onTaken: (s) => taken.push(s),
       host: {
         inFront: (_, tty) => front && tty === '/dev/pts/4',
         alive: (pid) => alive.has(pid),
+        args: () => argv,
         configDir: () => undefined,
         end: (pid) => {
           ended.push(pid)
           setTimeout(() => alive.delete(pid), 20)
         },
-        tmux: async (args) => {
+        tmux: async (args, input) => {
           tmuxCalls.push(args)
+          if (tmux) return tmux(args, input)
           if (args.at(-1) === 'Enter' && !typed()?.includes('--session-id')) session(99)
           return tmuxAnswers[args[0]] ?? ''
         },
@@ -246,6 +252,69 @@ describe('Terminals', () => {
     it('needs tmux to be there', async () => {
       delete tmuxAnswers['list-sessions']
       await expect(begin()).rejects.toThrow('tmux isn’t running')
+      expect(t.list()).toEqual([])
+    })
+  })
+
+  describe('closing Claude Code and opening the same conversation again', () => {
+    const RULE = '─'.repeat(60)
+    const box = (draft: string[], foot = '  ⏸ plan mode on') => ['● Done.', '', RULE, `❯ ${draft[0] ?? ''}`, ...draft.slice(1).map((l) => `  ${l}`), RULE, foot].join('\n')
+    const put: string[] = []
+    /** a shell as soon as the process has ended, and Claude Code again after the command */
+    const window = (draft: string[], up = true) => {
+      put.length = 0
+      const shell = () => !alive.has(1) && !alive.has(2)
+      tmux = (args, input) => {
+        if (args[0] === 'display-message' && args.at(-1)?.includes('pane_tty')) return '/dev/pts/4\n0'
+        if (args[0] === 'display-message' && args.at(-1)?.includes('session_name')) return `my docs\nbash\n/srv/docs`
+        if (args[0] === 'display-message') return shell() ? 'bash' : 'claude'
+        if (args[0] === 'load-buffer') put.push(input ?? '')
+        if (args[0] === 'capture-pane') return shell() ? '$ ' : box(alive.has(2) ? [] : draft)
+        if (args.at(-1) === 'Enter' && up) session(2, { startedAt: 9000, version: '2.1.9' })
+        return ''
+      }
+    }
+    afterEach(() => (tmux = null))
+
+    it('keeps the window, the login, the mode, the options and what stood in the box', async () => {
+      session(1, { version: '2.1.8' }, '.claude-work')
+      argv = ['claude', '--continue', '--model', 'opus[1m]', '--add-dir', '/srv/a b', '/srv/c', '--mcp-config', 'x.json', '--name', 'old', '-r', 'hello', '--dangerously-skip-permissions']
+      window(['Half a thought that goes on until the line of the box is', 'full, and then in the next', '', 'one'])
+      expect(t.list()).toMatchObject([{ version: '2.1.8', state: 'idle' }])
+      expect(t.done(ID)).toBe(true)
+      await t.reopen(ID)
+      expect(ended).toEqual([1])
+      expect(typed()).toBe(`CLAUDE_CONFIG_DIR='${path.join(home, '.claude-work')}' claude --resume ${ID} --permission-mode plan --model 'opus[1m]' --add-dir '/srv/a b' /srv/c --mcp-config x.json --dangerously-skip-permissions`)
+      expect(tmuxCalls.some((c) => c[0] === 'new-session')).toBe(false)
+      expect(t.list()).toMatchObject([{ version: '2.1.9' }])
+      expect(put.join('')).toBe('Half a thought that goes on until the line of the box is full, and then in the next\n\none')
+    })
+
+    it('goes on with the model somebody picked, also when none of its answers is there yet', async () => {
+      const at = new Date(5000).toISOString()
+      appendFileSync(`${base()}.jsonl`, [{ type: 'user', uuid: 'c', timestamp: at, message: { content: '<command-name>/model</command-name>' } }, { type: 'user', uuid: 'o', timestamp: at, message: { content: '<local-command-stdout>Set model to Haiku 4.5 for this session only</local-command-stdout>' } }].map((l) => `${JSON.stringify(l)}\n`).join(''))
+      session(1)
+      argv = ['claude', '--model', 'opus']
+      window([])
+      await t.reopen(ID)
+      expect(typed()).toContain('--permission-mode plan --model claude-haiku-4-5')
+    })
+
+    it.each([
+      ['at work', { status: 'busy' }, [], 'at work'],
+      ['outside tmux', { tmux: undefined }, [], 'isn’t open in tmux'],
+      ['with a pasted text in the box', {}, ['see [Pasted text #1 +40 lines]'], 'half-written message'],
+    ])('leaves one %s alone', async (_, more, draft, why) => {
+      session(1, more)
+      window(draft)
+      await expect(t.reopen(ID)).rejects.toThrow(why)
+      expect(ended).toEqual([])
+    })
+
+    it('says what stood in the box when Claude Code doesn’t come up again', async () => {
+      session(1)
+      window(['half a thought'], false)
+      await expect(t.reopen(ID)).rejects.toThrow('didn’t start again in tmux my docs. The conversation is among the earlier ones. This stood in its message box: half a thought')
       expect(t.list()).toEqual([])
     })
   })

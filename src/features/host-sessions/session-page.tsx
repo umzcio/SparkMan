@@ -40,6 +40,7 @@ import { MessageBoxProvider, useTakeBack, type MessageBox } from './message-box'
 import { ModePicker } from './mode-picker'
 import { MuteButton } from './mute-button'
 import { NewSession } from './new-session'
+import { NewVersion, type Newer } from './new-version'
 import { PastPanel } from './past-panel'
 import { AskDock, ChatHeader, ListHeader, PhoneMenuTarget, usePhone, usePhoneMenu, type PhoneMenu } from './phone'
 import { PlanUsage } from './plan-usage'
@@ -63,7 +64,7 @@ import { useOutbox } from './use-outbox'
 
 const onError = (e: Error) => toast.error(e.message)
 
-function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; /** it asks as it is set up in its terminal */ ownRules?: boolean; tmux?: TmuxWindow; /** Codex and omp: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
+function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = false, tmux, window, newer, onOpenSession }: { sessionId: string; /** what its list says about the version in its window */ newer?: Newer; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; /** it asks as it is set up in its terminal */ ownRules?: boolean; tmux?: TmuxWindow; /** Codex and omp: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
   const { api, scope, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
@@ -277,6 +278,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
               <PastSubagents agents={agents} onOpen={setAgentId} />
               {/* the name of one's own model can be long */}
               <span className={cn('ml-auto flex min-w-0 items-center gap-0.5 @roomy:gap-1', features.picksModel ? 'flex-1 justify-end' : 'shrink-0')}>
+                <NewVersion sessionId={sessionId} update={newer?.update} restartFailed={newer?.restartFailed} busy={running || runningTasks > 0 || agents.some((a) => a.state === 'running') || asks.size > 0} />
                 <ModelMenu
                   label={model?.displayName ?? (view.model ? (features.picksModel ? view.model.replace(/^\w+\//, '') : modelLabel(view.model)) : 'Model')}
                   effort={view.effort}
@@ -349,7 +351,7 @@ function Pane({ sessionId, agent: { terminals, known, sessions, past, health }, 
   if (ended) return <PastPanel key={ended.id} session={ended} />
   // or one that just ended
   if (!own && past.looking) return <Skeleton className="h-full w-full" />
-  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health?.allowBypass ?? false} lookupOnly={own?.options.lookupOnly} ownRules={own?.ownRules} tmux={own?.tmux} window={health?.windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
+  return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health?.allowBypass ?? false} lookupOnly={own?.options.lookupOnly} ownRules={own?.ownRules} tmux={own?.tmux} window={health?.windows && own ? (own.window ?? null) : undefined} newer={own} onOpenSession={onSelect} />
 }
 
 /** Nothing can be asked there; its sessions in tmux go on meanwhile. */

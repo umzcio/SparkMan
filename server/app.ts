@@ -58,7 +58,10 @@ import {
   type SetModelBody,
   type SetProfileBody,
   type ClaudeProfile,
+  type AgentUpdates,
   type AgentVersions,
+  type RestartBody,
+  type UpdateAnswer,
   type HostInfo,
   type SetThinkingBody,
   type SubagentInfo,
@@ -83,7 +86,9 @@ import { pictureType, saveAttachments, withFiles } from './host-sessions/files.t
 import { mountFiles } from './host-sessions/file-routes.ts'
 import { BusyError, UnsupportedError, type HostSession } from './host-sessions/host-session.ts'
 import type { Line } from './host-sessions/lines.ts'
+import type { AgentName, AgentPrograms } from './host-sessions/agent-updates.ts'
 import { marksError } from './host-sessions/marks.ts'
+import { reopenIn, Restarts, type Installed, type Restart } from './host-sessions/restarts.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import type { Notices } from './notices/notices.ts'
 import { mountNotices } from './notices/routes.ts'
@@ -147,6 +152,11 @@ export interface AppConfig {
   /** other machines whose agents are shown here, too */
   otherHosts?: OtherHosts
   agentVersions?: () => Promise<AgentVersions>
+  /** updates of the agents' programs, and what runs of them */
+  agentPrograms?: AgentPrograms
+  installed?: Installed
+  runningVersion?: (pid: number, agent: AgentName) => Promise<string | null>
+  restarts?: Restarts
   fake: boolean
   /** directory with the built SPA (index.html); omitted in dev */
   staticDir?: string
@@ -198,6 +208,9 @@ interface AgentRoutes {
   /** what is used of its plan; Claude's come from its logins */
   plans?: (fresh: boolean) => Promise<PlanOfLogin[]>
 }
+
+/** how long somebody waits for a session to be back in its window */
+const SOON_MS = 12_000
 
 const CLAUDE_ROUTES: AgentRoutes = { isMode: isClaudeMode, optInMode: 'bypassPermissions', optInLabel: 'Bypass mode', canFork: true }
 const CODEX_ROUTES: AgentRoutes = { isMode: isCodexMode, optInMode: 'full-access', optInLabel: 'Full access', canFork: true }
@@ -279,6 +292,7 @@ function validateOptions(o: CreateSessionBody['options']): string | null {
 
 export function createApp(cfg: AppConfig): Hono<Env> {
   const app = new Hono<Env>()
+  const restarts = cfg.restarts ?? new Restarts()
   const isLoopback = cfg.isLoopback ?? socketIsLoopback
 
   const extraHosts = new Set((cfg.allowedHosts ?? []).map((h) => h.toLowerCase()))
@@ -464,7 +478,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     }
     /** what sessions that are starting in tmux are told as soon as they are up */
     const firsts = new Map<string, { text: string; failed?: string }>()
-    const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...(firsts.has(t.id) ? { first: firsts.get(t.id)!.text, firstFailed: firsts.get(t.id)!.failed } : {}), ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
+    const agentName = base.slice('/api/'.length) as AgentName
+    /** a session whose window runs an older version of the agent than there is by now */
+    const updateOf = (id: string, runs: string | null | undefined): Pick<SessionSummary, 'update' | 'restartFailed'> => {
+      const [newer, restart, failed] = [cfg.installed?.newer(agentName, runs), restarts.of(id), restarts.failed(id)]
+      const said = failed ? { restartFailed: failed } : {}
+      return newer && (restart || !store.marks.skips(id, newer.to)) ? { update: { ...newer, ...(restart ? { restart } : {}) }, ...said } : said
+    }
+    const inTerminal = (t: TerminalSession): TerminalSession => ({ ...t, ...updateOf(t.id, t.tmux && t.version), ...(firsts.has(t.id) ? { first: firsts.get(t.id)!.text, firstFailed: firsts.get(t.id)!.failed } : {}), ...listed(t.id, cfg.terminalLine?.(t.id) ?? null, t.state === 'waiting' ? 'asks' : t.state === 'working' ? 'working' : 'idle', t.since) })
 
     const choices = models ?? agent.choices
     /** What is wrong with the model for a new session; null when it can be used. */
@@ -504,26 +525,29 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       await windows?.look()
       const open = new Set((terminals ?? elsewhere)?.list().map((t) => t.id))
       if (terminals) store.yieldTo(terminals.open())
-      return c.json(
+      return c.json(await Promise.all(
         store
           .list()
           .filter((x) => !open.has(x.id) || x.state === 'running')
-          .map((x): SessionSummary => {
+          .map(async (x): Promise<SessionSummary> => {
             const { asks, since } = store.activity(x.id)
             const subagents = elsewhere ? elsewhere.running(x.id) : since === null ? 0 : (terminals?.subagents(x.id, since).filter((a) => a.state === 'running').length ?? 0)
             const line = store.lineOf(x.id)
             const working = x.state === 'running'
-            const window = windows?.of(windows.keyOf(x))
+            const key = windows?.keyOf(x)
+            const window = windows?.of(key)
+            const pid = window && key !== undefined ? windows!.pidOf(key) : null
             return {
               ...x,
               ...(window ? { window } : {}),
+              ...updateOf(x.id, pid === null ? null : await cfg.runningVersion?.(pid, agentName)),
               ...(asks ? { asks } : {}),
               ...(subagents ? { subagents } : {}),
               ...(working && line.wroteAt ? { since: line.wroteAt } : {}),
               ...listed(x.id, line, asks ? 'asks' : working ? 'working' : 'idle', x.updatedAt, !line.saidAt && !line.wroteAt),
             }
           }),
-      )
+      ))
     })
 
     /** What is wrong with where and how a new session should run; null when nothing is. */
@@ -642,6 +666,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       try {
         // first all of the message: the session can move while a large one arrives
         if (c.req.method === 'POST') await c.req.text()
+        if (c.req.method === 'POST' && restarts.of(id) === 'now') throw new BusyError('It is starting anew in its window. Try again in a moment.')
         const session = asItIs ? store.get(id) : await current(id)
         if (!session) return c.json({ error: 'Session not found' }, 404)
         return await fn(c, session)
@@ -651,6 +676,40 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return fail(c, err)
       }
     }
+
+    /** How a session closes and opens again in its window; null when it has none. */
+    const restartOf = (id: string): Restart | null => {
+      if (terminals) return terminals.done(id) === null ? null : { done: () => terminals.done(id), run: () => terminals.reopen(id) }
+      const windowOf = () => {
+        const summary = store.list().find((s) => s.id === id)
+        return summary && windows?.of(windows.keyOf(summary)) ? summary : null
+      }
+      if (!windows || !windowOf()) return null
+      return {
+        done: () => {
+          const { tasks, asks } = store.activity(id)
+          return windowOf() && store.get(id)?.summary.state !== 'running' && tasks === 0 && !asks
+        },
+        run: () => reopenIn(windows, store.get(id)!, (session) => openWindow(session, session.summary.title)),
+      }
+    }
+    app.post(`${base}/restart/:id`, async (c) => {
+      const id = c.req.param('id')
+      const { when } = await readBody<RestartBody>(c)
+      if (when !== 'now' && when !== 'done' && when !== 'never') return c.json({ error: 'when must be now, done or never' }, 400)
+      if (when === 'never') {
+        restarts.cancel(id)
+        return c.json({ ok: true })
+      }
+      await windows?.look(true)
+      const its = restartOf(id)
+      if (!its) return c.json({ error: 'That session isn’t open in tmux any more.' }, 409)
+      if (!restarts.ask(id, when === 'done', its)) return c.json({ error: 'It is at work, or something in it waits for an answer.' }, 409)
+      // it takes a few seconds, unless it asks something on the way up
+      for (const until = Date.now() + SOON_MS; when === 'now' && restarts.of(id) === 'now' && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50))
+      const failed = when === 'now' ? restarts.failed(id) : undefined
+      return failed ? c.json({ error: failed }, 409) : c.json({ ok: true })
+    })
 
     const messageLimit = bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'That is too much for one message: about 48 MB of files at most.' }, 413) })
     /** A message with what is attached to it, or what is wrong with it. */
@@ -975,7 +1034,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           if (!isDirectory(session.cwd)) throw new BusyError(`Its folder is gone: ${session.cwd}. Claude Code can only go on in there.`)
           return session
         }
-        app.get(`${base}/past`, (c) => c.json<PastSession[]>(ended().map((s) => ({ ...s, ...store.marks.of(s.id, { at: s.updatedAt }) }))))
+        app.get(`${base}/past`, (c) => c.json<PastSession[]>(ended().map((s) => ({ ...s, ...updateOf(s.id, null), ...store.marks.of(s.id, { at: s.updatedAt }) }))))
         app.post(`${base}/past/:id/resume`, (c) =>
           attempt(c, async () => {
             const id = c.req.param('id')
@@ -1203,6 +1262,17 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   // SparkMan on another machine asks this one who it is
   if (cfg.host) app.get('/api/host', (c) => c.json<HostInfo>(cfg.host!))
   app.get('/api/host/agents', async (c) => c.json<AgentVersions>((await cfg.agentVersions?.()) ?? {}))
+  const { agentPrograms: programs } = cfg
+  if (programs) {
+    app.get('/api/host/agents/updates', async (c) => c.json<AgentUpdates>(await programs.list(c.req.query('fresh') === '1')))
+    app.post('/api/host/agents/:agent/update', async (c) => {
+      const { force } = (await c.req.json().catch(() => ({}))) as { force?: unknown }
+      const agent = c.req.param('agent')
+      if (!(agent in ((await cfg.agentVersions?.()) ?? {}))) return c.json({ error: 'That agent isn’t on this host.' }, 404)
+      const said = await programs.update(agent as AgentName, force === true)
+      return 'error' in said ? c.json(said, 409) : c.json<UpdateAnswer>(said)
+    })
+  }
   if (cfg.otherHosts) mountOtherHosts(app, cfg.otherHosts)
   else app.get('/api/hosts', (c) => c.json([]))
   if (cfg.prompts) mountPrompts(cfg.prompts)
