@@ -61,6 +61,8 @@ describe('Terminals', () => {
       onTaken: (s) => taken.push(s),
       host: {
         inFront: (_, tty) => front && tty === '/dev/pts/4',
+        started: () => '1',
+        shell: () => null,
         alive: (pid) => alive.has(pid),
         args: () => argv,
         configDir: () => undefined,

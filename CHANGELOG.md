@@ -24,6 +24,11 @@ match, and the commit is tagged `v<version>`.
   logins and history. The helper has no network port: SparkMan reaches it through ssh. A machine that can't be reached is
   gray until it is back; its sessions in tmux go on. New: `/etc/sparkman/hosts.json`, `GET /api/hosts` and
   `/api/hosts/<id>/…`, which has the API of each agent there.
+- SparkCode: **shell commands**. A message that begins with `!` runs in the shell of the machine the session is on, in the
+  session's folder. What it prints is there while it still runs, with links to click, so that a sign-in that shows a code
+  works. It has a *Stop* button, and the agent sees the output once the command is done. In tmux, Claude Code's own shell
+  mode runs it; for all other sessions, of every agent, SparkMan does. Before, such a message was only text. API:
+  `shell: true` with a message, and `POST /api/<agent>/shell/<id>/stop`.
 - Settings → **SparkCode hosts**: which version of SparkMan's helper runs on each machine, whether it needs an update, and
   the versions of the coding agents there. **Update** brings a helper up to date with one click, and asks first when that
   would stop a reply. The *Hosts* list in SparkCode says *Update needed*, too. API: `POST /api/hosts/<id>/update`,

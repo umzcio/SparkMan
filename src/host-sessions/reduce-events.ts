@@ -1,4 +1,5 @@
-import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type TaskStatus } from './protocol'
+import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type ShellRun, type TaskStatus } from './protocol'
+import { asWritten, shellIn } from './shell'
 
 /** `elsewhere`: in a terminal, and with what answer isn't known */
 export type Resolution = 'allow' | 'deny' | 'elsewhere'
@@ -47,6 +48,8 @@ export interface SessionView {
   suggestion: string | null
   /** the conversation is being summarized to make room */
   compacting: boolean
+  /** a command somebody runs in it, or ran and stopped */
+  shell: ShellRun | null
   /** bumps when the session's slash commands change */
   commandsVersion: number
   /** assistant uuid of the last completed turn, waiting for its turn_end */
@@ -72,6 +75,7 @@ export function initialView(summary: SessionSummary): SessionView {
     queued: [],
     suggestion: null,
     compacting: false,
+    shell: null,
     commandsVersion: 0,
     pendingCheckpoint: null,
   }
@@ -91,8 +95,14 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
   switch (ev.kind) {
     case 'session':
       return { ...v, model: ev.model, mode: ev.mode, cwd: ev.cwd, version: ev.version }
-    case 'user':
+    case 'user': {
+      const its = shellIn(ev.text)
+      const last = v.items.at(-1)
+      // a terminal writes down what a command printed as a message of its own
+      if (its && its.command === undefined && last?.type === 'user' && shellIn(last.text)?.output === undefined && shellIn(last.text)) return { ...v, items: [...v.items.slice(0, -1), { ...last, text: `${last.text}\n${ev.text}` }] }
+      if (v.shell && (v.shell.state !== 'running' || v.shell.command === its?.command)) v.shell = null
       return { ...append(v, { type: 'user', key, text: ev.text, uuid: ev.uuid, images: ev.images, pictures: ev.pictures, files: ev.files, ...at }), suggestion: null }
+    }
     case 'text_delta': {
       const idx = v.items.findIndex((i) => i.type === 'assistant' && i.messageId === ev.messageId && i.streaming)
       if (idx === -1) return append(v, { type: 'assistant', key: `d${key}-${ev.messageId}`, messageId: ev.messageId, text: ev.text, streaming: true })
@@ -167,6 +177,8 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return append(v, { type: 'command', key, text: ev.text })
     case 'suggestion':
       return { ...v, suggestion: ev.text }
+    case 'shell':
+      return { ...v, shell: ev.run }
     case 'compacting':
       return { ...v, compacting: ev.on }
     case 'commands_changed':
@@ -191,7 +203,7 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
 /** A permission card is actionable only while unresolved and who asks is still at work: the session, or its subagent, which can go on in the background. */
 /** What somebody wrote in a conversation, the latest last; the same twice in a row counts once. */
 export const sentTexts = (items: TranscriptItem[]): string[] =>
-  items.flatMap((i) => (i.type === 'user' && i.text ? [i.text] : [])).filter((t, n, all) => t !== all[n - 1])
+  items.flatMap((i) => (i.type === 'user' && i.text ? [asWritten(i.text)] : [])).filter((t, n, all) => t !== all[n - 1])
 
 export const isPendingPermission = (item: TranscriptItem, view: SessionView) =>
   item.type === 'permission' && !item.resolution && (view.state === 'running' || (item.agentId !== undefined && view.tasks.some((t) => t.taskId === item.agentId && t.status === 'running')))

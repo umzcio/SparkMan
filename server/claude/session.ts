@@ -22,6 +22,7 @@ import {
   type TakenBack,
   type UserMessage,
 } from '../../src/host-sessions/protocol.ts'
+import { asWritten } from '../../src/host-sessions/shell.ts'
 import { toAlways, toCapabilities, toCommand, toContextUsage, toMcpServer, toPlanUsage, toRewind } from './info.ts'
 import { mkdirSync } from 'node:fs'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
@@ -176,7 +177,7 @@ export class ClaudeSession implements HostSession {
     if (!trimmed && images.length + files.length === 0) throw new Error('Message is empty')
     // before the message is written down: a profile that is gone must not leave it there without an answer
     this.ensureLive()
-    const title = trimmed || files[0]?.name
+    const title = asWritten(trimmed) || files[0]?.name
     if (this.summary.title === 'New session' && title) this.summary.title = title.length > 60 ? `${title.slice(0, 57)}…` : title
     const uuid = randomUUID()
     const said = { text: trimmed, uuid, ...(images.length ? { images: images.length } : {}), ...(pictures.length ? { pictures } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) }

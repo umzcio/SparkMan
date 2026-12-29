@@ -76,6 +76,7 @@ import {
   type Prompt,
   type PromptBody,
 } from '../src/host-sessions/protocol.ts'
+import { commandIn } from '../src/host-sessions/shell.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
 import type { ModelFacts } from './claude/models.ts'
 import type { PastSessions } from './claude/past.ts'
@@ -92,6 +93,7 @@ import { reopenIn, Restarts, type Installed, type Restart } from './host-session
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import type { Notices } from './notices/notices.ts'
 import { mountNotices } from './notices/routes.ts'
+import { ShellRuns, type StartShell } from './host-sessions/shell.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import type { AgentWindows } from './host-sessions/windows.ts'
 import type { OtherHosts } from './other-hosts/hosts.ts'
@@ -157,6 +159,8 @@ export interface AppConfig {
   installed?: Installed
   runningVersion?: (pid: number, agent: AgentName) => Promise<string | null>
   restarts?: Restarts
+  /** how a command that somebody runs in a session is started; the simulator brings its own */
+  startShell?: StartShell
   fake: boolean
   /** directory with the built SPA (index.html); omitted in dev */
   staticDir?: string
@@ -652,7 +656,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         })
       }
       const session = (await current(id).catch(() => null)) ?? store.get(id)
-      return session ? follow(c, session, after) : c.json({ error: 'Session not found' }, 404)
+      return session ? follow(c, shells.along(id, session, after), after) : c.json({ error: 'Session not found' }, 404)
     })
 
     type Ctx = Context<Env>
@@ -711,9 +715,20 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       return failed ? c.json({ error: failed }, 409) : c.json({ ok: true })
     })
 
+    /** commands that people run in the sessions here */
+    const shells = new ShellRuns(cfg.startShell)
+    /** The command in a message that is meant as one; what else is wrong with it. */
+    const commandOf = (m: Pick<SendMessageBody, 'text' | 'images' | 'files'>, shell: unknown): { command?: string; wrong?: string } => {
+      if (shell !== true) return {}
+      const command = commandIn(m.text)
+      if (command === null) return { wrong: 'A command begins with !' }
+      if ((m.images?.length ?? 0) + (m.files?.length ?? 0) > 0) return { wrong: 'Files can’t go along with a command.' }
+      return command.length > MAX_TYPED ? { wrong: TOO_LONG } : { command }
+    }
+
     const messageLimit = bodyLimit({ maxSize: MAX_MESSAGE_BYTES, onError: (c) => c.json({ error: 'That is too much for one message: about 48 MB of files at most.' }, 413) })
     /** A message with what is attached to it, or what is wrong with it. */
-    const checkMessage = ({ text, images = [], files = [] }: Partial<SendMessageBody>): string | Required<SendMessageBody> => {
+    const checkMessage = ({ text, images = [], files = [] }: Partial<SendMessageBody>): string | Required<Omit<SendMessageBody, 'shell'>> => {
       if (typeof text !== 'string') return 'Message text is required'
       if (!Array.isArray(images) || !Array.isArray(files) || images.length + files.length > MAX_ATTACHMENTS) return `Attach at most ${MAX_ATTACHMENTS} files`
       if (!images.every(isImage)) return 'Images must be PNG, JPEG, GIF or WebP, about 3.7 MB at most'
@@ -728,10 +743,33 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       withSession(async (c, session) => {
         const m = await readMessage(c)
         if (typeof m === 'string') return c.json({ error: m }, 400)
+        const { command, wrong } = commandOf(m, (await readBody<SendMessageBody>(c)).shell)
+        if (wrong) return c.json({ error: wrong }, 400)
+        const { id } = session
+        if (command !== undefined) {
+          const { cwd, options } = session.summary
+          if (options.lookupOnly) throw new BusyError('This session only looks things up: it has no commands.')
+          if (!hasFolder(cwd)) throw new BusyError(`Its folder is gone: ${cwd}`)
+          shells.run(id, command, cwd, async (text) => {
+            const now = await current(id)
+            if (!now) throw new BusyError('The session is gone.')
+            now.send(text)
+          })
+          return c.json({ ok: true }, 202)
+        }
+        shells.forget(id)
         session.send(m.text, m.images, saveAttachments(store.filesDir(session.id), m.images, m.files))
         return c.json({ ok: true }, 202)
       }),
     )
+
+    app.post(`${base}/shell/:id/stop`, async (c) => {
+      try {
+        return (await shells.stop(c.req.param('id'))) ? c.json({ ok: true }) : c.json({ error: 'It has ended already.' }, 409)
+      } catch (err) {
+        return c.json({ error: reason(err) }, err instanceof BusyError ? 409 : 500)
+      }
+    })
 
     // the pictures and files that came with messages, and the pictures Claude looked at; only pictures are ever shown, the rest is handed over as a download
     app.get(`${base}/sessions/:id/files/:name`, async (c) => {
@@ -906,13 +944,14 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       }
       app.get(`${base}/terminals`, (c) => c.json<TerminalSession[]>(terminals.list().map(inTerminal)))
       /** Types the first message as soon as the window takes one; until then somebody may have to answer something there. */
-      const tellFirst = async (id: string, text: string, pictures: string[]) => {
+      const tellFirst = async (id: string, text: string, pictures: string[], shell: boolean) => {
         let tries = 20
         while (terminals.list().some((t) => t.id === id)) {
           const { ready } = await terminals.up(id)
           if (ready)
             try {
-              return await terminals.send(id, text, pictures)
+              const command = shell ? commandIn(text) : null
+              return command === null ? await terminals.send(id, text, pictures) : shells.follow(id, command, await terminals.shell(id, command))
             } catch (err) {
               // something opened in that window just now: nothing was typed yet
               if (!(err instanceof BusyError) || --tries === 0) throw err
@@ -934,6 +973,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           const message = first === undefined ? null : checkMessage(first)
           if (typeof message === 'string') return c.json({ error: message }, 400)
           if (message && message.text.length > MAX_TYPED) return c.json({ error: TOO_LONG }, 400)
+          const asCommand = message ? commandOf(message, first?.shell) : {}
+          if (asCommand.wrong) return c.json({ error: asCommand.wrong }, 400)
           const { effort, fallbackModel, additionalDirectories } = options ?? {}
           const session = await terminals.begin({ cwd: cwd?.trim() ?? cfg.defaultCwd, mode: (mode ?? 'default') as ClaudeMode, profile: login, options: { effort, fallbackModel, additionalDirectories }, ...(name ? { name: name.trim() } : {}), ...(model ? { model } : {}) })
           if (message) {
@@ -941,7 +982,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             const saved = saveAttachments(dir, message.images, message.files)
             const text = message.text.trim()
             firsts.set(session.id, { text })
-            tellFirst(session.id, withFiles(text, saved.files, true), saved.pictures.map((p) => path.join(dir, p)))
+            tellFirst(session.id, withFiles(text, saved.files, true), saved.pictures.map((p) => path.join(dir, p)), asCommand.command !== undefined)
               // its transcript has it a moment later
               .then(() => setTimeout(() => firsts.delete(session.id), 3000).unref())
               // the page puts it back into the message box
@@ -957,12 +998,20 @@ export function createApp(cfg: AppConfig): Hono<Env> {
           const m = await readMessage(c)
           if (typeof m === 'string') return c.json({ error: m }, 400)
           if (m.text.length > MAX_TYPED) return c.json({ error: TOO_LONG }, 400)
+          const { command, wrong } = commandOf(m, (await readBody<SendMessageBody>(c)).shell)
+          if (wrong) return c.json({ error: wrong }, 400)
+          if (shells.busy(id) && command !== undefined) throw new BusyError('A command is still running in this session. Stop it or wait for it first.')
           // nothing is saved for a window that can't take it
           const { ready, blocked } = await terminals.up(id)
           if (!ready) throw new BusyError(blocked ?? 'Something is open in that window. Answer or close it first, then send your message.')
           const dir = store.filesDir(id)
           const saved = saveAttachments(dir, m.images, m.files)
           if (firsts.get(id)?.failed) firsts.delete(id)
+          shells.forget(id)
+          if (command !== undefined) {
+            shells.follow(id, command, await terminals.shell(id, command))
+            return c.json({ ok: true }, 202)
+          }
           await terminals.send(id, withFiles(m.text.trim(), saved.files, true), saved.pictures.map((p) => path.join(dir, p)))
           return c.json({ ok: true }, 202)
         }),
@@ -979,7 +1028,9 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       )
       app.post(`${base}/terminals/:id/stop`, (c) =>
         attempt(c, async () => {
-          await terminals.stop(c.req.param('id'))
+          const id = c.req.param('id')
+          // what runs there may be somebody's command: that goes back into the box, which has to be empty afterwards
+          if (!(await shells.stop(id))) await terminals.stop(id)
           return c.json({ ok: true })
         }),
       )
@@ -1014,7 +1065,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             await feed.all()
             // what was said comes before the news that it is done
             const watch = (fn: (sessions: TerminalSession[]) => void) => terminals.watch((sessions) => void feed.all().catch(() => undefined).then(() => fn(sessions.map(inTerminal))))
-            return follow(c, feed, Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0), agent === undefined ? watch : undefined)
+            const after = Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0)
+            return agent === undefined ? follow(c, shells.along(c.req.param('id') ?? '', feed, after), after, watch) : follow(c, feed, after)
           }),
         )
       }

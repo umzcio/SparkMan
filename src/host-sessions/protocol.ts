@@ -198,6 +198,24 @@ export const MAX_PROMPTS = 200
 export const MAX_PROMPT_TITLE = 80
 export const MAX_PROMPT_TEXT = 20_000
 
+/** A command somebody runs in a session: until the conversation has it, or for good when it was stopped. */
+export interface ShellRun {
+  id: string
+  command: string
+  /** the end of what it has printed so far */
+  output: string
+  /** there was more before that */
+  cut?: boolean
+  /** when it began */
+  at: number
+  /** the agent's own program runs it, and is at nothing else meanwhile */
+  window?: boolean
+  /** `untold`: it is done, but the agent couldn't be told */
+  state: 'running' | 'stopped' | 'untold'
+  /** why it couldn't */
+  error?: string
+}
+
 export type AgentEvent =
   | { kind: 'session'; cwd: string; model: string; mode: HostMode; version: string }
   | ({ kind: 'user' } & UserMessage)
@@ -222,6 +240,7 @@ export type AgentEvent =
   | { kind: 'commands_changed' }
   /** the conversation is being summarized to make room */
   | { kind: 'compacting'; on: boolean }
+  | { kind: 'shell'; run: ShellRun | null }
   | { kind: 'model'; model: string }
   /** how many tokens Claude's last answer took up, and how hard it thought; `tokens: null` until the next answer says */
   | { kind: 'context'; tokens: number | null; effort?: string }
@@ -236,7 +255,7 @@ export type AgentEvent =
 
 /** Live-only events reuse the current seq, are never persisted, and are never deduped by seq. */
 export const isLiveOnly = (e: AgentEvent): boolean =>
-  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'compacting' || e.kind === 'picked'
+  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'compacting' || e.kind === 'picked' || e.kind === 'shell'
 
 export interface EventEnvelope {
   seq: number
@@ -486,7 +505,9 @@ export interface StartInTmuxBody extends Pick<CreateSessionBody, 'cwd' | 'mode' 
 }
 
 export interface SendMessageBody {
+  /** with `shell`, a command behind a `!`: a host that doesn't know of that takes it for a message */
   text: string
+  shell?: boolean
   images?: ImageAttachment[]
   files?: FileAttachment[]
 }

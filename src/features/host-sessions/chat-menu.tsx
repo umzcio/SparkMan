@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { MAX_PROMPT_TEXT } from '@/host-sessions/protocol'
 import { beginning } from '@/host-sessions/quotes'
 import type { TranscriptItem } from '@/host-sessions/reduce-events'
+import { inWords } from '@/host-sessions/shell'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { plainHtml, toClipboard, type Copied } from './copying'
 import { PointMenu, type Point } from './point-menu'
@@ -64,7 +65,7 @@ export function ChatMenu({ items, children, ...rest }: { items: TranscriptItem[]
     const message = at.closest(ITS_OWN) ? null : at.closest<HTMLElement>('[data-message]')
     const item = message && items.find((i) => i.key === message.dataset.message)
     if (!item || (item.type !== 'user' && item.type !== 'assistant') || !item.text) return null
-    return { on: 'message', text: item.text, said: message.querySelector<HTMLElement>('[data-said]') }
+    return { on: 'message', text: item.type === 'user' ? inWords(item.text) : item.text, said: message.querySelector<HTMLElement>('[data-said]') }
   }
 
   const onContextMenu = (e: MouseEvent) => {

@@ -24,6 +24,7 @@ import {
   type TakenBack,
   type UserMessage,
 } from '../../src/host-sessions/protocol.ts'
+import { asWritten } from '../../src/host-sessions/shell.ts'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
 import { squeeze } from '../host-sessions/tui.ts'
@@ -115,7 +116,11 @@ const cardOf = (text: string): { name: string; input: Record<string, unknown> } 
   return command ? { name: 'Bash', input: { command } } : { name: ON_SCREEN, input: onScreen(text, text) }
 }
 const ONLY_THERE = 'In tmux, Antigravity saves a new model as the default for all new sessions, too.'
-const shortened = (title: string) => (title.length > 60 ? `${title.slice(0, 57)}…` : title)
+/** A conversation is called after what was said first. */
+const shortened = (said: string) => {
+  const title = asWritten(said)
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title
+}
 const reasonOf = (err: unknown): string => (err instanceof AcpError && err.code === NO_LOGIN ? SIGN_IN : err instanceof Error ? err.message : String(err))
 const ENDS: Record<string, string> = {
   max_tokens: 'The answer was cut off: it reached the most a model may write at once.',
@@ -872,7 +877,7 @@ export class AntigravitySession implements HostSession {
     this.waiting = this.waiting.filter((m) => !mine.includes(m))
     for (const m of mine) this.arrived(m)
     if (mine.length === 0) {
-      if (this.summary.title === 'New session' && words) this.summary.title = shortened(words.split('\n')[0])
+      if (this.summary.title === 'New session' && words) this.summary.title = shortened(asWritten(words).split('\n')[0])
       this.emit({ kind: 'user', text: words, uuid: randomUUID() })
     }
     this.busy()

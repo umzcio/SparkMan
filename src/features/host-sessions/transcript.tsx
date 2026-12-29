@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { quotesIn } from '@/host-sessions/quotes'
+import { asWritten, shellIn } from '@/host-sessions/shell'
 import { toBlocks, type Block } from '@/host-sessions/steps'
 import { newDays } from '@/host-sessions/when'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ import { PermissionCard } from './permission-card'
 import { AskDock } from './phone'
 import { usePicturePopup } from './picture-popup'
 import { useProvider } from './providers'
+import { ShellBlock } from './shell-block'
 import { Elapsed, Steps } from './steps'
 import { TodoList } from './tool-info'
 import type { Outgoing } from './use-outbox'
@@ -121,7 +123,9 @@ function Asked({ docked, className, children }: { docked: boolean; className: st
 const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileUrl, onDecide, onRewind, onFork }: ItemProps) {
   const { features } = useProvider()
   switch (item.type) {
-    case 'user':
+    case 'user': {
+      const shell = shellIn(item.text)
+      if (shell) return <ShellBlock {...shell} at={item.at} fresh={fresh} itemKey={item.key} />
       return (
         <div className="group ml-auto flex max-w-[80%] items-start gap-1 max-md:max-w-[88%] max-md:flex-col-reverse max-md:items-end max-md:gap-0">
           {item.uuid && idle && features.rewind && (
@@ -156,6 +160,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
           </div>
         </div>
       )
+    }
     case 'assistant':
       return <Answer item={item} fresh={fresh} />
     // all other steps are drawn together, by Steps
@@ -249,7 +254,7 @@ function saidAt(b: Block): number | undefined {
 }
 
 export function Transcript({
-  view, sending = NONE, since, readOnly = false, task = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack,
+  view, sending = NONE, since, readOnly = false, task = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack, onStopShell,
 }: {
   view: SessionView
   /** messages that aren't in the conversation yet */
@@ -271,6 +276,7 @@ export function Transcript({
   /** the messages that wait go back into the message box */
   onTakeBack?: () => void
   takingBack?: boolean
+  onStopShell?: () => Promise<unknown>
 } & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork'>) {
   const { Mark, name, features } = useProvider()
   const { items, showThinking } = view
@@ -286,10 +292,10 @@ export function Transcript({
   const last = items.at(-1)
   const waitingOnOperator = items.some((i) => isPendingPermission(i, view))
   const streaming = last?.type === 'assistant' && last.streaming
-  const working = view.state === 'running' && !waitingOnOperator && !streaming
+  const working = view.state === 'running' && !waitingOnOperator && !streaming && !(view.shell?.window && view.shell.state === 'running')
   const idle = view.state === 'idle' && !readOnly
 
-  if (items.length === 0 && sending.length === 0) {
+  if (items.length === 0 && sending.length === 0 && !view.shell) {
     return (
       <div className="grid flex-1 place-items-center text-center text-sm text-muted-foreground">
         <div className="enter-fade">
@@ -299,10 +305,10 @@ export function Transcript({
           <div className="mt-3 text-xs">
             {features.commands ? (
               <>
-                Type <kbd className="rounded border px-1 font-mono">/</kbd> for commands and skills · drop or paste files to attach them
+                Type <kbd className="rounded border px-1 font-mono">/</kbd> for commands and skills, <kbd className="rounded border px-1 font-mono">!</kbd> to run a shell command · drop or paste files to attach them
               </>
             ) : (
-              'Drop or paste files to attach them · plugins and skills are in the session panel'
+              'Type ! to run a shell command · drop or paste files to attach them · plugins and skills are in the session panel'
             )}
           </div>
         </div>
@@ -371,10 +377,11 @@ export function Transcript({
             Waits until {name} gets to it
           </span>
           <div className="line-clamp-4 whitespace-pre-wrap">
-            <Written text={text} />
+            <Written text={asWritten(text)} />
           </div>
         </div>
       ))}
+      {view.shell && <ShellBlock key={view.shell.id} command={view.shell.command} output={view.shell.output} cut={view.shell.cut} fresh run={{ ...view.shell, onStop: onStopShell ?? (async () => undefined) }} />}
       {view.state === 'running' && view.queued.length > 0 && onTakeBack && (
         <Button size="sm" variant="ghost" className="enter-fade -mt-2 ml-auto h-7 text-xs text-muted-foreground" onClick={onTakeBack} disabled={takingBack}>
           <Pencil />

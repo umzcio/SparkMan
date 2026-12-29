@@ -4,6 +4,7 @@ import path from 'node:path'
 import { EFFORTS, isClaudeMode, type ClaudeMode, type Effort, type EventEnvelope, type StartInTmuxBody, type SubagentInfo, type TakenBack, type TerminalScreen, type TerminalSession, type TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { splitFiles } from '../host-sessions/files.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
+import type { ShellRuns } from '../host-sessions/shell.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
 import { newWindow, runTmux, SHELL, type Tmux } from '../host-sessions/tmux.ts'
 import { NotOfferedError, Pane, type PaneScreen } from './pane.ts'
@@ -16,6 +17,8 @@ import { TranscriptFeed } from './transcript.ts'
 export interface TerminalHost {
   /** is this still the process that wrote the session file (process ids are used again)? */
   alive(pid: number, startedAs: string): boolean
+  /** what tells a process from a later one with the same number */
+  started(pid: number): string | null
   /** the config folder a process was started with; undefined when that can't be read */
   configDir(pid: number): string | null | undefined
   /** what a process was started with, its own name first */
@@ -24,8 +27,12 @@ export interface TerminalHost {
   end(pid: number): void
   /** does this terminal device hand its keys to this process: not to a shell it was suspended to, or to another program */
   inFront(pid: number, tty: string): boolean
+  /** the process that runs this command for it, and the file it prints to */
+  shell(pid: number, command: string): { pid: number; file: string } | null
   tmux: Tmux
 }
+
+const letters = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '')
 
 /** /proc/<pid>/stat from its third field on; the second is a name, which may hold spaces. */
 function statOf(pid: number): string[] {
@@ -42,6 +49,7 @@ const startOf = (pid: number): string | null => statOf(pid)[19] ?? null
 
 export const HOST: TerminalHost = {
   alive: (pid, startedAs) => startOf(pid) === startedAs,
+  started: startOf,
   configDir: (pid) => {
     try {
       const set = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((v) => v.startsWith('CLAUDE_CONFIG_DIR='))
@@ -66,6 +74,20 @@ export const HOST: TerminalHost = {
     } catch {
       return false
     }
+  },
+  shell: (pid, command) => {
+    try {
+      const wanted = letters(command)
+      for (const child of readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(' ').filter(Boolean).reverse()) {
+        // Claude Code hands it to a shell among other things, in quotes
+        if (!letters(readFileSync(`/proc/${child}/cmdline`, 'utf8')).includes(wanted)) continue
+        const file = readlinkSync(`/proc/${child}/fd/1`)
+        if (/\/tasks\/[\w-]+\.output$/.test(file)) return { pid: Number(child), file }
+      }
+    } catch {
+      // it has just ended
+    }
+    return null
   },
   tmux: runTmux,
 }
@@ -558,6 +580,28 @@ export class Terminals {
   /** Types a message into the window of a session in tmux; it stays there, and Claude Code goes on in it. */
   send(id: string, text: string, pictures: string[]): Promise<void> {
     return this.inWindow(id, (pane) => pane.send(text, pictures))
+  }
+
+  /** Runs a command in the window of a session in tmux, in Claude Code's own shell mode; one at work gets to it when it is done. */
+  async shell(id: string, command: string): Promise<Parameters<ShellRuns['follow']>[2]> {
+    const pid = this.running().find((r) => r.sessionId === id)?.pid
+    await this.inWindow(id, (pane) => pane.shell(command))
+    const from = Date.now()
+    let idle = from
+    return {
+      find: () => {
+        const its = pid === undefined ? null : this.host.shell(pid, command)
+        const as = its && this.host.started(its.pid)
+        return its && { file: its.file, running: () => this.host.alive(its.pid, as ?? '') }
+      },
+      // for as long as Claude is at something else, and a moment longer
+      on: () => {
+        const now = Date.now()
+        if (this.running().find((r) => r.sessionId === id)?.status === 'busy') idle = now
+        return now - idle < 3000 && now - from < 60 * 60_000
+      },
+      stop: () => this.inWindow(id, (pane) => pane.stop(command)),
+    }
   }
 
   /** Takes back what waits in the window until Claude gets to it, so that it can be written anew. */

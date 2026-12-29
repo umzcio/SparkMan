@@ -29,6 +29,7 @@ import type {
   PluginInfo,
   RestartBody,
   RewindResult,
+  SendMessageBody,
   SessionDetail,
   SessionSummary,
   SlashCommandInfo,
@@ -41,6 +42,7 @@ import type {
   TmuxWindow,
   TranscriptDetail,
 } from './protocol'
+import { commandIn } from './shell'
 
 export async function request<T>(base: string, path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${base}${path}`, {
@@ -58,6 +60,11 @@ export type FileRef = { name: string; attached?: undefined } | { attached: strin
 const fileQuery = (ref: FileRef, agent?: string, download = false) =>
   new URLSearchParams({ ...(ref.attached === undefined ? { name: ref.name } : { attached: ref.attached }), ...(agent === undefined ? {} : { agent }), ...(download ? { download: '1' } : {}) })
 
+/** A message for a host: a command for the shell when it begins with `!`. */
+export const messageOf = (text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []): SendMessageBody => ({
+  text, ...(images.length + files.length === 0 && commandIn(text) !== null ? { shell: true } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}),
+})
+
 const transcriptPath = (id: string, agent?: string) => `/transcripts/${id}${agent === undefined ? '' : `/agents/${agent}`}`
 
 /** HTTP client for one host agent's session API (Claude Code at /api/claude, Codex at /api/codex, omp at /api/omp, Antigravity at /api/antigravity, Kimi at /api/kimi, Grok at /api/grok). */
@@ -74,7 +81,7 @@ export function createSessionApi(base: string) {
     createSession: (body: CreateSessionBody) => post<SessionSummary>('/sessions', body),
     getSession: (id: string) => call<SessionDetail>(`/sessions/${id}`),
     sendMessage: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
-      post<{ ok: true }>(`/sessions/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
+      post<{ ok: true }>(`/sessions/${id}/messages`, messageOf(text, images, files)),
     /** a picture or file that came with a message, or a picture the agent (or its subagent `agent`) looked at */
     fileUrl: (id: string, name: string, agent?: string) => `${base}/sessions/${id}/files/${encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_'))}${agent === undefined ? '' : `?agent=${encodeURIComponent(agent)}`}`,
     /** which of these names in a conversation are files on the host, and where */
@@ -85,7 +92,9 @@ export function createSessionApi(base: string) {
     terminals: () => call<TerminalSession[]>('/terminals'),
     startInTmux: (body: StartInTmuxBody) => post<TerminalSession>('/terminals', body),
     sendToTerminal: (id: string, text: string, images: ImageAttachment[] = [], files: FileAttachment[] = []) =>
-      post<{ ok: true }>(`/terminals/${id}/messages`, { text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
+      post<{ ok: true }>(`/terminals/${id}/messages`, messageOf(text, images, files)),
+    /** ends the command somebody runs in it */
+    stopShell: (id: string) => post<{ ok: true }>(`/shell/${id}/stop`, {}),
     screen: (id: string) => call<TerminalScreen>(`/terminals/${id}/screen`),
     contextWindow: (id: string) => call<ContextWindow>(`/terminals/${id}/context-window`),
     /** the models its login can pick */

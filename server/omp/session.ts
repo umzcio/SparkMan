@@ -23,6 +23,7 @@ import {
   type TakenBack,
   type UserMessage,
 } from '../../src/host-sessions/protocol.ts'
+import { asWritten } from '../../src/host-sessions/shell.ts'
 import { saveAttachments, withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
 import { toEvents, type OmpEntry } from './entries.ts'
@@ -144,7 +145,11 @@ interface Turn {
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
-const shortened = (title: string) => (title.length > 60 ? `${title.slice(0, 57)}…` : title)
+/** A conversation is called after what was said first. */
+const shortened = (said: string) => {
+  const title = asWritten(said)
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title
+}
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 /** "404 Model … (type=not_found_error)": the end is of no use to anybody */
 const clean = (s: string): string => s.replace(/\s*\(type=[\w-]+\)\s*$/, '')
@@ -699,7 +704,7 @@ export class OmpSession implements HostSession {
   /** What was said before SparkMan knew of it. */
   private backfill(said: EventEnvelope[]): void {
     for (const { event, ts } of said) {
-      if (event.kind === 'user' && this.summary.title === 'New session' && event.text.trim()) this.summary.title = shortened(event.text.trim().split('\n')[0])
+      if (event.kind === 'user' && this.summary.title === 'New session' && event.text.trim()) this.summary.title = shortened(asWritten(event.text.trim()).split('\n')[0])
       this.emit(event, ts)
       if (event.kind === 'context') this.inContext = { tokens: event.tokens ?? 0, input: 0, cached: 0, output: 0 }
       if (event.kind === 'turn_end') this.tokens = event.tokens ?? this.tokens

@@ -22,6 +22,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '../../src/host-sessions/protocol.ts'
+import { asWritten } from '../../src/host-sessions/shell.ts'
 import { UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
 import { commandIn, GOAL_WORDS, goalNews, goalSummary, isBuiltin, NO_GOAL } from './commands.ts'
 import type { CodexHost, ThreadListener } from './host.ts'
@@ -208,8 +209,9 @@ export class CodexSession implements HostSession, ThreadListener {
     await this.deps.host.request('thread/settings/update', { threadId, approvalPolicy: approval, sandboxPolicy: policy, ...(model ? { model } : {}), ...(options.effort ? { effort: options.effort } : {}) })
   }
 
-  private entitle(title: string | undefined): void {
-    if (this.summary.title !== 'New session' || !title) return
+  private entitle(said: string | undefined): void {
+    if (this.summary.title !== 'New session' || !said) return
+    const title = asWritten(said)
     this.summary.title = title.length > 60 ? `${title.slice(0, 57)}…` : title
     this.renamed()
   }

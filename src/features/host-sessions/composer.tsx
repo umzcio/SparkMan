@@ -1,9 +1,10 @@
-import { ArrowUp, CornerDownRight, FileText, Paperclip, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, CornerDownRight, FileText, Paperclip, Plus, Square, SquareTerminal, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import { changeDraft, putBack } from '@/host-sessions/drafts'
 import type { SlashCommandInfo } from '@/host-sessions/protocol'
 import { asQuote } from '@/host-sessions/quotes'
+import { commandIn, isShell, toSend } from '@/host-sessions/shell'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format'
 import { useCoarsePointer } from '@/lib/use-coarse-pointer'
@@ -52,6 +53,19 @@ export function SessionBar({ children }: { children: ReactNode }) {
   )
 }
 
+/** Beside a message box with a command in it. */
+export function ShellHint({ name, host }: { name: string; host?: { name: string } }) {
+  return (
+    <span className="enter-fade flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="shell-hint">
+      <SquareTerminal className="size-3.5 shrink-0" />
+      <span className="truncate">
+        Runs in the shell{host ? ` on ${host.name}` : ''}
+        <span className="max-md:hidden">. {name} sees what it prints.</span>
+      </span>
+    </span>
+  )
+}
+
 /** The pictures and files that go along with a message. */
 export function AttachmentList({ attachments }: { attachments: Attachments }) {
   const { items } = attachments
@@ -91,7 +105,7 @@ const NONE: string[] = []
 export const TakesKeyboard = createContext(true)
 
 export function Composer({
-  sessionId, running, commands, suggestion, attachments, placeholder, blocked, bar, earlier = NONE, onTakeBack, onSend, onStop,
+  sessionId, running, commands, suggestion, attachments, placeholder, blocked, bar, earlier = NONE, shell = true, onTakeBack, onSend, onStop,
 }: {
   sessionId: string
   running: boolean
@@ -106,6 +120,8 @@ export function Composer({
   bar?: ReactNode
   /** what was sent before, the latest last: arrow up in the empty box goes back through it */
   earlier?: string[]
+  /** a message that begins with `!` runs in the shell */
+  shell?: boolean
   /** there are messages that still wait, and arrow up brings those back first */
   onTakeBack?: () => void
   /** settles once the host has the message; it comes back into the box when that fails */
@@ -122,7 +138,7 @@ export function Composer({
   const [writing, setWriting] = useState(false)
   const leaving = useRef(0)
   useEffect(() => () => window.clearTimeout(leaving.current), [])
-  const { name, accent } = useProvider()
+  const { name, accent, host } = useProvider()
   const { text } = useDraft(sessionId)
   const setText = (next: string) => changeDraft(sessionId, () => ({ text: next }))
   const { items } = attachments
@@ -214,9 +230,11 @@ export function Composer({
   const menuOpen = !!slash && !menuDismissed && matches.length > 0 && !small
   const activeIdx = Math.min(active ?? 0, Math.max(0, matches.length - 1))
 
+  /** what is in the box is a command, not a message */
+  const command = shell && items.length === 0 && isShell(text)
   const submit = () => {
-    const t = text.trim()
-    if ((!t && items.length === 0) || blocked) return
+    const t = toSend(text, items.length > 0, shell)
+    if (empty || blocked) return
     changeDraft(sessionId, () => ({ text: '', items: [] }))
     // the reason is on screen already; what was typed in the meantime stays below it
     onSend(t, items).catch(() => putBack(sessionId, { text: t, items }))
@@ -228,7 +246,7 @@ export function Composer({
     box.current?.focus()
   }
 
-  const empty = !text.trim() && items.length === 0
+  const empty = items.length === 0 && (command ? commandIn(text) === null : !text.trim())
   /** on a phone, the empty box is one line until somebody taps it */
   const slim = phone && !small && !writing && text === '' && items.length === 0
   return (
@@ -361,6 +379,7 @@ export function Composer({
           rows={1}
           className={cn(
             'field-sizing-content block w-full resize-none bg-transparent px-4 text-base outline-none placeholder:text-muted-foreground md:text-[15px]',
+            command && 'font-mono md:text-sm',
             small ? 'h-10 cursor-pointer overflow-hidden py-2 whitespace-nowrap' : slim ? 'h-12 min-w-0 flex-1 overflow-hidden px-1 py-3 whitespace-nowrap' : 'max-h-[min(13rem,40cqh)] min-h-11 pt-3 pb-1 md:min-h-14',
           )}
         />
@@ -374,13 +393,14 @@ export function Composer({
           <Button type="button" variant="ghost" size="icon" className={cn('rounded-lg max-md:size-11 max-md:rounded-full', small && 'hidden', slim && '-order-1')} onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
             <Plus className="size-5" />
           </Button>
-          <span className="ml-auto flex items-center gap-1.5 max-md:gap-0.5">
+          {command && !small && !slim && <ShellHint name={name} host={host} />}
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 max-md:gap-0.5">
             {running && (
               <Button type="button" variant="ghost" size="icon" className="rounded-lg max-md:size-11 max-md:rounded-full" onClick={onStop} aria-label="Stop" title="Stop">
                 <Square className="size-3.5 fill-current" />
               </Button>
             )}
-            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg max-md:size-11 max-md:rounded-full', !empty && accent, small && 'hidden')} aria-label="Send" title="Send">
+            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg max-md:size-11 max-md:rounded-full', !empty && accent, small && 'hidden')} aria-label={command ? 'Run' : 'Send'} title={command ? 'Run' : 'Send'}>
               <ArrowUp className="size-5" />
             </Button>
           </span>

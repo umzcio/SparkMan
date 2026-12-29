@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fakeShell } from '../host-sessions/fake-shell.ts'
 import { CHART } from './fake-files.ts'
 import { FakePane, type FakeModel } from './fake-pane.ts'
 import { Terminals, type TerminalsOptions } from './terminals.ts'
@@ -101,6 +102,8 @@ export class FakeTerminals extends Terminals {
   private readonly processes: Set<number>
   private readonly windows: Map<string, { session: string; cwd: string; claude?: FakePane; pid?: number }>
   private buffer = ''
+  /** the commands that run in windows' shell mode */
+  private readonly commands = new Map<string, { pid: number; file: string }>()
   private closed = false
   /** the Claude Code there is on the host: what a window runs is what there was when it started */
   installed = () => '2.1.0'
@@ -117,6 +120,11 @@ export class FakeTerminals extends Terminals {
       host: {
         inFront: () => true,
         alive: (pid) => processes.has(pid),
+        started: () => '1',
+        shell: (_, command) => {
+          const its = this.commands.get(command)
+          return its ? { pid: its.pid, file: its.file } : null
+        },
         configDir: () => undefined,
         args: () => ['claude'],
         end: (pid) =>
@@ -218,6 +226,34 @@ export class FakeTerminals extends Terminals {
       status('idle')
     }
     const queue: string[] = []
+    let running: (() => string) | null = null
+    const shell = (command: string): void => {
+      if (busy) return later(() => shell(command), 300)
+      busy = true
+      status('busy')
+      const { file, done, stop, clean } = fakeShell(command, t.cwd)
+      const pid = this.nextPid++
+      this.processes.add(pid)
+      this.commands.set(command, { pid, file })
+      let stopped = false
+      running = () => {
+        stopped = true
+        stop()
+        return command
+      }
+      void done.then(() => {
+        const out = readFileSync(file, 'utf8').trimEnd()
+        running = null
+        this.processes.delete(pid)
+        this.commands.delete(command)
+        setTimeout(clean, 1000).unref()
+        if (this.closed) return
+        if (!stopped) write(task(`<bash-input>${command}</bash-input>`), task(`<bash-stdout>${out}</bash-stdout><bash-stderr></bash-stderr>`))
+        if (!stopped) return later(() => finish(`That ran: ${command}`))
+        busy = false
+        status('idle')
+      })
+    }
     const pane: FakePane = new FakePane({
       up: () => {
         if (queue.length === 0) return null
@@ -231,11 +267,13 @@ export class FakeTerminals extends Terminals {
         write(task('<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>'), task(`<local-command-stdout>${how}</local-command-stdout>`))
       },
       stop: () => {
+        if (running) return running()
         if (!busy) return
         write(task('[Request interrupted by user]'))
         busy = false
         status('idle')
       },
+      shell,
       send: (text) => {
         if (text === '/clear') {
           // another conversation, in the same window

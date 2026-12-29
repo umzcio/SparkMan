@@ -358,6 +358,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
   const fileUrl = useCallback((name: string) => api.fileUrl(sessionId, name), [api, sessionId])
   const attachments = useAttachments(sessionId)
   const takeBack = useTakeBack(sessionId, attachments, () => api.takeBackInTerminal(sessionId))
+  const stopShell = useCallback(() => api.stopShell(sessionId), [api, sessionId])
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
@@ -376,7 +377,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
           {load.status === 'ready' && (
             <ChatFiles key={sessionId} sessionId={sessionId}>
               <ReplyTo>
-                <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} />
+                <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} onStopShell={stopShell} />
               </ReplyTo>
             </ChatFiles>
           )}

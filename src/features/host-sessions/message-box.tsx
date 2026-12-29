@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { toast } from 'sonner'
 import { putBack } from '@/host-sessions/drafts'
 import type { TakenBack } from '@/host-sessions/protocol'
+import { asWritten } from '@/host-sessions/shell'
 import { useProvider } from './providers'
 import type { Attachments } from './use-attachments'
 
@@ -37,7 +38,8 @@ export function useTakeBack(sessionId: string, attachments: Attachments, take: (
   const { box } = useMessageBox()
   return useMutation({
     mutationFn: async () => {
-      const { text, files } = await take()
+      const { text: said, files } = await take()
+      const text = asWritten(said)
       // first of all what somebody wrote: from here on it is nowhere else
       if (!box?.putBack(text)) putBack(sessionId, { text, items: [] })
       const lost: string[] = []

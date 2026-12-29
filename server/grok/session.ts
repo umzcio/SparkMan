@@ -25,6 +25,7 @@ import {
   type TaskStatus,
   type UserMessage,
 } from '../../src/host-sessions/protocol.ts'
+import { asWritten } from '../../src/host-sessions/shell.ts'
 import { AcpClient, AcpError } from '../host-sessions/acp.ts'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
@@ -122,7 +123,11 @@ interface Task {
   subagent?: string
 }
 
-const shortened = (title: string) => (title.length > 60 ? `${title.slice(0, 57)}…` : title)
+/** A conversation is called after what was said first. */
+const shortened = (said: string) => {
+  const title = asWritten(said)
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title
+}
 const codeOf = (data: unknown): string | undefined => (typeof data === 'object' && data !== null && 'code' in data ? String(data.code) : undefined)
 function reasonOf(err: unknown): string {
   if (!(err instanceof AcpError)) return err instanceof Error ? err.message : String(err)
@@ -1086,7 +1091,7 @@ export class GrokSession implements HostSession {
     if (sent) this.sent = this.sent.filter((m) => m !== sent)
     else if (waited) this.arrived(waited)
     else {
-      if (this.summary.title === 'New session' && text) this.summary.title = shortened(text.split('\n')[0])
+      if (this.summary.title === 'New session' && text) this.summary.title = shortened(asWritten(text).split('\n')[0])
       this.emit({ kind: 'user', text, uuid: turn.id, ...(turn.images > 0 ? { images: turn.images } : {}) })
     }
     this.busy()

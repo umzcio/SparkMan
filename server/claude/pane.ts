@@ -216,15 +216,17 @@ export function readScreen(ansi: string): PaneScreen {
   const rules = lines.flatMap((l, i) => (RULE.test(l.text) ? [i] : []))
   const last = rules.at(-1)
   const top = rules.at(-2)
-  const boxed = last !== undefined && top !== undefined && lines[top + 1].text.startsWith('❯')
+  const boxed = last !== undefined && top !== undefined && /^[❯!]/.test(lines[top + 1].text)
   const above = last === undefined ? '' : lines.slice(0, last).map((l) => l.written).join('\n')
   const side = boxed ? sideOf(lines.slice(0, top).map((l) => l.text), top) : null
   // the session's agents are listed below; a hollow mark means that one of them is on screen, and would get the message
   if (boxed && !side && !lines.slice(last + 1).some((l) => /^\s*◯ main\b/.test(l.text))) {
     const box = lines.slice(top + 1, last).map((l) => l.written.slice(2))
+    // what stands in it is meant for the shell: the mark is part of it, as it was typed
+    const shell = lines[top + 1].text.startsWith('!') ? '!' : ''
     const mode = modeOf(lines.slice(last + 1))
     const [, at, of] = RULE.exec(lines[top].text) ?? []
-    return { ready: true, ...(at ? { back: Number(of) - Number(at) + 1 } : {}), id: '', lines: [], options: [], draft: box.join('\n').trim(), whole: unwrapped(box, lines[last].text.trimEnd().length - 2), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
+    return { ready: true, ...(at ? { back: Number(of) - Number(at) + 1 } : {}), id: '', lines: [], options: [], draft: shell + box.join('\n').trim(), whole: shell + unwrapped(box, lines[last].text.trimEnd().length - 2), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
   }
   const shown = side ?? lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
   while (shown.length > 0 && !shown[0]) shown.shift()
@@ -266,13 +268,15 @@ export function pieces(text: string): string[] {
   return out
 }
 
-/** Only text: a control character would be a key press. A first `!`, `&` or `#` would be more than a message, too. */
-export const typeable = (text: string): string =>
+/** Only text: a control character would be a key press. */
+const textOnly = (text: string): string =>
   text
     .replace(/\r\n?/g, '\n')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
-    .replace(/^[!&#]/, ' $&')
+
+/** A first `!`, `&` or `#` would be more than a message, too. */
+export const typeable = (text: string): string => textOnly(text).replace(/^[!&#]/, ' $&')
 
 const KEYS: Record<TerminalKey, string> = { Escape: 'Escape', Enter: 'Enter', Tab: 'Tab', Space: 'Space', Up: 'Up', Down: 'Down', Left: 'Left', Right: 'Right' }
 /** a box doesn't show more than some lines of a long message */
@@ -364,7 +368,9 @@ export class Pane {
     const { ok, screen } = await this.until((s) => s.ready, 200)
     if (!ok) throw this.notReady()
     if (screen.draft) throw new BusyError(`Something else is in the message box of ${this.name} by now.`)
-    await this.put(typeable(text))
+    if (!text.startsWith('!')) return this.put(typeable(text))
+    await this.toShell()
+    await this.put(textOnly(text.slice(1)))
   }
 
   /** Picks another model or effort in the list `/model` opens, for this session only; says what it runs with then. */
@@ -479,6 +485,31 @@ export class Pane {
     return picked
   }
 
+  /** From here on, what is written into the empty box is a command for the shell: only the key itself does that. */
+  private async toShell(): Promise<void> {
+    await this.key('!')
+    if (!(await this.until((s) => s.ready && s.draft === '!')).ok) throw new BusyError(`${this.name} doesn’t take a command right now. Look there before you try again.`)
+  }
+
+  /** Runs a command in Claude Code's own shell mode: what it prints is part of the conversation then. */
+  async shell(command: string): Promise<void> {
+    await this.clearBox()
+    await this.toShell()
+    await this.put(textOnly(command))
+    await this.enter(textOnly(command))
+  }
+
+  /** Leaves an empty box behind when a command stands in it, as it does after it was stopped. */
+  private async dropCommand(command: string): Promise<void> {
+    const { ok } = await this.until((s) => s.ready && squeeze(s.draft) === squeeze(command) && s.draft.startsWith('!'), 30)
+    if (!ok) return
+    for (let i = 0; i < 6 && (await this.screen()).draft !== '!'; i++) {
+      await this.key('-N', '20', 'C-u')
+      await this.until((s) => s.draft === '!', 8)
+    }
+    if ((await this.screen()).draft === '!') await this.key('BSpace')
+  }
+
   /** Writes a message into the box and sends it. What somebody left there half-written comes back afterwards. */
   async send(message: string, pictures: string[]): Promise<void> {
     await this.clearBox()
@@ -491,6 +522,11 @@ export class Pane {
     const text = typeable(message)
     // the space closes the list that opens behind a file or command name, so Enter sends
     await this.put(`${text} `)
+    await this.enter(text)
+  }
+
+  /** Sends what was just put into the box, once it is there. */
+  private async enter(text: string): Promise<void> {
     const end = squeeze(text).slice(-24)
     // a hint for its arguments stands behind a command
     const ends = (s: string) => (text.startsWith('/') ? squeeze(s).includes(end) : squeeze(s).endsWith(end))
@@ -598,8 +634,9 @@ export class Pane {
     throw new BusyError(`${this.name} didn’t react. Try it again.`)
   }
 
-  async stop(): Promise<void> {
+  async stop(command?: string): Promise<void> {
     if (!(await this.screen()).ready) throw this.notReady()
     await this.key('Escape')
+    if (command !== undefined) await this.dropCommand(command)
   }
 }

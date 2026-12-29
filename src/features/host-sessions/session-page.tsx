@@ -117,6 +117,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
   const setThinking = useMutation({ mutationFn: (enabled: boolean) => api.setThinking(sessionId, enabled), onError })
   const stop = useMutation({ mutationFn: () => api.interrupt(sessionId), onError })
   const takeBack = useTakeBack(sessionId, attachments, () => api.takeBack(sessionId))
+  const stopShell = useCallback(() => api.stopShell(sessionId), [api, sessionId])
   const items = view?.items
   const earlier = useMemo(() => (items ? sentTexts(items) : []), [items])
   const { mutate: toBackground } = useMutation({ mutationFn: (toolUseId: string) => api.toBackground(sessionId, toolUseId), onError })
@@ -248,6 +249,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
                   onBackground={features.manageTasks ? toBackground : undefined}
                   onTakeBack={takeBack.mutate}
                   takingBack={takeBack.isPending}
+                  onStopShell={stopShell}
                 />
               </AskDock>
             </ReplyTo>
@@ -294,6 +296,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
             </>
           }
           earlier={earlier}
+          shell={!lookupOnly}
           onTakeBack={running && view.queued.length > 0 ? takeBack.mutate : undefined}
           onSend={sendNow}
           onStop={() => stop.mutate()}

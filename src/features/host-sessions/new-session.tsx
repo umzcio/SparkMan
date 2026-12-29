@@ -16,10 +16,11 @@ import { changeDraft, draftOf, putBack, type Draft } from '@/host-sessions/draft
 import { limitsOf } from '@/host-sessions/limits'
 import { FALLBACK_MODELS, MIN_TOKEN_BUDGET, type ClaudeProfile, type Effort, type FallbackModel, type HostMode, type ModelOption, type SessionOptions, type SessionSummary, type TerminalSession } from '@/host-sessions/protocol'
 import { idOn } from '@/host-sessions/on-host'
-import { hostsApi } from '@/host-sessions/session-api'
+import { hostsApi, messageOf } from '@/host-sessions/session-api'
+import { isShell, toSend } from '@/host-sessions/shell'
 import { TOUCH, useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
-import { AttachmentList } from './composer'
+import { AttachmentList, ShellHint } from './composer'
 import { MachineTag, type Machine } from './hosts'
 import type { MessageBox } from './message-box'
 import { ModePicker } from './mode-picker'
@@ -313,6 +314,9 @@ function Maker({ agents: everywhere, rows, machines, near, only, onStarted }: Pr
     }
   })
 
+  /** one session can begin with a command; several would all run it */
+  const command = !many && attachments.items.length === 0 && isShell(text)
+
   const startOne = async (setup: Setup, message: Draft): Promise<string> => {
     const { agent, provider, model, mode } = setup
     const { api, id, scope, features } = provider
@@ -322,11 +326,12 @@ function Maker({ agents: everywhere, rows, machines, near, only, onStarted }: Pr
     const called = many || its ? { name: many && name.trim() ? `${its}-${id}`.slice(-40) : its.slice(0, 40) } : {}
     const images = message.items.flatMap((a) => (a.kind === 'image' ? [a.image] : []))
     const files = message.items.flatMap((a) => (a.kind === 'file' ? [a.file] : []))
-    const says = message.text.trim() !== '' || message.items.length > 0
+    const said = toSend(message.text, message.items.length > 0, !many)
+    const says = said !== '' || message.items.length > 0
     const inTmux = tmux && canTmux(agent)
     if (inTmux && features.movesToTmux) {
       // it takes a moment to be up: the host has the message until then
-      const s = await api.startInTmux({ ...body, ...called, ...(says ? { first: { text: message.text.trim(), images, files } } : {}) })
+      const s = await api.startInTmux({ ...body, ...called, ...(says ? { first: messageOf(said, images, files) } : {}) })
       qc.setQueryData([scope, 'terminals'], (now: TerminalSession[] | undefined) => [...(now ?? []).filter((t) => t.id !== s.id), s])
       return idOn(where || undefined, s.id)
     }
@@ -334,7 +339,7 @@ function Maker({ agents: everywhere, rows, machines, near, only, onStarted }: Pr
     qc.setQueryData([scope, 'sessions'], (now: SessionSummary[] | undefined) => [s, ...(now ?? []).filter((x) => x.id !== s.id)])
     if (says) {
       api
-        .sendMessage(s.id, message.text.trim(), images, files)
+        .sendMessage(s.id, said, images, files)
         .catch((e: Error) => {
           toast.error(e.message)
           putBack(s.id, message)
@@ -470,13 +475,14 @@ function Maker({ agents: everywhere, rows, machines, near, only, onStarted }: Pr
               autoFocus={!touch}
               placeholder="Describe the task, or leave it empty and start with a blank session"
               aria-label="First message"
-              className="block min-h-0 w-full flex-1 resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:text-[15px]"
+              className={cn('block min-h-0 w-full flex-1 resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:text-[15px]', command && 'font-mono md:text-sm')}
             />
             <div className="flex items-center gap-0.5 px-2 pb-2">
               <Button type="button" variant="ghost" size="icon" className="rounded-lg" onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
                 <Plus className="size-5" />
               </Button>
               <Prompts box={messageBox} inDialog />
+              {command && first && <ShellHint name={first.provider.name} host={first.provider.host} />}
               {many ? (
                 <span className="ml-auto flex items-center gap-1.5 px-2 text-[13px] text-muted-foreground" title={setups.map((s) => `${s.provider.name}: ${s.provider.modes.find((m) => m.value === s.mode)?.label}`).join('\n')}>
                   <ShieldCheck className="size-4" />

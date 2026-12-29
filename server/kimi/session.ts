@@ -24,6 +24,7 @@ import {
   type TakenBack,
   type UserMessage,
 } from '../../src/host-sessions/protocol.ts'
+import { asWritten } from '../../src/host-sessions/shell.ts'
 import { withFiles, type SavedFile } from '../host-sessions/files.ts'
 import { BusyError, UnsupportedError, type HostSession, type SessionHooks } from '../host-sessions/host-session.ts'
 import { picks } from '../host-sessions/picks.ts'
@@ -86,7 +87,11 @@ interface Helper {
   reader: WireReader
 }
 
-const shortened = (title: string) => (title.length > 60 ? `${title.slice(0, 57)}…` : title)
+/** A conversation is called after what was said first. */
+const shortened = (said: string) => {
+  const title = asWritten(said)
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title
+}
 const reasonOf = (err: unknown): string => (err instanceof KimiError && err.code === LOCKED ? 'This session is open in another program right now. Go on there, or close it there first.' : err instanceof Error ? err.message : String(err))
 const commandIn = (text: string) => {
   const m = /^\/([\w:.-]+)(?:\s+([^]*))?$/.exec(text)
@@ -762,7 +767,7 @@ export class KimiSession implements HostSession {
       this.emit({ kind: 'queued', on: false, text: mine.said.text })
       return this.emit({ kind: 'user', ...mine.said }, ts)
     }
-    if (this.summary.title === 'New session' && e.text) this.summary.title = shortened(e.text.split('\n')[0])
+    if (this.summary.title === 'New session' && e.text) this.summary.title = shortened(asWritten(e.text).split('\n')[0])
     this.emit({ ...e, uuid: e.uuid ?? randomUUID() }, ts)
   }
 

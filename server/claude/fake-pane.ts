@@ -27,6 +27,8 @@ const PLAIN = '\u001b[0m'
 /** A Claude Code window that only exists here: draws what the real one draws, and takes keys and pasted text like it. */
 export class FakePane {
   box = ''
+  /** `!` in the empty box: what is written there is for the shell */
+  shell = false
   /** how far somebody went back through earlier messages, and what they had begun before */
   private past = 0
   private begun = ''
@@ -47,7 +49,7 @@ export class FakePane {
   private images = 0
   /** lines that fit */
   height = 40
-  private readonly on: { send: (text: string) => void; stop: () => void; /** arrow up: what waited, if anything does */ up?: () => string | null; pick?: (model: FakeModel, effort: string, once: boolean) => void }
+  private readonly on: { send: (text: string) => void; /** a command, in shell mode */ shell?: (command: string) => void; /** says the command that ran, which goes back into the box */ stop: () => unknown; /** arrow up: what waited, if anything does */ up?: () => string | null; pick?: (model: FakeModel, effort: string, once: boolean) => void }
 
   constructor(on: FakePane['on']) {
     this.on = on
@@ -115,8 +117,8 @@ export class FakePane {
       const [first, ...rest] = this.box.split('\n')
       // as the real one: what the command takes stands behind it, in gray
       const hint = this.box === '/model ' ? `\u001b[38;5;248m[model]${PLAIN}` : ''
-      const box = this.box ? [`❯ ${first}${hint}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
-      return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${this.past > 0 ? `─── History ${4 - this.past}/3 ${RULE}` : RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, `  ⏸ ${this.mode} on`, ''].join('\n')
+      const box = this.shell ? [`! ${first}`, ...rest.map((l) => `  ${l}`)] : this.box ? [`❯ ${first}${hint}`, ...rest.map((l) => `  ${l}`)] : [`❯ ${FAINT}Try "fix the typecheck"${PLAIN}`]
+      return ['● Something said before', this.stash === null ? '' : `${' '.repeat(40)}\u001b[38;5;248m◐ medium · draft stashed${PLAIN}`, `\u001b[38;5;244m${this.past > 0 ? `─── History ${4 - this.past}/3 ${RULE}` : RULE}`, `\u001b[39m${box.join('\n')}`, `\u001b[38;5;2m${RULE}${PLAIN}`, this.shell ? '  ! for shell mode' : `  ⏸ ${this.mode} on`, ''].join('\n')
     }
     if (q.field) {
       // broken wherever the window ends; the link itself stays whole
@@ -165,7 +167,19 @@ export class FakePane {
     if (this.menu) return this.menuKey(this.menu, key)
     const q = this.question
     if (!q) {
-      if (key === 'Enter' && this.box.trim() === '/model' && this.models.length > 0) {
+      if (key === '!' && !this.box) this.shell = true
+      else if (key === 'BSpace' && !this.box) this.shell = false
+      else if (this.shell && key === 'Enter') {
+        const command = this.box.trim()
+        if (!command) return
+        this.shell = false
+        this.box = this.stash ?? ''
+        this.stash = null
+        this.on.shell?.(command)
+      } else if (this.shell && key === 'C-s') {
+        this.shell = false
+        this.box = ''
+      } else if (key === 'Enter' && this.box.trim() === '/model' && this.models.length > 0) {
         this.box = ''
         this.menu = { at: this.model, effort: this.effort, open: false }
       } else if (key === 'Enter' && this.box.trim()) {
@@ -180,7 +194,10 @@ export class FakePane {
       else if (key === 'Down' && this.past > 0) this.box = --this.past > 0 ? `Something said before, ${this.past}` : this.begun
       else if (key === 'C-u') this.box = ''
       if (key === 'Enter' || key === 'C-s' || key === 'C-u') this.past = 0
-      else if (key === 'Escape') this.on.stop()
+      else if (key === 'Escape') {
+        const command = this.on.stop()
+        if (typeof command === 'string') [this.shell, this.box] = [true, command]
+      }
       return
     }
     const n = q.options.length

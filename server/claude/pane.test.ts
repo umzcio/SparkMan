@@ -32,6 +32,12 @@ describe('readScreen', () => {
     expect(['  ⏸ manual mode on · ← for agents', '  ⏵⏵ accept edits on (shift+tab to cycle)', '  ⏸ plan mode on (shift+tab to cycle)', '  ⏵⏵ auto mode on · esc to interrupt', '  ⏵⏵ don\'t ask on', '  ⏵⏵ bypass permissions on', '  ? for shortcuts'].map(mode)).toEqual(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions', undefined])
   })
 
+  it('sees a command for the shell with its mark, and an empty box waiting for one', () => {
+    const shell = (...lines: string[]) => ['● Said before', RULE, ...lines, RULE, '  ! for shell mode', ''].join('\n')
+    expect(readScreen(shell('! echo one', '  echo two'))).toMatchObject({ ready: true, draft: '!echo one\necho two' })
+    expect(readScreen(shell('! '))).toMatchObject({ ready: true, draft: '!' })
+  })
+
   it('isn’t ready while a subagent is on screen: that would get the message', () => {
     expect(readScreen(`${box('❯ ')}\n  ◯ main\n  ● general-purpose  working`)).toMatchObject({ ready: false, options: [] })
     // nor is what it has numbered an answer
@@ -142,7 +148,7 @@ describe('Pane', () => {
   const make = (scrolled = false) => {
     const sent: string[] = []
     const calls: string[][] = []
-    const window: FakePane = new FakePane({ send: (t) => sent.push(t), stop: () => sent.push('(stop)') })
+    const window: FakePane = new FakePane({ send: (t) => sent.push(t), shell: (c) => sent.push(`$ ${c}`), stop: () => (sent.at(-1)?.startsWith('$ ') ? sent.at(-1)!.slice(2) : sent.push('(stop)')) })
     let buffer = ''
     const tmux: Tmux = async (args, input = '') => {
       calls.push(args)
@@ -181,6 +187,23 @@ describe('Pane', () => {
     await expect(pane.send('again', [])).rejects.toThrow('Two half-written messages')
     expect(window).toMatchObject({ box: 'mine', stash: 'older' })
     expect(sent).toHaveLength(1)
+  })
+
+  it('runs a command in shell mode, beside what somebody left half-written', async () => {
+    const { sent, window, pane } = make()
+    window.box = 'mine'
+    await pane.shell('echo one\necho two')
+    expect(sent).toEqual(['$ echo one\necho two'])
+    expect(window).toMatchObject({ box: 'mine', shell: false })
+  })
+
+  it('leaves the box empty when it stops one, and a message only ever text', async () => {
+    const { sent, window, pane } = make()
+    await pane.shell('sleep 60')
+    await pane.stop('sleep 60')
+    expect(window).toMatchObject({ box: '', shell: false })
+    await pane.send('!important', [])
+    expect(sent).toEqual(['$ sleep 60', '!important'])
   })
 
   it('puts pictures before the text', async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment } from '@/host-sessions/attachments'
 import type { SessionView } from '@/host-sessions/reduce-events'
+import { asWritten, commandIn } from '@/host-sessions/shell'
 
 /** A message on its way to the host. */
 export interface Outgoing {
@@ -17,13 +18,16 @@ const LINGER_MS = 4000
 
 const squeeze = (s: string) => s.replace(/\s+/g, '')
 
-export function hasArrived(o: Pick<Outgoing, 'text' | 'after'>, view: Pick<SessionView, 'items' | 'queued'>): boolean {
+export function hasArrived(o: Pick<Outgoing, 'text' | 'after'>, view: Pick<SessionView, 'items' | 'queued'> & Partial<Pick<SessionView, 'shell'>>): boolean {
   const text = squeeze(o.text)
+  const command = commandIn(o.text)
+  // a command that waits stands there without its mark
+  if (command !== null && (view.shell?.command === command || view.queued.some((q) => squeeze(q) === squeeze(command)))) return true
   if (view.queued.some((q) => squeeze(q) === (text || 'Attachedfiles'))) return true
   // the latest are at the end
   for (let i = view.items.length - 1; i >= 0 && !(Number(view.items[i].key) <= o.after); i--) {
     const item = view.items[i]
-    if (item.type === 'user' && squeeze(item.text) === text) return true
+    if (item.type === 'user' && squeeze(asWritten(item.text)) === text) return true
   }
   return false
 }
