@@ -95,14 +95,14 @@ export function SubagentStrip({ agents, asks, doing, onOpen }: { agents: Subagen
   const over = agents.filter((a) => !isRunning(a))
   if (running.length === 0) return null
   return (
-    <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2 text-xs" role="group" aria-label="Subagents" data-testid="subagents">
+    <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2 text-xs max-md:py-1" role="group" aria-label="Subagents" data-testid="subagents">
       <Bot className="size-3.5 shrink-0 text-muted-foreground" />
       {running.map((a) => (
         <button
           key={a.id}
           type="button"
           onClick={() => onOpen(a.id)}
-          className={cn('flex max-w-96 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 hover:bg-muted/50', asks.has(a.id) && 'border-level-warn/50 text-level-warn')}
+          className={cn('flex max-w-96 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 hover:bg-muted/50 max-md:h-10 max-md:px-3.5', asks.has(a.id) && 'border-level-warn/50 text-level-warn')}
         >
           <State agent={a} asks={asks.has(a.id)} />
           <span className={cn('truncate', doing?.has(a.id) && 'shrink-0 max-w-56')}>{a.name}</span>
@@ -138,7 +138,7 @@ export function SubagentPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="subagent-panel">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-xs text-muted-foreground">
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onBack}>
+        <Button size="sm" variant="ghost" className="h-7 px-2 max-md:h-11 max-md:text-sm" onClick={onBack}>
           <ChevronLeft />
           Back to the chat
         </Button>
@@ -164,7 +164,7 @@ export function SubagentPanel({
           </>
         )}
         {permission && (
-          <div className="mt-3 ml-7">
+          <div className="mt-3 md:ml-7">
             <PermissionCard toolName={permission.toolName} input={permission.input} reason={permission.reason} always={permission.always} subagent={agent.name} pending busy={deciding} onDecide={(body) => onDecide(permission.requestId, body)} />
           </div>
         )}

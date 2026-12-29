@@ -1,5 +1,6 @@
 import { ArrowUp, CircleAlert, Clock, FileText, GitBranch, ImageIcon, Info, Pencil, SquareTerminal, TriangleAlert, Undo2 } from 'lucide-react'
-import { Fragment, memo, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { PermissionDecisionBody, SubagentInfo } from '@/host-sessions/protocol'
 import { isPendingPermission, type SessionView, type TodoItem, type TranscriptItem } from '@/host-sessions/reduce-events'
 import { quotesIn } from '@/host-sessions/quotes'
@@ -16,6 +17,7 @@ import { CopyAction } from './copy-action'
 import { plainHtml } from './copying'
 import { Markdown } from './markdown'
 import { PermissionCard } from './permission-card'
+import { AskDock } from './phone'
 import { usePicturePopup } from './picture-popup'
 import { useProvider } from './providers'
 import { Elapsed, Steps } from './steps'
@@ -30,7 +32,7 @@ function IconAction({ label, onClick, children, testId }: { label: string; onCli
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button size="icon" variant="ghost" className="size-6 text-muted-foreground" onClick={onClick} aria-label={label} data-testid={testId}>
+        <Button size="icon" variant="ghost" className="size-6 text-muted-foreground max-md:size-10" onClick={onClick} aria-label={label} data-testid={testId}>
           {children}
         </Button>
       </TooltipTrigger>
@@ -89,8 +91,8 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
   const { Mark } = useProvider()
   const said = useRef<HTMLDivElement>(null)
   return (
-    <div className={cn('group/answer relative flex max-w-[92%] gap-3 @md:max-w-[min(92%,calc(100%-2.75rem))]', fresh && 'enter-fade')} data-message={item.streaming ? undefined : item.key} data-testid="assistant-message">
-      <Mark className="mt-0.5 size-4" label={null} />
+    <div className={cn('group/answer relative flex gap-3 max-md:flex-col max-md:gap-0 md:max-w-[92%] @md:max-w-[min(92%,calc(100%-2.75rem))]', fresh && 'enter-fade')} data-message={item.streaming ? undefined : item.key} data-testid="assistant-message">
+      <Mark className="mt-0.5 size-4 max-md:hidden" label={null} />
       <div className="min-w-0 flex-1" ref={said} data-said>
         <NoFilesYet until={!item.streaming}>
           <Markdown text={item.text} />
@@ -98,8 +100,8 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
         {item.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 rounded-full bg-claude motion-safe:animate-pulse" aria-hidden />}
       </div>
       {!item.streaming && (
-        <div className="pointer-events-none absolute inset-y-0 left-full flex flex-col justify-end pl-1.5">
-          <CopyAction label="Copy message" what={() => ({ text: item.text, html: said.current ? plainHtml(said.current) : undefined })} className="pointer-events-auto sticky bottom-2 -ml-1 group-hover/answer:opacity-100" />
+        <div className="pointer-events-none absolute inset-y-0 left-full flex flex-col justify-end pl-1.5 max-md:static max-md:-mb-2 max-md:flex-row max-md:items-center max-md:justify-start max-md:gap-1 max-md:pl-0">
+          <CopyAction label="Copy message" what={() => ({ text: item.text, html: said.current ? plainHtml(said.current) : undefined })} className="pointer-events-auto sticky bottom-2 -ml-1 group-hover/answer:opacity-100 max-md:static max-md:-ml-3" />
           {/* a phone has no room for it: there, the line at the end of the turn says when */}
           {item.at && <When at={item.at} className="pointer-events-auto mb-0.5 hidden text-[11px] leading-4 text-muted-foreground @md:block" />}
         </div>
@@ -108,26 +110,33 @@ function Answer({ item, fresh }: { item: Extract<TranscriptItem, { type: 'assist
   )
 }
 
+/** What waits for an answer stands above the message box on a phone, and in the conversation once it has one. */
+function Asked({ docked, className, children }: { docked: boolean; className: string; children: ReactNode }) {
+  const dock = useContext(AskDock)
+  if (docked && dock) return createPortal(<div className="shrink-0">{children}</div>, dock)
+  return <div className={className}>{children}</div>
+}
+
 /** One thing in the chat. A long chat has hundreds, and only the ones that change are drawn again. */
 const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileUrl, onDecide, onRewind, onFork }: ItemProps) {
   const { features } = useProvider()
   switch (item.type) {
     case 'user':
       return (
-        <div className="group ml-auto flex max-w-[80%] items-start gap-1">
+        <div className="group ml-auto flex max-w-[80%] items-start gap-1 max-md:max-w-[88%] max-md:flex-col-reverse max-md:items-end max-md:gap-0">
           {item.uuid && idle && features.rewind && (
-            <span className="mt-1 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+            <span className="mt-1 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
               <IconAction label="Rewind files to before this message" onClick={() => onRewind?.(item.uuid!)} testId="rewind-button">
                 <Undo2 />
               </IconAction>
             </span>
           )}
           {/* one above the other where the message needs the width */}
-          <span className="flex shrink-0 flex-col items-end justify-between self-stretch @md:flex-row @md:gap-1">
+          <span className="flex shrink-0 flex-col items-end justify-between self-stretch max-md:flex-row max-md:items-center max-md:justify-end @md:flex-row @md:gap-1">
             {item.text && <CopyAction label="Copy message" what={() => ({ text: item.text })} className="group-hover:opacity-100 @md:mt-1 @md:self-start" />}
             {item.at && <When at={item.at} className="mr-1 text-[11px] leading-4 text-muted-foreground @md:mb-1" />}
           </span>
-          <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm', item.rewound && 'opacity-70')} data-message={item.key} data-testid="user-message">
+          <div className={cn('whitespace-pre-wrap rounded-2xl rounded-br-sm bg-secondary px-3.5 py-2 text-sm max-md:text-[15px]', item.rewound && 'opacity-70')} data-message={item.key} data-testid="user-message">
             {item.pictures && fileUrl ? (
               <SentPictures names={item.pictures} fileUrl={fileUrl} />
             ) : item.images ? (
@@ -154,13 +163,13 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
       return null
     case 'tool':
       return (
-        <div className={cn('ml-7 rounded-lg border bg-card px-3 py-2', fresh && 'enter-fade-up')}>
+        <div className={cn('rounded-lg md:ml-7 border bg-card px-3 py-2', fresh && 'enter-fade-up')}>
           <TodoList todos={item.input.todos as TodoItem[]} />
         </div>
       )
     case 'permission':
       return (
-        <div className={cn('ml-7', fresh && 'enter-pop')}>
+        <Asked docked={pending} className={cn('md:ml-7', fresh && 'enter-pop')}>
           <PermissionCard
             toolName={item.toolName}
             input={item.input}
@@ -174,7 +183,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             busy={busy}
             onDecide={(body) => onDecide?.(item.requestId, body)}
           />
-        </div>
+        </Asked>
       )
     case 'turn':
       return (
@@ -192,7 +201,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
             )}
           </span>
           {item.checkpoint && idle && features.fork && (
-            <span className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+            <span className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
               <IconAction label="Fork a new session from here" onClick={() => onFork?.(item.checkpoint!)} testId="fork-button">
                 <GitBranch />
               </IconAction>
@@ -203,7 +212,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
       )
     case 'error':
       return (
-        <div className={cn('ml-7 flex items-start gap-2 rounded-lg border border-level-error/40 bg-level-error/10 px-3 py-2 text-sm text-level-error', fresh && 'enter-fade-up')}>
+        <div className={cn('flex items-start gap-2 rounded-lg md:ml-7 border border-level-error/40 bg-level-error/10 px-3 py-2 text-sm text-level-error', fresh && 'enter-fade-up')}>
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           {item.message}
         </div>
@@ -211,7 +220,7 @@ const Item = memo(function Item({ item, fresh, idle, pending, busy, asker, fileU
     case 'notice': {
       const Icon = NOTICE_ICON[item.level]
       return (
-        <div className={cn('ml-7 flex items-start gap-2 text-xs', NOTICE_CLS[item.level], fresh && 'enter-fade')} data-testid="notice">
+        <div className={cn('flex items-start gap-2 text-xs md:ml-7', NOTICE_CLS[item.level], fresh && 'enter-fade')} data-testid="notice">
           <Icon className="mt-px size-3.5 shrink-0" />
           {item.text}
         </div>
@@ -339,7 +348,7 @@ export function Transcript({
             onClick={toMine}
             aria-label="Your last message"
             title="Your last message"
-            className="enter-pop flex h-fit items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs whitespace-nowrap text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent low:px-1.5"
+            className="enter-pop flex h-fit items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs whitespace-nowrap text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent max-md:h-11 max-md:px-4 max-md:text-sm low:px-1.5 max-md:low:px-3.5"
             data-testid="to-mine"
           >
             <ArrowUp className="size-3.5" />

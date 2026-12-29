@@ -3,6 +3,7 @@ import { ChevronDown, Eye, Hand, Paperclip, SquareTerminal, UserRound } from 'lu
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
+import { folderName } from '@/host-sessions/arrange'
 import { CLAUDE_MODES, modelLabel, TERMINAL_MODES, type HostMode, type ModeOption, type PickModelBody, type SlashCommandInfo, type TerminalAnswerBody, type TerminalSession, type TmuxWindow } from '@/host-sessions/protocol'
 import { sentTexts, type SessionView } from '@/host-sessions/reduce-events'
 import { useTranscript } from '@/host-sessions/use-host-session'
@@ -23,6 +24,7 @@ import { useProvider } from './providers'
 import { OneLine, SmallBox } from './split-view'
 import { ReplyTo } from './reply-to'
 import { barButton, currentModel, ModelMenu, ModelText, TerminalContext } from './session-controls'
+import { usePhone, usePhoneMenu } from './phone'
 import { PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { TerminalQuestion } from './terminal-question'
 import { Transcript } from './transcript'
@@ -58,7 +60,7 @@ function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake
           )}
           <li>{outlivesSparkMan ? 'A restart of SparkMan doesn’t interrupt it here.' : 'Here, a restart of SparkMan interrupts it. In tmux it doesn’t.'}</li>
         </ul>
-        <DialogFooter>
+        <DialogFooter className="max-md:[&>button]:h-11">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
@@ -214,16 +216,17 @@ export function Place({ tmux, profile, cwd, also = false }: { tmux?: TmuxWindow;
     ...(profile ? [['Profile', profile]] : []),
     ['Folder', cwd],
   ]
+  const phone = usePhone()
   return (
-    <Popover>
+    <Popover modal={phone}>
       <PopoverTrigger asChild>
-        <button type="button" className={cn(barButton, '@roomy:shrink')} aria-label="Where it runs">
+        <button type="button" className={cn(barButton, 'max-md:min-w-11 max-md:justify-center @roomy:shrink')} aria-label="Where it runs">
           {tmux ? <SquareTerminal className="size-4 shrink-0" /> : <Eye className="size-4 shrink-0" />}
           <span className="hidden truncate text-foreground @roomy:inline">{tmux ? `tmux ${tmux.session}` : 'Watching a terminal'}</span>
           <ChevronDown className="hidden size-3.5 shrink-0 @roomy:block" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={12} className="w-80 max-w-[calc(100vw-1.5rem)]">
+      <PopoverContent align="start" collisionPadding={12} className="phone-sheet w-80 max-w-[calc(100vw-1.5rem)] max-md:[--sheet-x:1rem]">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           {facts.map(([k, v]) => (
             <div key={k} className="contents">
@@ -357,6 +360,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
   const past = <PastSubagents agents={agents} onOpen={setAgentId} />
+  usePhoneMenu({ line: [folderName(session.cwd), session.tmux ? `tmux ${session.tmux.session}` : 'in a terminal'].join(' · '), actions: [] })
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="terminal-panel">
@@ -382,10 +386,11 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
 }
 
 /** Go on with a SparkMan session in a terminal: in tmux from here, or by hand. */
-export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sessionId: string; view: SessionView; tmux?: TmuxWindow; /** here it has SparkMan's tools and nothing else */ lookupOnly?: boolean }) {
+export function ToTerminal({ sessionId, view, tmux, lookupOnly = false, menu }: { /** it opens from elsewhere, and has no button here */ menu?: { open: boolean; onOpenChange: (open: boolean) => void }; sessionId: string; view: SessionView; tmux?: TmuxWindow; /** here it has SparkMan's tools and nothing else */ lookupOnly?: boolean }) {
   const { api, id, name } = useProvider()
   const qc = useQueryClient()
-  const [open, setOpen] = useState(false)
+  const [own, setOwn] = useState(false)
+  const { open, onOpenChange: setOpen } = menu ?? { open: own, onOpenChange: setOwn }
   const command = useQuery({ queryKey: [id, sessionId, 'terminal', view.profile], queryFn: () => api.terminalCommand(sessionId), enabled: open && view.state !== 'running', retry: false })
   const move = useMutation({
     mutationFn: () => api.toTerminal(sessionId),
@@ -399,10 +404,12 @@ export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sess
   const working = view.state === 'running'
   return (
     <>
-      <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(true)}>
-        <SquareTerminal />
-        {tmux ? 'Back to tmux' : 'To tmux'}
-      </Button>
+      {!menu && (
+        <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(true)}>
+          <SquareTerminal />
+          {tmux ? 'Back to tmux' : 'To tmux'}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -421,7 +428,7 @@ export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sess
               </div>
             </>
           )}
-          <DialogFooter>
+          <DialogFooter className="max-md:[&>button]:h-11">
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
@@ -437,10 +444,10 @@ export function ToTerminal({ sessionId, view, tmux, lookupOnly = false }: { sess
 }
 
 /** Codex and omp: opens the session in a tmux window as well. It stays here, and both show the same. */
-export function OpenInTmux({ sessionId }: { sessionId: string }) {
+export function useOpenInTmux(sessionId: string) {
   const { api, id } = useProvider()
   const qc = useQueryClient()
-  const open = useMutation({
+  return useMutation({
     mutationFn: () => api.openWindow(sessionId),
     onSuccess: async (to) => {
       toast.success(`Open in tmux ${to.session} as well`)
@@ -448,6 +455,10 @@ export function OpenInTmux({ sessionId }: { sessionId: string }) {
     },
     onError,
   })
+}
+
+export function OpenInTmux({ sessionId }: { sessionId: string }) {
+  const open = useOpenInTmux(sessionId)
   return (
     <Button size="sm" variant="outline" className="h-7" onClick={() => open.mutate()} disabled={open.isPending}>
       <SquareTerminal />

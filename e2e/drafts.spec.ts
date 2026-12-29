@@ -152,7 +152,11 @@ test.describe('on a phone', () => {
     }
     await page.goto(`/claude?session=${id}`)
     await boxOf(page).fill('from the phone')
-    await menu('Logs')
+    // from inside a conversation, the search leads to the other pages
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('menuitem', { name: /Search SparkMan/ }).click()
+    await page.getByRole('option', { name: 'Logs' }).first().click()
+    await expect(page).toHaveURL(/\/logs/)
     await menu('SparkCode')
     await expect(boxOf(page)).toHaveValue('from the phone')
     // its keyboard stays away until somebody taps the box

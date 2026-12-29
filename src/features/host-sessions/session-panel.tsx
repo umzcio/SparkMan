@@ -308,13 +308,13 @@ export function SessionPanel({ open, onOpenChange, sessionId, view, caps }: { op
   const running = view.tasks.filter((t) => t.status === 'running').length
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-md">
+      <SheetContent className="w-full gap-0 max-md:w-full! max-md:max-w-none! sm:max-w-md max-md:[&>[data-slot=sheet-close]]:top-1.5 max-md:[&>[data-slot=sheet-close]]:right-1.5 max-md:[&>[data-slot=sheet-close]]:size-11">
         <SheetHeader>
           <SheetTitle>Session details</SheetTitle>
           <SheetDescription>What this {name} session can see and do.</SheetDescription>
         </SheetHeader>
         <Tabs defaultValue="overview" className="min-h-0 flex-1 px-4 pb-4">
-          <TabsList className="w-full">
+          <TabsList className="w-full max-md:h-12!">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             {features.mcp && <TabsTrigger value="mcp">MCP</TabsTrigger>}
             <TabsTrigger value="skills">Skills</TabsTrigger>

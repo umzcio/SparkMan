@@ -7,6 +7,7 @@ import { ago, arrange, grouped, type AgentId, type Group, type Row, type SortBy 
 import type { ListView } from '@/host-sessions/list-view'
 import { MAX_TITLE, type HostInfo } from '@/host-sessions/protocol'
 import { cn } from '@/lib/utils'
+import { usePhone } from './phone'
 import { PointMenu, type Point } from './point-menu'
 import { useProfilesOf } from './profile-picker'
 import { CLAUDE, providerOf } from './providers'
@@ -75,7 +76,7 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
   const { active } = useShown()
   const needs = row.state === 'needs'
   const box = cn(
-    'grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-muted/50',
+    'grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-muted/50 max-md:gap-x-3 max-md:rounded-xl max-md:px-2.5 max-md:py-2.5',
     look(row.id),
     needs && (row.id === active ? 'bg-level-warn/15 hover:bg-level-warn/15' : 'bg-level-warn/[0.07] hover:bg-level-warn/15'),
     row.hidden && row.state === 'recent' && 'opacity-55',
@@ -86,7 +87,7 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
       {name}
       <Meta row={row} now={now} />
       {/* as high without a text: that of a terminal comes a moment later */}
-      <span className="col-span-2 col-start-2 mt-0.5 flex h-4.5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <span className="col-span-2 col-start-2 mt-0.5 flex h-4.5 min-w-0 items-center gap-2 text-xs max-md:text-[13px] text-muted-foreground">
         <span className={cn('min-w-0 flex-1 truncate', needs && 'text-level-warn')}>{row.line?.text ?? (row.where === 'here' && 'Nothing said yet')}</span>
         {login && <span className="max-w-28 shrink-0 truncate rounded-[5px] border px-1.5 text-[11px] leading-4">{login}</span>}
       </span>
@@ -102,7 +103,7 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
       title={row.cwd}
       className={cn(box, 'active:scale-[0.99] pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]')}
     >
-      {parts(<span className={cn('truncate text-sm', row.unread && row.state === 'recent' && 'font-semibold')}>{title}</span>)}
+      {parts(<span className={cn('truncate text-sm max-md:text-base', row.unread && row.state === 'recent' && 'font-semibold')}>{title}</span>)}
     </button>
   )
 }
@@ -110,11 +111,77 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
 const SORT_NAMES: Record<SortBy, string> = { project: 'By project', host: 'By host', time: 'By time' }
 const SORT_ICONS: Record<SortBy, typeof Folder> = { project: Folder, host: Server, time: Clock3 }
 
-/** Which agents are in the list, and in what order it is. */
-function ListControls({ view, agents, groups, onView }: { view: ListView; /** those there are on this host */ agents: AgentId[]; /** the keys of what can be folded up */ groups: string[]; onView: (view: Partial<ListView>) => void }) {
-  const chosen = view.agents.filter((a) => agents.includes(a))
+interface ListControlsProps {
+  view: ListView
+  /** those there are on this host */
+  agents: AgentId[]
+  /** the keys of what can be folded up */
+  groups: string[]
+  onView: (view: Partial<ListView>) => void
+}
+
+/** In what order the list is; on a phone it is beside the search. */
+function SortMenu({ view, agents, groups, onView }: ListControlsProps) {
+  const phone = usePhone()
   const Icon = SORT_ICONS[view.sort]
   const open = groups.filter((k) => !view.closed.includes(k))
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={cn('flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted/60 aria-expanded:text-foreground', phone && 'h-11 shrink-0 gap-1 rounded-xl px-3')} title="How the list is sorted">
+        <Icon className={cn('size-3.5', phone && 'size-4.5')} />
+        <span className={cn(phone && 'sr-only')}>{SORT_NAMES[view.sort]}</span>
+        <ChevronDown className="size-3" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="phone-sheet w-52">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Sort the list</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={view.sort} onValueChange={(v) => onView({ sort: v as SortBy })}>
+          {(Object.keys(SORT_NAMES) as SortBy[]).map((s) => {
+            const Of = SORT_ICONS[s]
+            return (
+              <DropdownMenuRadioItem key={s} value={s}>
+                <Of />
+                {SORT_NAMES[s]}
+              </DropdownMenuRadioItem>
+            )
+          })}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+          <ArrowDownUp className="size-3" />
+          What needs you stays on top
+        </DropdownMenuLabel>
+        {groups.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={open.length === 0} onSelect={() => onView({ closed: [...view.closed, ...open] })}>
+              <ChevronsDownUp />
+              Collapse all
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={open.length === groups.length} onSelect={() => onView({ closed: view.closed.filter((k) => !groups.includes(k)) })}>
+              <ChevronsUpDown />
+              Expand all
+            </DropdownMenuItem>
+          </>
+        )}
+        {/* a row of its own for this would move the list under the finger */}
+        {phone && view.agents.some((a) => agents.includes(a)) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onView({ agents: [] })}>
+              <Bot />
+              Show all agents
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Which agents are in the list, and in what order it is. */
+function ListControls({ view, agents, groups, onView }: ListControlsProps) {
+  const phone = usePhone()
+  const chosen = view.agents.filter((a) => agents.includes(a))
   return (
     <div className="mx-2 mb-1 flex shrink-0 flex-col gap-0.5">
       {agents.length > 1 && (
@@ -130,60 +197,24 @@ function ListControls({ view, agents, groups, onView }: { view: ListView; /** th
                 aria-label={name}
                 title={on ? `${name}: click to take it out` : chosen.length > 0 ? `${name} as well` : `Only ${name}`}
                 onClick={() => onView({ agents: on ? chosen.filter((x) => x !== a) : [...chosen, a] })}
-                className={cn('grid h-8 flex-1 place-items-center rounded-lg transition-[background-color,opacity] duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-md:h-10', on ? 'bg-secondary hover:bg-secondary' : chosen.length > 0 && 'opacity-45 hover:opacity-100')}
+                className={cn('grid h-8 flex-1 place-items-center rounded-lg transition-[background-color,opacity] duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11', on ? 'bg-secondary hover:bg-secondary' : chosen.length > 0 && 'opacity-45 hover:opacity-100')}
               >
-                <Mark className="size-4" label={null} />
+                <Mark className="size-4 max-md:size-5" label={null} />
               </button>
             )
           })}
         </div>
       )}
-      <div className="flex items-center text-xs text-muted-foreground">
-        <DropdownMenu>
-          <DropdownMenuTrigger className="flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted/60 aria-expanded:text-foreground max-md:h-9" title="How the list is sorted">
-            <Icon className="size-3.5" />
-            {SORT_NAMES[view.sort]}
-            <ChevronDown className="size-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52">
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Sort the list</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={view.sort} onValueChange={(v) => onView({ sort: v as SortBy })}>
-              {(Object.keys(SORT_NAMES) as SortBy[]).map((s) => {
-                const Of = SORT_ICONS[s]
-                return (
-                  <DropdownMenuRadioItem key={s} value={s}>
-                    <Of />
-                    {SORT_NAMES[s]}
-                  </DropdownMenuRadioItem>
-                )
-              })}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-              <ArrowDownUp className="size-3" />
-              What needs you stays on top
-            </DropdownMenuLabel>
-            {groups.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem disabled={open.length === 0} onSelect={() => onView({ closed: [...view.closed, ...open] })}>
-                  <ChevronsDownUp />
-                  Collapse all
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={open.length === groups.length} onSelect={() => onView({ closed: view.closed.filter((k) => !groups.includes(k)) })}>
-                  <ChevronsUpDown />
-                  Expand all
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {chosen.length > 0 && (
-          <button type="button" className="ml-auto rounded-md px-2 py-1 transition-colors duration-150 hover:text-foreground" onClick={() => onView({ agents: [] })}>
-            Show all
-          </button>
-        )}
-      </div>
+      {!phone && (
+        <div className="flex items-center text-xs text-muted-foreground">
+          <SortMenu {...{ view, agents, groups, onView }} />
+          {chosen.length > 0 && (
+            <button type="button" className="ml-auto rounded-md px-2 py-1 transition-colors duration-150 hover:text-foreground" onClick={() => onView({ agents: [] })}>
+              Show all
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -256,7 +287,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
             title={key.startsWith('/') ? key : undefined}
             onClick={() => onView({ closed: closed ? view.closed.filter((k) => k !== key) : [...view.closed, key] })}
             className={cn(
-              'group/fold flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-150 outline-none enabled:hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring max-md:h-10',
+              'group/fold flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-150 outline-none enabled:hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:px-2.5 max-md:text-[13px]',
               look.warn ? 'text-level-warn' : 'text-muted-foreground enabled:hover:text-foreground',
               // what is open beside the list is in here
               closed && !look.warn && list.some((r) => shown.includes(r.id)) && 'text-foreground',
@@ -295,29 +326,34 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
     )
   }
   const first = [...needs, ...pinned, ...working, ...(groups[0]?.rows ?? [])][0]
+  const phone = usePhone()
+  const controls = { view, agents, onView, groups: [...(needs.length > 0 ? ['needs'] : []), ...(pinned.length > 0 ? ['pinned'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.map((g) => g.key)] }
   const icon = view.sort === 'time' ? undefined : view.sort === 'host' && host ? <HostMark os={host.os} state={hostState} /> : <Folder className="size-3" />
   return (
     <>
-      <div className="relative mx-2 mt-2 mb-1 shrink-0">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="search"
-          value={find}
-          onChange={(e) => setFind(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setFind('')
-            if (e.key === 'Enter' && finding && first) onSelect(first.id)
-          }}
-          placeholder="Find a session…"
-          aria-label="Find a session"
-          autoComplete="off"
-          className="h-8 w-full rounded-lg bg-foreground/[0.045] pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:h-10 max-md:text-base"
-        />
+      <div className="mx-2 mt-2 mb-1 flex shrink-0 gap-1">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setFind('')
+              if (e.key === 'Enter' && finding && first) onSelect(first.id)
+            }}
+            placeholder="Find a session…"
+            aria-label="Find a session"
+            autoComplete="off"
+            className="h-8 w-full rounded-lg bg-foreground/[0.045] pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:rounded-xl max-md:text-base"
+          />
+        </div>
+        {phone && <SortMenu {...controls} />}
       </div>
-      <ListControls view={view} agents={agents} groups={[...(needs.length > 0 ? ['needs'] : []), ...(pinned.length > 0 ? ['pinned'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.map((g) => g.key)]} onView={onView} />
+      <ListControls {...controls} />
       <motion.div
         layoutScroll
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
         data-testid="sessions"
         onContextMenu={onContextMenu}
         onPointerDown={onPointerDown}
@@ -341,7 +377,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
         </LayoutGroup>
         {!first && <p className="enter-fade px-2 py-6 text-center text-sm text-muted-foreground">{finding ? 'No session says that.' : 'No sessions yet.'}</p>}
         {!finding && (older > 0 || all || away > 0) && (
-          <div className="flex justify-center gap-4 pt-2.5 text-xs text-muted-foreground [&_button]:rounded-sm [&_button]:py-1 [&_button]:transition-colors [&_button:hover]:text-foreground">
+          <div className="flex justify-center gap-4 pt-2.5 text-xs text-muted-foreground [&_button]:rounded-sm [&_button]:py-1 max-md:text-sm max-md:[&_button]:min-h-11 max-md:[&_button]:px-2 [&_button]:transition-colors [&_button:hover]:text-foreground">
             {(older > 0 || all) && (
               <button type="button" onClick={() => setAll(!all)}>
                 {all ? 'Show fewer' : `Show ${older} older`}

@@ -78,7 +78,7 @@ export function PastPanel({ session }: { session: PastSession }) {
                 </p>
                 <PastSubagents agents={agents} onOpen={setAgentId} />
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:[&>button]:h-11">
                 <Button variant="outline" onClick={() => tmux.mutate()} disabled={busy}>
                   <SquareTerminal />
                   {tmux.isPending ? 'Starting…' : 'Resume in tmux'}

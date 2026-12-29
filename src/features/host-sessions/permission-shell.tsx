@@ -39,7 +39,8 @@ export function Shell({ icon, title, pending, resolution, labels, children, acti
       {children}
       <div className="collapsible" data-open={pending} inert={!pending}>
         <div>
-          <div className="flex flex-wrap gap-2 pt-2">{actions}</div>
+          {/* on a phone: the first across all of it, the others two by two */}
+          <div className="flex flex-wrap gap-2 pt-2 max-md:grid max-md:grid-cols-2 max-md:[&>button]:h-auto max-md:[&>button]:min-h-12 max-md:[&>button]:rounded-xl max-md:[&>button]:text-[15px] max-md:[&>button]:whitespace-normal max-md:[&>button:first-child]:col-span-2 max-md:[&>button:last-child:nth-child(even)]:col-span-2 max-md:[&>p]:col-span-2">{actions}</div>
         </div>
       </div>
     </div>

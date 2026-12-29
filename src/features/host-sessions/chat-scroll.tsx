@@ -104,7 +104,7 @@ export function ChatScroll({ latest, sent = 0, children }: { /** changes with ev
         <button
           type="button"
           onClick={toEnd}
-          className="enter-pop absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent"
+          className="enter-pop absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-md transition-colors duration-150 hover:bg-accent max-md:h-11 max-md:px-4 max-md:text-sm"
           data-testid="to-latest"
         >
           <ArrowDown className="size-3.5" />

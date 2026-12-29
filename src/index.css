@@ -419,3 +419,85 @@
   cursor: grabbing !important;
   user-select: none;
 }
+
+/* On a phone, what a button opens comes up from the bottom edge, as wide as the screen and with rows for a thumb. The
+   popup keeps its place in the page's order and its keys; only where and how large it is changes. */
+@media (width < 48rem) {
+  [data-radix-popper-content-wrapper]:has(> .phone-sheet) {
+    position: fixed !important;
+    inset: auto 0 0 !important;
+    min-width: 0 !important;
+    transform: none !important;
+    /* it would keep what covers the page inside the sheet */
+    will-change: auto !important;
+  }
+  /* a tap beside it ends here, and not on what is below */
+  [data-radix-popper-content-wrapper]:has(> .phone-sheet)::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: auto;
+    background: rgb(0 0 0 / 0.55);
+    animation: scrim-in 240ms ease-out both;
+  }
+  [data-radix-popper-content-wrapper]:has(> .phone-sheet[data-state='closed'])::before {
+    animation: scrim-out 140ms ease-in both;
+  }
+  .phone-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 80dvh !important;
+    overflow-y: auto !important;
+    translate: none !important;
+    padding: 0.75rem var(--sheet-x, 0.5rem) calc(1.25rem + env(safe-area-inset-bottom)) !important;
+    border-radius: 1.375rem 1.375rem 0 0 !important;
+    box-shadow: none !important;
+    animation: sheet-up 240ms var(--ease-out-strong) both !important;
+  }
+  .phone-sheet[data-state='closed'] {
+    animation: sheet-down 140ms ease-in both !important;
+  }
+  .phone-sheet :is([role='menuitem'], [role='menuitemradio'], [role='option'], [role='radiogroup'] > button) {
+    min-height: 3rem;
+    font-size: 1rem;
+  }
+  /* smaller letters, and an iPhone zooms in on the field */
+  .phone-sheet input {
+    font-size: 1rem !important;
+  }
+  .phone-sheet [role='radiogroup'] > button .text-sm {
+    font-size: 1rem;
+  }
+  .phone-sheet [data-slot='input-group'] {
+    height: 2.75rem !important;
+  }
+  .phone-sheet [role='option'] {
+    padding-block: 0.625rem;
+  }
+}
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-sheet {
+    animation-duration: 1ms !important;
+  }
+}

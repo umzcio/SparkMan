@@ -128,7 +128,7 @@ const PLUGINS = { remarkPlugins: [remarkGfm], rehypePlugins: [markPaths] }
 /** Drawn again only when the text changes: that is most of the work in a long chat. */
 export const Markdown = memo(function Markdown({ text, document = false }: { text: string; document?: boolean }) {
   return (
-    <div className="text-sm">
+    <div className="text-sm max-md:text-[15px]">
       <Source value={text}>
         <ReactMarkdown {...PLUGINS} components={document ? inDocument : components}>
           {text}

@@ -394,6 +394,11 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- SparkCode has a **layout for phones**. One row stands above the list and above a conversation, instead of three, and the
+  conversation has the whole width. What an agent asks stands **right above the message box**, with large buttons. The empty
+  message box is one line and grows when you tap it. Model, mode, login, context and plan usage open from the bottom edge.
+  Prompts, *New session*, tmux, the session's details, its login, *Rename* and the search are behind the three dots at the
+  top. On an iPhone the top row, the message box and the row below it stay in view above the keyboard.
 - Benchmarks: a full suite no longer waits for GPU load that came from its **own project**. It still wants 15 quiet minutes on
   a node, but time in which launchers of the same project ran there doesn't count, nor does the load of the project's
   finished jobs. All other load counts as before. Launchers have a **Project** for this (`project` in the API; without one,

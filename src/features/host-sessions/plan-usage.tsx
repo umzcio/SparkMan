@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { limitsOf } from '@/host-sessions/limits'
 import type { PlanOfLogin, PlanUsage as Usage } from '@/host-sessions/protocol'
 import { cn } from '@/lib/utils'
+import { usePhone } from './phone'
 import type { AgentProvider } from './providers'
 import { Ring } from './ring'
 
@@ -102,6 +103,7 @@ export interface PlanOwner {
 export function PlanUsage({ providers, owner, className }: { providers: AgentProvider[]; owner: PlanOwner; className?: string }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const phone = usePhone()
   const withPlans = providers.filter((p) => p.features.planUsage)
   const plans = useQueries({ queries: withPlans.map(plansQuery) })
   // while somebody looks at it, it isn't one from minutes ago
@@ -130,11 +132,11 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
   const its = own.provider.id === owner.provider.id
   const marks = its && own.plans.length > 1
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen} modal={phone}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground tabular-nums transition-colors duration-150 hover:bg-secondary aria-expanded:bg-secondary', className)}
+          className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground tabular-nums max-md:h-11 transition-colors duration-150 hover:bg-secondary aria-expanded:bg-secondary', className)}
           title={`Plan usage of ${own.provider.name}`}
           aria-label={fullest && current ? `Plan usage of ${current.profile}: ${Math.round(fullest.utilization)}%, ${nameOf(fullest)}` : 'Plan usage'}
           data-testid="plan-ring"
@@ -143,7 +145,7 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
           {fullest ? <LimitText limit={fullest} className="hidden sm:inline" /> : <Ring pct={0} color={strokeOf(0)} className="size-4.5" />}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={12} className="max-h-(--radix-popover-content-available-height) w-84 max-w-[calc(100vw-1.5rem)] gap-0 overflow-y-auto px-4 pt-1 pb-3.5" aria-label="Plan usage" data-testid="plan-table">
+      <PopoverContent align="end" collisionPadding={12} className="phone-sheet max-md:[--sheet-x:1rem] max-h-(--radix-popover-content-available-height) w-84 max-w-[calc(100vw-1.5rem)] gap-0 overflow-y-auto px-4 pt-1 pb-3.5" aria-label="Plan usage" data-testid="plan-table">
         <table className="w-full text-sm tabular-nums">
           <thead>
             <tr className="text-xs text-muted-foreground">

@@ -43,9 +43,15 @@ test('a time never covers a message, nor the button that copies it', async ({ pa
       continue
     }
     const [said, at, copy, chat] = await Promise.all([answer.locator('[data-said]'), time, answer.getByRole('button', { name: 'Copy message' }), page.getByTestId('chat-scroll')].map(async (l) => (await l.boundingBox())!))
-    expect(at.x).toBeGreaterThanOrEqual(said.x + said.width)
     expect(at.x + at.width).toBeLessThanOrEqual(chat.x + chat.width)
-    expect(copy.y + copy.height).toBeLessThanOrEqual(at.y + 1)
+    if (width < 768) {
+      // below what was said, one after the other
+      expect(Math.min(at.y, copy.y)).toBeGreaterThanOrEqual(said.y + said.height)
+      expect(at.x).toBeGreaterThanOrEqual(copy.x + copy.width)
+    } else {
+      expect(at.x).toBeGreaterThanOrEqual(said.x + said.width)
+      expect(copy.y + copy.height).toBeLessThanOrEqual(at.y + 1)
+    }
     expect(await page.getByTestId('chat-scroll').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
   }
 })

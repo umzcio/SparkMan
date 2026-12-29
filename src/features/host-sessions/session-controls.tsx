@@ -10,14 +10,15 @@ import { formatCompact } from '@/lib/format'
 import { useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import { effortName, LevelPicker, levelOf, ModelList } from './model-picker'
+import { usePhone } from './phone'
 import { useProvider } from './providers'
 import { Ring } from './ring'
 
 /** One of the small buttons in the row below the message box. */
-export const barButton = 'inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60'
+export const barButton = 'inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors max-md:h-11 duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60'
 
 /** The same for a list to choose from. */
-export const barSelect = 'border-0 bg-transparent px-2 text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[size=sm]:h-8 data-[size=sm]:rounded-lg dark:bg-transparent dark:hover:bg-muted/60'
+export const barSelect = 'border-0 bg-transparent px-2 text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[size=sm]:h-8 max-md:data-[size=sm]:h-11 data-[size=sm]:rounded-lg dark:bg-transparent dark:hover:bg-muted/60'
 
 const same = (a: ModelOption, b: ModelOption) => a.resolved !== undefined && a.resolved === b.resolved
 
@@ -38,7 +39,7 @@ function byAge(models: ModelOption[]): { now: ModelOption[]; older: ModelOption[
 /** Model and effort, where they can't be changed. */
 export function ModelText({ label, effort }: { label: string; effort: string | null }) {
   return (
-    <span className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground" data-testid="model-text">
+    <span className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground max-md:h-11" data-testid="model-text">
       <span className="truncate text-foreground">{label}</span>
       {effort && <span>{effortName(effort)}</span>}
     </span>
@@ -69,6 +70,7 @@ export function ModelMenu({
 }) {
   const [open, setOpen] = useState(false)
   const coarse = useCoarsePointer()
+  const phone = usePhone()
   /** they are served here */
   const own = models?.some((m) => m.from) ?? false
   const level = current?.from ? levelOf(current, effort) : effort
@@ -97,7 +99,7 @@ export function ModelMenu({
     </button>
   )
   return (
-    <Popover open={open} onOpenChange={setOpen} modal={modal}>
+    <Popover open={open} onOpenChange={setOpen} modal={modal || phone}>
       <PopoverTrigger asChild>
         <button type="button" className={cn(barButton, own && 'shrink', busy && 'animate-pulse')} aria-label="Model and effort" data-testid="model-menu" disabled={disabled !== undefined} title={disabled}>
           <span className="truncate text-foreground">{label}</span>
@@ -105,7 +107,7 @@ export function ModelMenu({
           <ChevronDown className="size-3.5 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={12} className={cn('max-w-[calc(100vw-1.5rem)] gap-0 p-1.5', own ? 'max-h-(--radix-popover-content-available-height) w-96' : 'w-80')} data-testid="model-choices" onOpenAutoFocus={(e) => own && coarse && e.preventDefault()}>
+      <PopoverContent align="end" collisionPadding={12} className={cn('phone-sheet max-w-[calc(100vw-1.5rem)] gap-0 p-1.5', own ? 'max-h-(--radix-popover-content-available-height) w-96' : 'w-80')} data-testid="model-choices" onOpenAutoFocus={(e) => own && coarse && e.preventDefault()}>
         {!models?.length ? (
           <p className="px-2.5 py-2 text-sm text-muted-foreground">{problem ?? (models ? 'The host didn’t say which models there are.' : 'Looking up the models…')}</p>
         ) : own ? (
@@ -136,8 +138,8 @@ export function ModelMenu({
           </div>
         )}
         {thinking && (
-          <div className="mt-1.5 flex shrink-0 items-center justify-between gap-3 border-t px-2.5 pt-2.5 pb-1.5">
-            <Label htmlFor="show-thinking" className="text-sm font-normal">
+          <div className="mt-1.5 flex shrink-0 items-center justify-between gap-3 border-t px-2.5 pt-2.5 pb-1.5 max-md:py-1">
+            <Label htmlFor="show-thinking" className="text-sm font-normal max-md:min-h-11 max-md:flex-1 max-md:text-base">
               Show thinking
             </Label>
             <Switch id="show-thinking" size="sm" checked={thinking.on} disabled={thinking.busy} onCheckedChange={thinking.onChange} />
@@ -204,15 +206,16 @@ function ContextBreakdown({ usage }: { usage: ContextUsage }) {
 
 /** The ring with what is behind it. */
 function ContextButton({ pct, label, children }: { pct: number; label: string; children: ReactNode }) {
+  const phone = usePhone()
   return (
-    <Popover>
+    <Popover modal={phone}>
       <PopoverTrigger asChild>
         <button type="button" className={cn(barButton, 'tabular-nums')} aria-label="Context usage" data-testid="context-meter">
           <Ring pct={pct} color={contextStroke(pct)} />
           {label}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={12} className="w-80 max-w-[calc(100vw-1.5rem)]">
+      <PopoverContent align="end" collisionPadding={12} className="phone-sheet w-80 max-w-[calc(100vw-1.5rem)] max-md:[--sheet-x:1rem]">
         {children}
       </PopoverContent>
     </Popover>

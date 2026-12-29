@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { TOUCH } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import type { MessageBox } from './message-box'
+import { usePhone } from './phone'
 
 const KEYS = 9
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -130,10 +131,12 @@ export function NewPrompt({ text, onClose }: { text: string; onClose: () => void
 }
 
 /** Texts one writes often: a click, or a key, puts them into the message box. */
-export function Prompts({ box, inDialog = false, off = false }: { box: MessageBox | null; /** among the buttons of a message box there */ inDialog?: boolean; /** such a dialog is open, and has the keys */ off?: boolean }) {
+export function Prompts({ box, inDialog = false, off = false, menu }: { box: MessageBox | null; /** it opens from elsewhere, and has no button here */ menu?: { open: boolean; onOpenChange: (open: boolean) => void }; /** among the buttons of a message box there */ inDialog?: boolean; /** such a dialog is open, and has the keys */ off?: boolean }) {
   const qc = useQueryClient()
   const { data: all } = usePrompts()
-  const [open, setOpen] = useState(false)
+  const [own, setOwn] = useState(false)
+  const { open, onOpenChange: setOpen } = menu ?? { open: own, onOpenChange: setOwn }
+  const phone = usePhone()
   const [draft, setDraft] = useState<Draft | null>(null)
   // the box gets the keyboard then, not the button that opened the list
   const picked = useRef(false)
@@ -154,7 +157,7 @@ export function Prompts({ box, inDialog = false, off = false }: { box: MessageBo
   onKey.current = (e) => {
     const key = promptKey(e)
     if (key === null || !all || draft || off) return
-    if (key === 'P') setOpen((now) => !now)
+    if (key === 'P') setOpen(!open)
     else if (all[key - 1]) pick(all[key - 1])
     else return
     e.preventDefault()
@@ -169,9 +172,9 @@ export function Prompts({ box, inDialog = false, off = false }: { box: MessageBo
   const written = open ? (box?.text().trim() ?? '') : ''
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen} modal={inDialog}>
+      <Popover open={open} onOpenChange={setOpen} modal={inDialog || phone}>
         <PopoverTrigger asChild>
-          <Button type="button" size={inDialog ? 'icon' : 'sm'} variant={inDialog ? 'ghost' : 'outline'} className={cn(inDialog && 'rounded-lg')} aria-label="Prompts" title={`Prompts (${keyName('P')})`}>
+          <Button type="button" size={inDialog ? 'icon' : 'sm'} variant={inDialog ? 'ghost' : 'outline'} className={cn(inDialog && 'rounded-lg', menu && 'hidden')} aria-label="Prompts" title={`Prompts (${keyName('P')})`}>
             <MessageSquareText />
             {!inDialog && <span className="hidden sm:inline">Prompts</span>}
           </Button>
@@ -179,7 +182,7 @@ export function Prompts({ box, inDialog = false, off = false }: { box: MessageBo
         <PopoverContent
           align={inDialog ? 'start' : 'end'}
           collisionPadding={12}
-          className="w-[26rem] max-w-[calc(100vw-1.5rem)] gap-0 p-0"
+          className="phone-sheet w-[26rem] max-w-[calc(100vw-1.5rem)] gap-0 p-0"
           onOpenAutoFocus={(e) => {
             picked.current = false
             // on a phone the keyboard would cover the list
@@ -204,7 +207,7 @@ export function Prompts({ box, inDialog = false, off = false }: { box: MessageBo
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="size-8 shrink-0 text-muted-foreground"
+                        className="size-8 shrink-0 text-muted-foreground max-md:size-11"
                         aria-label={`Edit ${p.title}`}
                         title="Edit"
                         onClick={(e) => {
@@ -220,7 +223,7 @@ export function Prompts({ box, inDialog = false, off = false }: { box: MessageBo
               )}
             </CommandList>
           </Command>
-          <div className="flex flex-wrap gap-1 border-t p-1.5">
+          <div className="flex flex-wrap gap-1 border-t p-1.5 max-md:[&>button]:h-11 max-md:[&>button]:text-[15px]">
             <Button size="sm" variant="ghost" onClick={() => edit({ text: '' })}>
               <Plus />
               New prompt

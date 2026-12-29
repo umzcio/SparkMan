@@ -9,6 +9,7 @@ import { formatBytes } from '@/lib/format'
 import { useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import { useMessageBox } from './message-box'
+import { usePhone } from './phone'
 import { useProvider } from './providers'
 import { SmallBox } from './split-view'
 import type { Attachments } from './use-attachments'
@@ -116,6 +117,11 @@ export function Composer({
   const touch = useCoarsePointer()
   const first = inFront && !touch
   const small = useContext(SmallBox)
+  const phone = usePhone()
+  /** somebody is at the box, or was a moment ago: what they tap next must not move away under the finger */
+  const [writing, setWriting] = useState(false)
+  const leaving = useRef(0)
+  useEffect(() => () => window.clearTimeout(leaving.current), [])
   const { name, accent } = useProvider()
   const { text } = useDraft(sessionId)
   const setText = (next: string) => changeDraft(sessionId, () => ({ text: next }))
@@ -223,8 +229,10 @@ export function Composer({
   }
 
   const empty = !text.trim() && items.length === 0
+  /** on a phone, the empty box is one line until somebody taps it */
+  const slim = phone && !small && !writing && text === '' && items.length === 0
   return (
-    <div className="relative px-2 pb-1.5 md:px-4 md:pb-2" data-box={small ? 'small' : 'full'}>
+    <div className="relative px-2 pb-1.5 md:px-4 md:pb-2" data-box={small ? 'small' : slim ? 'slim' : 'full'}>
       {menuOpen && (
         <ul
           role="listbox"
@@ -263,17 +271,17 @@ export function Composer({
               setText(suggestion)
               box.current?.focus()
             }}
-            className="enter-fade inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:border-claude/50 hover:text-foreground"
+            className="enter-fade inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:border-claude/50 hover:text-foreground max-md:h-11 max-md:px-4 max-md:text-sm"
             data-testid="suggestion"
           >
             <CornerDownRight className="size-3 shrink-0" />
             <span className="truncate">{suggestion}</span>
-            <kbd className="ml-1 rounded border px-1 font-mono text-[10px]">Tab</kbd>
+            <kbd className="ml-1 rounded border px-1 font-mono text-[10px] max-md:hidden">Tab</kbd>
           </button>
         </div>
       )}
       <form
-        className={cn('rounded-2xl border border-foreground/10 bg-surface-2 transition-colors duration-150 focus-within:border-foreground/25 dark:bg-foreground/[0.09]', small && 'flex items-center rounded-xl')}
+        className={cn('rounded-2xl border border-foreground/10 bg-surface-2 transition-colors duration-150 focus-within:border-foreground/25 dark:bg-foreground/[0.09]', (small || slim) && 'flex items-center', small && 'rounded-xl', slim && 'rounded-3xl')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()
@@ -293,6 +301,11 @@ export function Composer({
         <textarea
           ref={box}
           value={text}
+          onFocus={() => {
+            window.clearTimeout(leaving.current)
+            setWriting(true)
+          }}
+          onBlur={() => (leaving.current = window.setTimeout(() => setWriting(false), 250))}
           onChange={(e) => {
             setText(e.target.value)
             setMenuDismissed(false)
@@ -339,7 +352,7 @@ export function Composer({
               submit()
             }
           }}
-          placeholder={blocked ?? placeholder ?? (running ? `${name} is working. Messages wait.` : commands.length ? `Message ${name}, or type / for commands` : `Message ${name}`)}
+          placeholder={blocked ?? placeholder ?? (running ? (slim ? `${name} is working` : `${name} is working. Messages wait.`) : commands.length && !slim ? `Message ${name}, or type / for commands` : `Message ${name}`)}
           aria-label={`Message ${name}`}
           aria-controls={menuOpen ? 'slash-menu' : undefined}
           aria-activedescendant={menuOpen ? `slash-${matches[activeIdx].name}` : undefined}
@@ -348,26 +361,26 @@ export function Composer({
           rows={1}
           className={cn(
             'field-sizing-content block w-full resize-none bg-transparent px-4 text-base outline-none placeholder:text-muted-foreground md:text-[15px]',
-            small ? 'h-10 cursor-pointer overflow-hidden py-2 whitespace-nowrap' : 'max-h-[min(13rem,40cqh)] min-h-11 pt-3 pb-1 md:min-h-14',
+            small ? 'h-10 cursor-pointer overflow-hidden py-2 whitespace-nowrap' : slim ? 'h-12 min-w-0 flex-1 overflow-hidden px-1 py-3 whitespace-nowrap' : 'max-h-[min(13rem,40cqh)] min-h-11 pt-3 pb-1 md:min-h-14',
           )}
         />
-        <div className={cn('flex items-center gap-1', small ? 'shrink-0 pr-1' : 'px-2 pb-2')}>
+        <div className={cn('flex items-center gap-1', small ? 'shrink-0 pr-1' : slim ? 'contents' : 'px-2 pb-2 max-md:px-0.5 max-md:pb-0.5')}>
           {small && items.length > 0 && (
             <span className="flex items-center gap-1 px-1 text-xs text-muted-foreground" title={items.map((a) => a.name).join(', ')}>
               <Paperclip className="size-3.5" aria-label="Attached" />
               {items.length}
             </span>
           )}
-          <Button type="button" variant="ghost" size="icon" className={cn('rounded-lg', small && 'hidden')} onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
+          <Button type="button" variant="ghost" size="icon" className={cn('rounded-lg max-md:size-11 max-md:rounded-full', small && 'hidden', slim && '-order-1')} onClick={() => fileInput.current?.click()} aria-label="Attach files" title="Attach files">
             <Plus className="size-5" />
           </Button>
-          <span className="ml-auto flex items-center gap-1.5">
+          <span className="ml-auto flex items-center gap-1.5 max-md:gap-0.5">
             {running && (
-              <Button type="button" variant="ghost" size="icon" className="rounded-lg" onClick={onStop} aria-label="Stop" title="Stop">
+              <Button type="button" variant="ghost" size="icon" className="rounded-lg max-md:size-11 max-md:rounded-full" onClick={onStop} aria-label="Stop" title="Stop">
                 <Square className="size-3.5 fill-current" />
               </Button>
             )}
-            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg', !empty && accent, small && 'hidden')} aria-label="Send" title="Send">
+            <Button type="submit" variant="ghost" size="icon" disabled={empty || Boolean(blocked)} className={cn('rounded-lg max-md:size-11 max-md:rounded-full', !empty && accent, small && 'hidden')} aria-label="Send" title="Send">
               <ArrowUp className="size-5" />
             </Button>
           </span>

@@ -31,7 +31,7 @@ export function ModePicker({ mode, own, modes: only, title, disabled, allowBypas
             </span>
           </SelectValue>
         </SelectTrigger>
-        <SelectContent position="popper" side="top" align="start" collisionPadding={12}>
+        <SelectContent className="phone-sheet" position="popper" side="top" align="start" collisionPadding={12}>
           {modes.filter((m) => allowBypass || m.value !== optInMode || mode === optInMode).map((m) => (
             <SelectItem key={m.value} value={m.value}>
               <span className="flex flex-col">

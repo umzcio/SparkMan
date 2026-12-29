@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Search } from 'lucide-react'
+import { ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Search, SquareTerminal, UserRound } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import type { Attachment } from '@/host-sessions/attachments'
 import { modelLabel, type Effort, type HostMode, type PermissionDecisionBody, type SessionSummary, type TmuxWindow } from '@/host-sessions/protocol'
-import { arrange, type AgentId } from '@/host-sessions/arrange'
+import { arrange, folderName, type AgentId } from '@/host-sessions/arrange'
 import { forgetDrafts } from '@/host-sessions/drafts'
 import { comeBack, keepView, type View } from '@/host-sessions/last-view'
 import { keepListView, useListView } from '@/host-sessions/list-view'
@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatUsd } from '@/lib/format'
 import { useKeyboardStaysAway } from '@/lib/use-coarse-pointer'
 import { useMedia } from '@/lib/use-media'
+import { useSeenHeight } from '@/lib/use-seen-height'
 import { cn } from '@/lib/utils'
 import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
@@ -36,6 +37,7 @@ import { ModePicker } from './mode-picker'
 import { MuteButton } from './mute-button'
 import { NewSession } from './new-session'
 import { PastPanel } from './past-panel'
+import { AskDock, ChatHeader, ListHeader, PhoneMenuTarget, usePhone, usePhoneMenu, type PhoneMenu } from './phone'
 import { PlanUsage } from './plan-usage'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { Prompts } from './prompts'
@@ -48,11 +50,11 @@ import { NeedsDot, SessionMark } from './session-mark'
 import { SessionPanel } from './session-panel'
 import { PaneTitle, ShownSessions, SmallBox, TitleRow, WIDE } from './split-view'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
-import { OpenInTmux, Place, TerminalPanel, ToTerminal } from './terminal-panel'
+import { OpenInTmux, Place, TerminalPanel, ToTerminal, useOpenInTmux } from './terminal-panel'
 import { Transcript } from './transcript'
 import { useAgent, type Agent } from './use-agent'
 import { useAttachments } from './use-attachments'
-import { useSeen } from './use-marks'
+import { useMarks, useSeen } from './use-marks'
 import { useOutbox } from './use-outbox'
 
 const onError = (e: Error) => toast.error(e.message)
@@ -131,25 +133,44 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
   }, [caps.data])
 
   const row = useContext(TitleRow)
+  /** where a question goes on a phone */
+  const [dock, setDock] = useState<HTMLElement | null>(null)
+  const [toTmux, setToTmux] = useState(false)
+  const [pickProfile, setPickProfile] = useState(false)
+  const openInTmux = useOpenInTmux(sessionId)
+  const turns = view ? view.items.filter((i) => i.type === 'turn').length : 0
+  const running = view?.state === 'running'
+  const runningTasks = view ? view.tasks.filter((t) => t.status === 'running').length : 0
+  const lastTokens = view && [...view.items].reverse().find((i) => i.type === 'turn' && i.tokens !== undefined)
+  const spent = !view ? '–' : features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'
+  const started = view?.items.some((i) => i.type === 'user') ?? false
+  const atTop = usePhoneMenu(
+    view && {
+      line: [folderName(view.cwd), ...(spent === '–' ? [] : [spent])].join(' · '),
+      busy: runningTasks > 0,
+      actions: [
+        ...(features.movesToTmux && turns > 0 ? [{ key: 'tmux', icon: SquareTerminal, label: tmux ? 'Back to tmux' : 'To tmux', onSelect: () => setToTmux(true) }] : []),
+        ...(window === null ? [{ key: 'tmux', icon: SquareTerminal, label: 'Open in tmux', disabled: openInTmux.isPending, onSelect: () => openInTmux.mutate() }] : []),
+        { key: 'details', icon: PanelRight, label: 'Session details', note: runningTasks > 0 ? `${runningTasks} running in the background` : view.cwd, onSelect: () => setPanelOpen(true) },
+        ...(profiles.length > 1 ? [{ key: 'login', icon: UserRound, label: 'Login', note: profile ?? profiles[0].name, disabled: running || setProfile.isPending, onSelect: () => setPickProfile(true) }] : []),
+      ],
+    },
+  )
 
   if (load.status === 'error') return <EmptyState title="Couldn’t open this session" description={load.message} action={<Button variant="outline" onClick={reconnect}>Try again</Button>} />
   if (load.status !== 'ready' || !view) return <Skeleton className="h-full w-full" />
 
   const { connection } = load
-  const running = view.state === 'running'
-  const turns = view.items.filter((i) => i.type === 'turn').length
-  const runningTasks = view.tasks.filter((t) => t.status === 'running').length
   const asks = asking(view)
   const model = currentModel(caps.data?.models ?? [], view.model)
   const agent = agents.find((a) => a.id === agentId)
   const doing = new Map(view.tasks.flatMap((t) => (t.status === 'running' && t.summary ? [[t.taskId, t.summary] as const] : [])))
-  const lastTokens = [...view.items].reverse().find((i) => i.type === 'turn' && i.tokens !== undefined)
   const actions = (
     <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
       {features.movesToTmux && turns > 0 && <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} />}
       {window === null && <OpenInTmux sessionId={sessionId} />}
       <span className="px-1 font-mono tabular-nums" data-testid="session-spend">
-        {features.cost ? formatUsd(view.costUsd) : lastTokens?.type === 'turn' && lastTokens.tokens !== undefined ? `${formatCompact(lastTokens.tokens)} tok` : '–'}
+        {spent}
       </span>
       <Button variant="ghost" size="icon" className="relative size-7" onClick={() => setPanelOpen(true)} aria-label="Session details">
         <PanelRight />
@@ -177,7 +198,9 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
           )}
         </div>
       )}
-      {row !== null ? (
+      {atTop ? (
+        <ToTerminal lookupOnly={lookupOnly} sessionId={sessionId} view={view} tmux={tmux} menu={{ open: toTmux, onOpenChange: setToTmux }} />
+      ) : row !== null ? (
         row && createPortal(actions, row)
       ) : (
         <div className="flex items-center gap-2 border-b py-1.5 pr-2 pl-4">
@@ -206,23 +229,26 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
         <ChatScroll latest={`${view.lastSeq}`} sent={sent}>
           <ChatFiles sessionId={sessionId}>
             <ReplyTo>
-              <Transcript
-                view={view}
-                sending={sending}
-                deciding={decide.isPending}
-                agents={agents}
-                fileUrl={fileUrl}
-                onDecide={onDecide}
-                onRewind={setRewindUuid}
-                onFork={fork.mutate}
-                onOpenAgent={setAgentId}
-                onBackground={features.manageTasks ? toBackground : undefined}
-                onTakeBack={takeBack.mutate}
-                takingBack={takeBack.isPending}
-              />
+              <AskDock value={atTop ? dock : null}>
+                <Transcript
+                  view={view}
+                  sending={sending}
+                  deciding={decide.isPending}
+                  agents={agents}
+                  fileUrl={fileUrl}
+                  onDecide={onDecide}
+                  onRewind={setRewindUuid}
+                  onFork={fork.mutate}
+                  onOpenAgent={setAgentId}
+                  onBackground={features.manageTasks ? toBackground : undefined}
+                  onTakeBack={takeBack.mutate}
+                  takingBack={takeBack.isPending}
+                />
+              </AskDock>
             </ReplyTo>
           </ChatFiles>
         </ChatScroll>
+        {atTop && <div ref={setDock} className="flex max-h-[60%] shrink-0 flex-col gap-2 overflow-y-auto px-2 not-empty:pt-1 not-empty:pb-2" data-testid="ask-dock" />}
         <Composer
           sessionId={sessionId}
           running={running}
@@ -234,7 +260,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
             <>
               {window && <Place also tmux={window} cwd={view.cwd} />}
               {profiles.length > 1 && (
-                <ProfilePicker profile={profile} profiles={profiles} started={view.items.some((i) => i.type === 'user')} disabled={running || setProfile.isPending} onChange={(p) => setProfile.mutate(p)} />
+                <ProfilePicker profile={profile} profiles={profiles} started={started} disabled={running || setProfile.isPending} menu={atTop ? { open: pickProfile, onOpenChange: setPickProfile } : undefined} onChange={(p) => setProfile.mutate(p)} />
               )}
               {lookupOnly ? (
                 <span className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground" title="It has SparkMan’s lookups and nothing else: no commands and no files. Start a new session to have Claude do something." data-testid="lookup-only">
@@ -363,6 +389,11 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const places = follow(kept, open)
   if (places !== kept) setPlaces(places)
   const { shown } = places
+  const phone = usePhone()
+  useSeenHeight(phone)
+  const [phoneMenu, setPhoneMenu] = useState<PhoneMenu | null>(null)
+  const [promptsOpen, setPromptsOpen] = useState(false)
+  const { rename } = useMarks()
   const active = shown.find((p) => p.key === places.active)
   const sessionId = active?.id ?? null
   const wide = useMedia(WIDE)
@@ -486,7 +517,28 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
       }
     />
   )
-  const header = (
+  const plan = here.length > 0 && <PlanUsage providers={here.map((a) => a.provider)} owner={{ provider: (sessionId ? agentOf(sessionId) : undefined)?.provider ?? here[0].provider, profile: activeRow?.profile, model: activeRow?.model }} className={cn(openTitle && 'hidden lg:flex')} />
+  const header = phone ? (
+    openTitle ? (
+      <>
+        <ChatHeader
+          title={openTitle}
+          mark={activeRow && <SessionMark row={activeRow} />}
+          line={activeRow ? folderName(activeRow.cwd) : ''}
+          menu={phoneMenu}
+          othersNeed={othersNeed}
+          onBack={() => onOpen({})}
+          onNew={() => begin(null)}
+          onPrompts={() => setPromptsOpen(true)}
+          // nothing can be typed into a terminal outside tmux
+          onRename={activeRow && (activeRow.where !== 'terminal' || activeRow.tmux) ? (title) => rename({ agent: activeRow.agent, id: activeRow.id, title }) : undefined}
+        />
+        <Prompts box={active ? (boxes[active.key] ?? null) : null} off={newOpen} menu={{ open: promptsOpen, onOpenChange: setPromptsOpen }} />
+      </>
+    ) : (
+      <ListHeader onNew={here.length > 0 ? () => begin(null) : undefined}>{plan}</ListHeader>
+    )
+  ) : (
     <PageHeader
       crumbs={[{ label: 'SparkMan', to: '/' }, { label: 'SparkCode' }]}
       fleetData={false}
@@ -526,7 +578,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
           <>
             {here.some((a) => a.health?.fake) && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agents</Badge>}
             {/* on a phone the name of the open conversation needs the room */}
-            <PlanUsage providers={here.map((a) => a.provider)} owner={{ provider: (sessionId ? agentOf(sessionId) : undefined)?.provider ?? here[0].provider, profile: activeRow?.profile, model: activeRow?.model }} className={cn(openTitle && 'hidden lg:flex')} />
+            {plan}
             {sessionId && <MuteButton sessionId={sessionId} className="hidden sm:inline-flex" />}
             {layouts}
             <Prompts box={active ? (boxes[active.key] ?? null) : null} off={newOpen} />
@@ -572,11 +624,11 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   return (
     <>
       {header}
-      <PageBody className="p-3 md:p-4">
+      <PageBody className="p-0 max-md:relative max-md:top-(--seen-top,0px) md:p-4">
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
-        <div className={cn('grid h-[calc(100dvh-8.25rem)] min-h-[22rem] gap-3 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4', (listOn || !sessionId) && 'lg:grid-cols-[18rem_minmax(0,1fr)]')}>
+        <div className={cn('grid h-[calc(var(--seen-height,100dvh)-3.25rem)] min-h-64 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4', (listOn || !sessionId) && 'lg:grid-cols-[18rem_minmax(0,1fr)]')}>
           <ShownSessions value={{ active: sessionId, open: shown.map((p) => p.id), beside: wide && sessionId && shown.length < MOST ? beside : null, drag: wide ? drag : null }}>
-            <Card className={cn('min-h-0 gap-0 overflow-hidden py-0', sessionId && (listOn ? 'hidden lg:flex' : 'hidden'))}>
+            <Card className={cn('min-h-0 gap-0 overflow-hidden py-0 max-md:rounded-none max-md:bg-transparent max-md:ring-0', sessionId && (listOn ? 'hidden lg:flex' : 'hidden'))}>
               {listed ? <SessionList rows={rows} agents={here.map((a) => a.provider.id)} view={listView} host={host} onView={keepListView} onSelect={onSelect} /> : <Skeleton className="m-2 h-40" />}
             </Card>
           </ShownSessions>
@@ -603,7 +655,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
               return (
                 <Card
                   key={p.key}
-                  className={cn('group/pane absolute gap-0 overflow-hidden py-0 transition-shadow duration-150 [container-type:size]', split && isActive && 'ring-foreground/30', !box && 'hidden')}
+                  className={cn('group/pane absolute gap-0 overflow-hidden py-0 transition-shadow duration-150 [container-type:size] max-md:rounded-none max-md:bg-transparent max-md:ring-0', split && isActive && 'ring-foreground/30', !box && 'hidden')}
                   style={box && placed(box)}
                   data-testid="pane"
                   data-pane={p.id}
@@ -654,7 +706,9 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
                           {agent ? (
                             <ProviderProvider value={agent.provider}>
                               <TitleRow value={titled && !split ? (titleRows[p.key] ?? undefined) : null}>
-                                <Pane sessionId={p.id} agent={agent} onSelect={(to) => onOpen(toOpen(instead(tree!, p.id, to)))} />
+                                <PhoneMenuTarget value={phone && isActive ? setPhoneMenu : null}>
+                                  <Pane sessionId={p.id} agent={agent} onSelect={(to) => onOpen(toOpen(instead(tree!, p.id, to)))} />
+                                </PhoneMenuTarget>
                               </TitleRow>
                             </ProviderProvider>
                           ) : settled ? (

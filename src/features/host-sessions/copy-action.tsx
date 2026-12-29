@@ -24,7 +24,7 @@ export function CopyAction({ label, what, className }: { label: string; what: ()
       aria-label={done ? 'Copied' : label}
       title={label}
       className={cn(
-        'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-[color,background-color,opacity] duration-150 hover:bg-accent hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100',
+        'grid size-6 shrink-0 max-md:size-10 place-items-center rounded-md text-muted-foreground opacity-0 transition-[color,background-color,opacity] duration-150 hover:bg-accent hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100',
         className,
         done && 'text-brand opacity-100 hover:text-brand',
       )}
@@ -39,7 +39,7 @@ export function WithCopy({ label, what, onCorner, className, children }: { label
   return (
     <div className={cn('group/copy relative', className)}>
       {children}
-      <CopyAction label={label} what={what} className={cn('absolute border bg-card group-hover/copy:opacity-100', onCorner ? '-top-3 -right-4' : 'top-1.5 right-1.5')} />
+      <CopyAction label={label} what={what} className={cn('absolute border bg-card group-hover/copy:opacity-100', 'max-md:border-0', onCorner ? '-top-3 -right-4 max-md:static max-md:-mb-2 max-md:-ml-3 max-md:bg-transparent' : 'top-1.5 right-1.5 max-md:top-0.5 max-md:right-0.5 max-md:bg-surface-2')} />
     </div>
   )
 }

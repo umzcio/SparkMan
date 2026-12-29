@@ -25,7 +25,7 @@ export function PointMenu({ at, open, onOpenChange, label, children }: { at: Poi
         // not under the pointer: letting go there would already pick something
         sideOffset={2}
         collisionPadding={8}
-        className="w-auto min-w-40"
+        className="w-auto min-w-40 max-md:min-w-52 max-md:[&>[role=menuitem]]:min-h-11 max-md:[&>[role=menuitem]]:px-3 max-md:[&>[role=menuitem]]:text-base"
         aria-labelledby={undefined}
         aria-label={label}
         onCloseAutoFocus={(e) => e.preventDefault()}

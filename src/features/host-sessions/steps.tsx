@@ -252,7 +252,7 @@ export const Steps = memo(
     const failed = rest.filter((s) => s.type === 'tool' && s.result?.isError).length
     const time = shortTime(timeOf(rest))
     return (
-      <div className="ml-7 text-sm" data-testid="steps">
+      <div className="text-sm md:ml-7" data-testid="steps">
         {rest.length > 1 && (
           <>
             <button
