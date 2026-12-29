@@ -1,0 +1,30 @@
+# systemd unit for the SparkCode helper: SparkMan's own server on another machine, without a page, a fleet or a network
+# port. It drives the coding agents of one account there. deploy/helper.sh fills in the names between the @ signs.
+[Unit]
+Description=SparkCode helper (coding agents on this machine, for SparkMan on another one)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=NODE_ENV=production
+Environment=HOME=@HOME@
+Environment=PATH=@PATH@
+Environment=SPARKMAN_SESSION_CWD=@HOME@
+# settings of this machine, such as SPARKMAN_ALLOW_BYPASS=1; they win over those above
+EnvironmentFile=-/etc/sparkcode/helper.env
+# only the account that SparkMan's ssh comes in with can open the socket
+Environment=SPARKMAN_HELPER_SOCKET=/run/sparkcode/helper.sock
+Environment=SPARKMAN_HELPER_OWNER=@OWNER@
+RuntimeDirectory=sparkcode
+RuntimeDirectoryMode=0755
+ExecStart=@NODE@ --import tsx server/index.ts
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

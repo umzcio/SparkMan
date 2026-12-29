@@ -1,4 +1,5 @@
-import type { PastSession, SessionLine, SessionSummary, TerminalSession } from './protocol'
+import { idOn } from './on-host'
+import type { OtherHost, PastSession, SessionLine, SessionSummary, TerminalSession } from './protocol'
 
 /** The coding agents SparkMan drives. */
 export type AgentId = 'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi' | 'grok'
@@ -6,7 +7,10 @@ export type AgentId = 'claude' | 'codex' | 'omp' | 'antigravity' | 'kimi' | 'gro
 /** One session in the list, wherever it runs. */
 export interface Row {
   agent: AgentId
+  /** with the machine, when it isn't this one: see on-host.ts */
   id: string
+  /** none: this one */
+  host?: OtherHost
   title: string
   cwd: string
   profile?: string
@@ -31,7 +35,7 @@ export interface Row {
 
 const marks = (s: TerminalSession | SessionSummary | PastSession) => ({ ...(s.line ? { line: s.line } : {}), unread: s.unread === true, pinned: s.pinned === true, hidden: s.hidden === true })
 
-export function toRows(agent: AgentId, terminals: TerminalSession[], own: SessionSummary[], past: PastSession[]): Row[] {
+export function toRows(agent: AgentId, terminals: TerminalSession[], own: SessionSummary[], past: PastSession[], host?: OtherHost): Row[] {
   const rows = [
     ...terminals.map(
       (s): Row => ({
@@ -73,7 +77,13 @@ export function toRows(agent: AgentId, terminals: TerminalSession[], own: Sessio
   // one that is on its way from one of the lists to another can be in both
   const seen = new Set<string>()
   // some agents write a folder down with a slash at its end: it is the same folder
-  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id)).map((r) => ({ ...r, cwd: r.cwd.replace(/(?<=.)\/+$/, '') }))
+  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id)).map((r) => ({
+    ...r,
+    cwd: r.cwd.replace(/(?<=.)\/+$/, ''),
+    ...(host ? { host, id: idOn(host.id, r.id) } : {}),
+    // nobody knows what goes on there: it isn't something to wait for
+    ...(host?.online === false ? { state: 'recent' as const, busy: false, agents: 0 } : {}),
+  }))
 }
 
 /** So many of those that nothing happens in, before somebody asks for more. */
@@ -92,7 +102,7 @@ export interface Arranged {
 }
 
 const says = (r: Row, words: string[]) => {
-  const all = [r.title, r.line?.text, r.cwd, r.profile, r.tmux, r.agent].join(' ').toLowerCase()
+  const all = [r.title, r.line?.text, r.cwd, r.profile, r.tmux, r.agent, r.host?.name].join(' ').toLowerCase()
   return words.every((w) => all.includes(w))
 }
 
@@ -128,20 +138,37 @@ export interface Group {
   key: string
   title: string
   rows: Row[]
+  /** of all sessions on another machine */
+  host?: OtherHost
 }
 
 export const folderName = (cwd: string): string => cwd.split('/').filter(Boolean).at(-1) ?? cwd
 
-/** Those that nothing happens in, under headings: the project or host with the latest one first. */
-export function grouped(recent: Row[], by: SortBy, host = 'This host'): Group[] {
-  if (by === 'time') return [{ key: 'recent', title: 'Recent', rows: recent }]
-  const folders = new Map<string, Row[]>()
-  for (const r of recent) folders.set(r.cwd, [...(folders.get(r.cwd) ?? []), r])
-  const names = [...folders.keys()].map(folderName)
-  // two folders by the same name: where they are tells them apart
-  const titleOf = (cwd: string) => (names.filter((n) => n === folderName(cwd)).length > 1 ? cwd : folderName(cwd))
-  const groups = by === 'host' ? [{ key: 'host', title: host, rows: recent }] : [...folders].map(([cwd, rows]) => ({ key: cwd, title: titleOf(cwd), rows }))
-  return groups.filter((g) => g.rows.length > 0)
+/** The machine a session is on; empty for this one. */
+export const hostOf = (r: Row): string => r.host?.id ?? ''
+
+/** Those that nothing happens in, under headings: the project or host with the latest one first. A project can be on several machines. */
+export function grouped(recent: Row[], by: SortBy, host = 'This host', others: OtherHost[] = []): Group[] {
+  if (by === 'time') return [{ key: 'recent', title: 'Recent', rows: recent }].filter((g) => g.rows.length > 0)
+  if (by === 'host') {
+    const at = (id: string) => recent.filter((r) => hostOf(r) === id)
+    const groups: Group[] = [{ key: 'host', title: host, rows: at('') }, ...others.map((o) => ({ key: `host:${o.id}`, title: o.name, rows: at(o.id), host: o }))]
+    // where nothing was done yet comes last, and so does what can't be reached
+    const latest = (g: Group) => (g.host?.online === false ? -1 : (g.rows[0]?.at ?? 0))
+    return groups.filter((g) => g.rows.length > 0 || g.host).sort((a, b) => latest(b) - latest(a))
+  }
+  const places = new Map<string, { host: string; cwd: string }>()
+  for (const r of recent) places.set(`${hostOf(r)}:${r.cwd}`, { host: hostOf(r), cwd: r.cwd })
+  // two folders by the same name on one machine: where they are tells them apart
+  const twice = new Set([...places.values()].filter((p) => [...places.values()].some((o) => o.host === p.host && o.cwd !== p.cwd && folderName(o.cwd) === folderName(p.cwd))).map((p) => folderName(p.cwd)))
+  const titleOf = (cwd: string) => (twice.has(folderName(cwd)) ? cwd : folderName(cwd))
+  const groups = new Map<string, Row[]>()
+  for (const r of recent) groups.set(titleOf(r.cwd), [...(groups.get(titleOf(r.cwd)) ?? []), r])
+  return [...groups].map(([title, rows]) => {
+    // the folder on this machine, if there is one: it says which groups are folded up
+    const [first] = rows.toSorted((a, b) => hostOf(a).localeCompare(hostOf(b)) || a.cwd.localeCompare(b.cwd))
+    return { key: first.cwd, title, rows }
+  })
 }
 
 /** "now", "7m", "2h", "3d": how long ago, in as little room as there is. */

@@ -82,8 +82,8 @@ function Body({ view, url, line, shown }: { view: FileView; url: string; line?: 
 
 /** A file on top of the page: as it looks when it is a document, a page or a picture, and otherwise its text. It is only read. */
 export function FileViewer({ sessionId, agent, file, line, open, onOpenChange }: { sessionId: string; agent?: string; file: FileRef; line?: number; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { api, id } = useProvider()
-  const { data: view, error } = useQuery({ queryKey: [id, 'file', sessionId, agent, file], queryFn: () => api.viewFile(sessionId, file, agent), enabled: open, retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false })
+  const { api, scope } = useProvider()
+  const { data: view, error } = useQuery({ queryKey: [scope, 'file', sessionId, agent, file], queryFn: () => api.viewFile(sessionId, file, agent), enabled: open, retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false })
   const body = useRef<HTMLDivElement>(null)
   const shown = useRef<HTMLDivElement>(null)
   const before = useRef<Element | null>(null)

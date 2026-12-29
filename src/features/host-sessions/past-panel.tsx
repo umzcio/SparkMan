@@ -17,20 +17,20 @@ import { PastSubagents, SubagentPanel, useSubagents } from './subagents'
 import { Transcript } from './transcript'
 
 /** Sessions that ended; `changes` is whatever says that one may have come or gone. */
-export function usePast({ api, id }: AgentProvider, enabled: boolean, changes: string) {
-  return useQuery({ queryKey: [id, 'past', changes], queryFn: api.past, enabled, refetchInterval: 60_000, placeholderData: (before: PastSession[] | undefined) => before })
+export function usePast({ api, scope }: AgentProvider, enabled: boolean, changes: string) {
+  return useQuery({ queryKey: [scope, 'past', changes], queryFn: api.past, enabled, refetchInterval: 60_000, placeholderData: (before: PastSession[] | undefined) => before })
 }
 
 /** A session that ended, to read, and to go on with here or in tmux. */
 export function PastPanel({ session }: { session: PastSession }) {
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const qc = useQueryClient()
   const { load, reconnect } = useTranscript(api, session.id, session.cwd)
   const fileUrl = useCallback((name: string) => api.fileUrl(session.id, name), [api, session.id])
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
-  const refresh = () => Promise.all(['terminals', 'sessions', 'past'].map((key) => qc.invalidateQueries({ queryKey: [id, key] })))
+  const refresh = () => Promise.all(['terminals', 'sessions', 'past'].map((key) => qc.invalidateQueries({ queryKey: [scope, key] })))
   const onError = (e: Error) => {
     toast.error(e.message)
     void refresh()
@@ -39,7 +39,7 @@ export function PastPanel({ session }: { session: PastSession }) {
     mutationFn: () => api.resume(session.id),
     onSuccess: (s) => {
       // it is one of ours now: the same page goes on with it
-      qc.setQueryData([id, 'sessions'], (all: SessionSummary[] | undefined) => [s, ...(all ?? []).filter((x) => x.id !== s.id)])
+      qc.setQueryData([scope, 'sessions'], (all: SessionSummary[] | undefined) => [s, ...(all ?? []).filter((x) => x.id !== s.id)])
       return refresh()
     },
     onError,

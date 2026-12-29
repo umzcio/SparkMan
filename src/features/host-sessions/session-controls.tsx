@@ -224,8 +224,8 @@ function ContextButton({ pct, label, children }: { pct: number; label: string; c
 
 /** How full the context of a session in a terminal is: as much of it as its transcript says. */
 export function TerminalContext({ sessionId, model, tokens }: { sessionId: string; model: string; tokens: number | null }) {
-  const { api, id, name } = useProvider()
-  const window = useQuery({ queryKey: [id, 'context-window', sessionId, model], queryFn: () => api.contextWindow(sessionId), retry: false, staleTime: (q) => (q.state.data?.maxTokens ? Infinity : 60_000) })
+  const { api, scope, name } = useProvider()
+  const window = useQuery({ queryKey: [scope, 'context-window', sessionId, model], queryFn: () => api.contextWindow(sessionId), retry: false, staleTime: (q) => (q.state.data?.maxTokens ? Infinity : 60_000) })
   const max = window.data?.maxTokens ?? null
   const pct = tokens !== null && max ? (tokens / max) * 100 : 0
   return (
@@ -250,8 +250,8 @@ export function TerminalContext({ sessionId, model, tokens }: { sessionId: strin
 }
 
 export function ContextMeter({ sessionId, turns }: { sessionId: string; turns: number }) {
-  const { api, id } = useProvider()
-  const ctx = useQuery({ queryKey: [id, sessionId, 'context', turns], queryFn: () => api.context(sessionId), retry: false, staleTime: 60_000 })
+  const { api, scope } = useProvider()
+  const ctx = useQuery({ queryKey: [scope, sessionId, 'context', turns], queryFn: () => api.context(sessionId), retry: false, staleTime: 60_000 })
   const pct = ctx.data?.percentage ?? 0
   return (
     <ContextButton pct={pct} label={ctx.data ? `${Math.round(pct)}%` : '–'}>

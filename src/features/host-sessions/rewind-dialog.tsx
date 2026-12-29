@@ -7,9 +7,9 @@ import { useProvider } from './providers'
 
 /** Preview (dry run) and confirm rewinding the files Claude changed after a user message. */
 export function RewindDialog({ sessionId, userUuid, onClose }: { sessionId: string; userUuid: string | null; onClose: () => void }) {
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const preview = useQuery({
-    queryKey: [id, sessionId, 'rewind-preview', userUuid],
+    queryKey: [scope, sessionId, 'rewind-preview', userUuid],
     queryFn: () => api.rewind(sessionId, userUuid!, true),
     enabled: userUuid !== null,
     retry: false,

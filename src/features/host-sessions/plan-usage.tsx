@@ -72,7 +72,7 @@ function Login({ plan, first, current }: { plan: PlanOfLogin; /** right below th
 const LOOK_MS = 5 * 60_000
 
 /** How much of its plan each login has used. */
-export const plansQuery = ({ api, id, features }: AgentProvider) => ({ queryKey: [id, 'plans'], queryFn: () => api.plans(), enabled: features.planUsage, retry: false, staleTime: LOOK_MS, refetchInterval: LOOK_MS }) as const
+export const plansQuery = ({ api, scope, features }: AgentProvider) => ({ queryKey: [scope, 'plans'], queryFn: () => api.plans(), enabled: features.planUsage, retry: false, staleTime: LOOK_MS, refetchInterval: LOOK_MS }) as const
 
 /** The limit that is reached first. */
 export const fullestOf = (plan: PlanOfLogin | undefined) => plan?.usage?.windows.reduce<Limit | undefined>((a, b) => (a && a.utilization >= b.utilization ? a : b), undefined)
@@ -108,11 +108,11 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
   const plans = useQueries({ queries: withPlans.map(plansQuery) })
   // while somebody looks at it, it isn't one from minutes ago
   useQueries({
-    queries: withPlans.map(({ id, api }) => ({
-      queryKey: [id, 'plans-now'],
+    queries: withPlans.map(({ scope, api }) => ({
+      queryKey: [scope, 'plans-now'],
       queryFn: async () => {
         const now = await api.plans(true)
-        qc.setQueryData([id, 'plans'], now)
+        qc.setQueryData([scope, 'plans'], now)
         return now
       },
       enabled: open,
@@ -124,12 +124,12 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
   })
   const all = withPlans.map((provider, i) => ({ provider, plans: plans[i].data ?? [] })).filter((a) => a.plans.some((p) => p.usage?.windows.length))
   // one without a plan, such as omp, leaves the first one there
-  const own = all.find((a) => a.provider.id === owner.provider.id) ?? all[0]
+  const own = all.find((a) => a.provider.scope === owner.provider.scope) ?? all[0]
   if (!own) return null
   const { limitsByModel } = own.provider.features
   const current = limitsByModel ? limitsOf(own.plans, owner.model) : (own.plans.find((p) => p.profile === owner.profile) ?? own.plans[0])
   const fullest = fullestOf(current)
-  const its = own.provider.id === owner.provider.id
+  const its = own.provider.scope === owner.provider.scope
   const marks = its && own.plans.length > 1
   return (
     <Popover open={open} onOpenChange={setOpen} modal={phone}>
@@ -137,7 +137,7 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
         <button
           type="button"
           className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground tabular-nums max-md:h-11 transition-colors duration-150 hover:bg-secondary aria-expanded:bg-secondary', className)}
-          title={`Plan usage of ${own.provider.name}`}
+          title={`Plan usage of ${own.provider.name}${own.provider.host ? ` on ${own.provider.host.name}` : ''}`}
           aria-label={fullest && current ? `Plan usage of ${current.profile}: ${Math.round(fullest.utilization)}%, ${nameOf(fullest)}` : 'Plan usage'}
           data-testid="plan-ring"
         >
@@ -159,14 +159,15 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
               ))}
             </tr>
           </thead>
-          {all.map(({ provider: { id, name, Mark, features }, plans: of }) => (
-            <tbody key={id} data-agent={id}>
+          {all.map(({ provider: { id, scope, host, name, Mark, features }, plans: of }) => (
+            <tbody key={scope} data-agent={id} data-host={host?.id}>
               {all.length > 1 && (
                 <tr className="border-t">
                   <th scope="rowgroup" colSpan={COLUMNS.length + 1} className="pt-3 pb-1 text-left text-xs font-medium text-muted-foreground">
                     <span className="flex items-center gap-1.5">
                       <Mark className="size-3.5" label={null} />
                       {name}
+                      {host && <span className="font-normal">on {host.name}</span>}
                     </span>
                   </th>
                 </tr>

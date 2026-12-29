@@ -21,6 +21,8 @@ import { FakeTerminals } from './claude/fake-terminals.ts'
 import { keepApart, Terminals, type TakenOver } from './claude/terminals.ts'
 import { SessionStore } from './host-sessions/store.ts'
 import { thisHost } from './host-sessions/this-host.ts'
+import { OtherHosts } from './other-hosts/hosts.ts'
+import { listenOn } from './other-hosts/listen.ts'
 import type { QueryFn } from './claude/types.ts'
 import { createApp } from './app.ts'
 import { AuthStore } from './auth.ts'
@@ -79,6 +81,8 @@ import { OmpSession } from './omp/session.ts'
 
 const env = process.env
 const fake = env.SPARKMAN_FAKE === '1'
+/** This is the helper of a SparkMan on another machine: no page and no fleet, only the agents here, on a socket that nobody else can open. */
+const helperSocket = env.SPARKMAN_HELPER_SOCKET || null
 const port = Number(env.SPARKMAN_PORT ?? 4100)
 const hostname = env.SPARKMAN_HOST ?? '127.0.0.1'
 const defaultCwd = env.SPARKMAN_SESSION_CWD ?? os.homedir()
@@ -195,7 +199,7 @@ if (codexHost?.shared && codexElsewhere) {
   codexHost.rpc().catch((err: unknown) => console.warn(`  codex: ${err instanceof Error ? err.message : String(err)}`))
 }
 // Live fleet (phase 2): only with a site config (/etc/sparkman/fleet.json); fake/e2e runs keep the simulator.
-const fleetCfg = fake || env.SPARKMAN_FLEET === '0' ? null : loadFleetConfig()
+const fleetCfg = fake || helperSocket || env.SPARKMAN_FLEET === '0' ? null : loadFleetConfig()
 const fleetDir = env.SPARKMAN_FLEET_DB_DIR ?? path.join(os.homedir(), '.sparkman')
 const gatewayDb = fleetCfg && env.SPARKMAN_GATEWAY !== '0' ? new GatewayDb(path.join(fleetDir, 'gateway.db')) : null
 const fleet = fleetCfg
@@ -229,13 +233,13 @@ fleet?.start()
 
 // Username/password sign-in: on whenever the users file exists (pnpm user:set creates it); off in fake/e2e runs.
 const usersFile = env.SPARKMAN_USERS_FILE ?? '/etc/sparkman/users.json'
-const auth = !fake && env.SPARKMAN_AUTH !== '0' && existsSync(usersFile)
+const auth = !fake && !helperSocket && env.SPARKMAN_AUTH !== '0' && existsSync(usersFile)
   ? new AuthStore({ usersFile, sessionsFile: path.join(dataDir, '..', 'sessions.json') })
   : null
 if (auth && !auth.hasUsers()) console.warn(`  ${usersFile} has no users: add one with "pnpm user:set <name>"`)
 
 // in dev the UI comes from Vite; only serve the build in production or fake (e2e) mode
-const serveBuild = env.NODE_ENV === 'production' || fake
+const serveBuild = !helperSocket && (env.NODE_ENV === 'production' || fake)
 /** Looked at again after a while: somebody may have changed it. */
 let sandbox: { at: number; state: Promise<SandboxState> } | null = null
 const sandboxState = () => {
@@ -423,10 +427,17 @@ if (grokHost && grokWindows && grokStore && grokElsewhere) {
 const stopGrokWindows = grokWindows?.watch()
 const grok = grokHost && grokStore ? { store: grokStore, models: grokHost.models, plans: grokHost.plans, ...(grokWindows ? { windows: grokWindows } : {}), ...(grokElsewhere ? { elsewhere: grokElsewhere } : {}) } : undefined
 const ownPlaces = fake ? [] : [dataDir, path.join(dataDir, '..', 'sessions.json'), fleetDir, path.dirname(usersFile)].map((p) => path.resolve(p))
-const app = createApp({ ownPlaces, fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: 'home-server', os: 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+// other machines whose agents SparkCode shows; in the simulator only when a test names a file
+const hostsFile = env.SPARKMAN_HOSTS_FILE ?? (fake || helperSocket ? null : '/etc/sparkman/hosts.json')
+const otherHosts = hostsFile ? new OtherHosts(hostsFile, notices) : undefined
+otherHosts?.start()
+const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, host: fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost(), fake, ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
-const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
-  console.log(`SparkMan host agent listening on http://${hostname}:${info.port}${fake ? ' (FAKE agent)' : ''}`)
+const server = helperSocket ? listenOn(helperSocket, app.fetch, env.SPARKMAN_HELPER_OWNER) : serve({ fetch: app.fetch, port, hostname }, (info) => started(`http://${hostname}:${info.port}`))
+if (helperSocket) server.once('listening', () => started(helperSocket))
+
+function started(at: string) {
+  console.log(`SparkMan host agent listening on ${at}${fake ? ' (FAKE agent)' : ''}`)
   console.log(`  data: ${dataDir}   default cwd: ${defaultCwd}   bypass mode: ${allowBypass ? 'ENABLED' : 'disabled'}`)
   console.log(`  claude profiles: ${claudeProfiles.list().map((p) => p.name).join(', ')}`)
   if (!fake) console.log(`  claude: ${claudeBin() ?? 'the one inside the SDK (no claude on PATH; set SPARKMAN_CLAUDE_BIN)'}`)
@@ -437,9 +448,10 @@ const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`  grok: ${grokHost ? `${grokHost.version} (${grokBin ?? 'fake'})` : grokBin ? 'can’t be used' : 'not found (set SPARKMAN_GROK_BIN)'}`)
   console.log(`  sign-in: ${auth ? `on (${usersFile})` : 'off (no users file)'}`)
   console.log(`  fleet: ${fleetCfg ? `${fleetCfg.hosts.length} nodes (live)` : 'simulator (no fleet config)'}`)
+  if (helperSocket) return
   if (allowedUsers.length === 0) console.warn('  SPARKMAN_ALLOWED_USERS is empty: tailnet requests will be rejected (local access only).')
-  else console.log(`  tailnet users: ${allowedUsers.join(', ')}  →  expose with: tailscale serve --bg ${info.port}`)
-})
+  else console.log(`  tailnet users: ${allowedUsers.join(', ')}  →  expose with: tailscale serve --bg ${port}`)
+}
 
 let shuttingDown = false
 function shutdown() {
@@ -452,6 +464,7 @@ function shutdown() {
   terminals.close()
   store.closeAll()
   fleet?.stop()
+  otherHosts?.stop()
   stopCodexElsewhere?.()
   codexStore?.closeAll()
   stopOmpWindows?.()

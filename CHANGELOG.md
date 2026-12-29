@@ -17,6 +17,13 @@ match, and the commit is tagged `v<version>`.
   sessions are in one list, **by project, by host or by time**, and the logos at the top leave only the agents you want to
   see. Conversations of different agents can stand **side by side**. Everything the four pages could do is there, and links
   to them lead to the same conversation as before.
+- SparkCode: **other machines**. `pnpm hosts:add <ssh target>` installs a helper on another machine, and its coding agents
+  are in the same list, with all they can do on the SparkMan host: sessions in tmux and here, approvals, files, attachments,
+  subagents and notifications. Rows and conversations say which machine they are on, the list can show one machine only, a
+  **Hosts** button says what goes on where, and *New session* has the folders of all of them. Each machine keeps its own
+  logins and history. The helper has no network port: SparkMan reaches it through ssh. A machine that can't be reached is
+  gray until it is back; its sessions in tmux go on. New: `/etc/sparkman/hosts.json`, `GET /api/hosts` and
+  `/api/hosts/<id>/…`, which has the API of each agent there.
 - SparkCode: every heading in the list **folds up** with a click: projects, hosts, *Needs you* and *Working*. It then says how
   many sessions are in it, and a dot that something is new. *Collapse all* and *Expand all* are in the menu that sorts the list.
 - SparkCode: **pinned** sessions are at the top, above those at work, and stay there while they work. One at work can be

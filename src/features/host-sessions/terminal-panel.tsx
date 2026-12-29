@@ -80,32 +80,32 @@ function TakeOverDialog({ session, subagents, open, taking, onOpenChange, onTake
 
 /** What the window of a session in tmux shows right now. */
 function useScreen(session: TerminalSession) {
-  const { api, id } = useProvider()
-  return useQuery({ queryKey: [id, 'terminals', session.id, 'screen'], queryFn: () => api.screen(session.id), enabled: session.tmux !== undefined, refetchInterval: 1500, retry: false })
+  const { api, scope } = useProvider()
+  return useQuery({ queryKey: [scope, 'terminals', session.id, 'screen'], queryFn: () => api.screen(session.id), enabled: session.tmux !== undefined, refetchInterval: 1500, retry: false })
 }
 
 /** Writes to a session in tmux and answers what it asks there: the same Claude serves the window and this page. */
 function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSend }: { session: TerminalSession; tmux: TmuxWindow; view: SessionView | null; past: ReactNode; attachments: Attachments; onTakeBack: () => void; onSend: (text: string, attached: Attachment[]) => Promise<unknown> }) {
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const qc = useQueryClient()
   const items = view?.items
   const earlier = useMemo(() => (items ? sentTexts(items) : []), [items])
   const place = `tmux ${tmux.session}`
-  const key = [id, 'terminals', session.id, 'screen']
+  const key = [scope, 'terminals', session.id, 'screen']
   const screen = useScreen(session)
-  const refresh = () => qc.invalidateQueries({ queryKey: [id, 'terminals'] })
+  const refresh = () => qc.invalidateQueries({ queryKey: [scope, 'terminals'] })
   const answer = useMutation({
     mutationFn: (body: TerminalAnswerBody) => api.answerTerminal(session.id, body),
     onSuccess: (now) => {
       qc.setQueryData(key, now)
-      void qc.invalidateQueries({ queryKey: [id, 'terminals'], exact: true })
+      void qc.invalidateQueries({ queryKey: [scope, 'terminals'], exact: true })
     },
     onError: (e: Error) => {
       onError(e)
       void refresh()
     },
   })
-  const commands = useQuery({ queryKey: [id, 'terminal-commands', session.id], queryFn: () => api.terminalCommands(session.id), select: toMenu, retry: false, staleTime: 60_000 })
+  const commands = useQuery({ queryKey: [scope, 'terminal-commands', session.id], queryFn: () => api.terminalCommands(session.id), select: toMenu, retry: false, staleTime: 60_000 })
   const stop = useMutation({ mutationFn: () => api.stopTerminal(session.id), onSuccess: refresh, onError })
   // a message for one that is starting waits on the server until it is up
   const starting = session.starting === true && screen.data?.blocked !== undefined
@@ -156,10 +156,10 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
 
 /** A session outside tmux: nothing can be typed into it from here, but it can move here. */
 function TakeOver({ session, view, past, subagents }: { session: TerminalSession; view: SessionView | null; past: ReactNode; subagents: number }) {
-  const { api, id, name, reachable } = useProvider()
+  const { api, scope, name, reachable } = useProvider()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(false)
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: [id, 'terminals'] }), qc.invalidateQueries({ queryKey: [id, 'sessions'] })])
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: [scope, 'terminals'] }), qc.invalidateQueries({ queryKey: [scope, 'sessions'] })])
   const take = useMutation({
     mutationFn: (wait: boolean) => api.take(session.id, wait),
     onSuccess: async () => {
@@ -248,7 +248,7 @@ export function Place({ tmux, profile, cwd, also = false }: { tmux?: TmuxWindow;
 
 /** What Claude Code runs as and with in a terminal, as its last answer says; the mode is the one its window shows. */
 function TerminalBar({ session, view, past, change }: { session: TerminalSession; view: SessionView; past: ReactNode; /** only in tmux: `now` is on its way, `not` says why nothing can be changed */ change?: { not?: string; pick: Changing<PickModelBody>; mode: Changing<HostMode> } }) {
-  const { api, id, features } = useProvider()
+  const { api, scope, features } = useProvider()
   const screen = useScreen(session).data
   const now = screen?.mode
   // a question covers it
@@ -256,9 +256,9 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
   if (now && now !== mode) setMode(now)
   const shown = change?.mode.now ?? now ?? mode ?? view.mode
   const pick = change?.pick
-  const models = useQuery({ queryKey: [id, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: change !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
+  const models = useQuery({ queryKey: [scope, 'terminal-models', session.profile], queryFn: () => api.terminalModels(session.id), enabled: change !== undefined, retry: false, staleTime: (q) => (q.state.data?.length ? 10 * 60_000 : 0) })
   // those of an agent whose models have names of their own
-  const all = useQuery({ queryKey: [id, 'models'], queryFn: () => api.models(), enabled: !change && features.picksModel, retry: false, staleTime: 10 * 60_000 })
+  const all = useQuery({ queryKey: [scope, 'models'], queryFn: () => api.models(), enabled: !change && features.picksModel, retry: false, staleTime: 10 * 60_000 })
   // the latest word on it: what is being changed, what was picked, and else what the last answer ran with
   const model = pick?.now?.model ?? view.picked?.model
   const effort = pick?.now?.effort ?? view.picked?.effort ?? (model ? null : view.effort)
@@ -313,18 +313,18 @@ function TerminalBar({ session, view, past, change }: { session: TerminalSession
 
 /** A session in a terminal: read along, look at its subagents, and write to it when it runs in tmux. */
 export function TerminalPanel({ session }: { session: TerminalSession }) {
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const qc = useQueryClient()
   const sessionId = session.id
   // the host says at once when a session starts, asks or gets done: the looks at it every few seconds are only for the rest
   const onTerminals = useCallback(
     async (sessions: TerminalSession[]) => {
-      await qc.cancelQueries({ queryKey: [id, 'terminals'], exact: true })
-      qc.setQueryData([id, 'terminals'], sessions)
-      void qc.invalidateQueries({ queryKey: [id, 'terminals', sessionId, 'screen'] })
-      void qc.invalidateQueries({ queryKey: [id, sessionId, 'subagents'] })
+      await qc.cancelQueries({ queryKey: [scope, 'terminals'], exact: true })
+      qc.setQueryData([scope, 'terminals'], sessions)
+      void qc.invalidateQueries({ queryKey: [scope, 'terminals', sessionId, 'screen'] })
+      void qc.invalidateQueries({ queryKey: [scope, sessionId, 'subagents'] })
     },
-    [qc, id, sessionId],
+    [qc, scope, sessionId],
   )
   const { load, reconnect } = useTranscript(api, sessionId, session.cwd, undefined, onTerminals)
   const view = load.status === 'ready' ? load.view : null
@@ -341,10 +341,10 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
         onError(err as Error)
         throw err
       } finally {
-        void qc.invalidateQueries({ queryKey: [id, 'terminals'] })
+        void qc.invalidateQueries({ queryKey: [scope, 'terminals'] })
       }
     },
-    [api, qc, id, sessionId],
+    [api, qc, scope, sessionId],
   )
   const { sending, send, sent } = useOutbox(sessionId, view, post, session.firstFailed ? undefined : session.first)
   const { first, firstFailed } = session
@@ -387,17 +387,17 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
 
 /** Go on with a SparkMan session in a terminal: in tmux from here, or by hand. */
 export function ToTerminal({ sessionId, view, tmux, lookupOnly = false, menu }: { /** it opens from elsewhere, and has no button here */ menu?: { open: boolean; onOpenChange: (open: boolean) => void }; sessionId: string; view: SessionView; tmux?: TmuxWindow; /** here it has SparkMan's tools and nothing else */ lookupOnly?: boolean }) {
-  const { api, id, name } = useProvider()
+  const { api, scope, name } = useProvider()
   const qc = useQueryClient()
   const [own, setOwn] = useState(false)
   const { open, onOpenChange: setOpen } = menu ?? { open: own, onOpenChange: setOwn }
-  const command = useQuery({ queryKey: [id, sessionId, 'terminal', view.profile], queryFn: () => api.terminalCommand(sessionId), enabled: open && view.state !== 'running', retry: false })
+  const command = useQuery({ queryKey: [scope, sessionId, 'terminal', view.profile], queryFn: () => api.terminalCommand(sessionId), enabled: open && view.state !== 'running', retry: false })
   const move = useMutation({
     mutationFn: () => api.toTerminal(sessionId),
     onSuccess: async (to) => {
       setOpen(false)
       toast.success(`It goes on in tmux ${to.session}`)
-      await Promise.all([qc.invalidateQueries({ queryKey: [id, 'terminals'] }), qc.invalidateQueries({ queryKey: [id, 'sessions'] })])
+      await Promise.all([qc.invalidateQueries({ queryKey: [scope, 'terminals'] }), qc.invalidateQueries({ queryKey: [scope, 'sessions'] })])
     },
     onError,
   })
@@ -445,13 +445,13 @@ export function ToTerminal({ sessionId, view, tmux, lookupOnly = false, menu }: 
 
 /** Codex and omp: opens the session in a tmux window as well. It stays here, and both show the same. */
 export function useOpenInTmux(sessionId: string) {
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => api.openWindow(sessionId),
     onSuccess: async (to) => {
       toast.success(`Open in tmux ${to.session} as well`)
-      await qc.invalidateQueries({ queryKey: [id, 'sessions'] })
+      await qc.invalidateQueries({ queryKey: [scope, 'sessions'] })
     },
     onError,
   })

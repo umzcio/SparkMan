@@ -22,8 +22,8 @@ type Permission = Extract<TranscriptItem, { type: 'permission' }>
 
 /** The subagents of a session, kept up to date while it is on screen. */
 export function useSubagents(sessionId: string): SubagentInfo[] {
-  const { api, id, features } = useProvider()
-  const q = useQuery({ queryKey: [id, sessionId, 'subagents'], queryFn: () => api.subagents(sessionId), enabled: features.terminals, refetchInterval: 2500, retry: false })
+  const { api, scope, features } = useProvider()
+  const q = useQuery({ queryKey: [scope, sessionId, 'subagents'], queryFn: () => api.subagents(sessionId), enabled: features.terminals, refetchInterval: 2500, retry: false })
   return q.data ?? []
 }
 

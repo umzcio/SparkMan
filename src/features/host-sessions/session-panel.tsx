@@ -35,8 +35,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionView; caps?: Capabilities }) {
-  const { api, id, program, features } = useProvider()
-  const usage = useQuery({ queryKey: [id, sessionId, 'usage', view.profile], queryFn: () => api.usage(sessionId), enabled: features.account, retry: false, staleTime: 60_000 })
+  const { api, scope, program, features } = useProvider()
+  const usage = useQuery({ queryKey: [scope, sessionId, 'usage', view.profile], queryFn: () => api.usage(sessionId), enabled: features.account, retry: false, staleTime: 60_000 })
   return (
     <div className="space-y-5">
       <section>
@@ -99,8 +99,8 @@ function Overview({ sessionId, view, caps }: { sessionId: string; view: SessionV
 
 function McpTab({ sessionId }: { sessionId: string }) {
   const qc = useQueryClient()
-  const { api, id } = useProvider()
-  const key = [id, sessionId, 'mcp']
+  const { api, id, scope } = useProvider()
+  const key = [scope, sessionId, 'mcp']
   const mcp = useQuery({ queryKey: key, queryFn: () => api.mcp(sessionId), retry: false })
   const act = useMutation({
     mutationFn: (v: { name: string; action: 'enable' | 'disable' | 'reconnect' }) => api.mcpAction(sessionId, v.name, v.action),
@@ -145,12 +145,12 @@ function McpTab({ sessionId }: { sessionId: string }) {
 
 function AgentsSkillsTab({ sessionId, caps }: { sessionId: string; caps?: Capabilities }) {
   const qc = useQueryClient()
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const reload = useMutation({
     mutationFn: () => api.reloadSkills(sessionId),
     onSuccess: (r) => {
       toast.success(`Reloaded ${r.skills.length} skill${r.skills.length === 1 ? '' : 's'}`)
-      void qc.invalidateQueries({ queryKey: [id, sessionId, 'caps'] })
+      void qc.invalidateQueries({ queryKey: [scope, sessionId, 'caps'] })
     },
     onError,
   })
@@ -249,15 +249,15 @@ function TasksTab({ sessionId, view }: { sessionId: string; view: SessionView })
 }
 
 function PluginsTab({ sessionId }: { sessionId: string }) {
-  const { api, id } = useProvider()
+  const { api, scope } = useProvider()
   const qc = useQueryClient()
-  const key = [id, sessionId, 'plugins']
+  const key = [scope, sessionId, 'plugins']
   const plugins = useQuery({ queryKey: key, queryFn: () => api.plugins(sessionId), retry: false })
   const act = useMutation({
     mutationFn: (v: { id: string; action: 'install' | 'uninstall' }) => api.pluginAction(sessionId, v.id, v.action),
     onSuccess: (list, v) => {
       qc.setQueryData(key, list)
-      void qc.invalidateQueries({ queryKey: [id, sessionId, 'caps'] })
+      void qc.invalidateQueries({ queryKey: [scope, sessionId, 'caps'] })
       toast.success(`${v.action === 'install' ? 'Installed' : 'Removed'} ${list.find((p) => p.id === v.id)?.name ?? v.id}`)
     },
     onError,

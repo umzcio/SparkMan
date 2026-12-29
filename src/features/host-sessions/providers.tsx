@@ -1,6 +1,6 @@
 import { createContext, useContext, type ComponentType } from 'react'
 import type { AgentId } from '@/host-sessions/arrange'
-import { antigravityApi, claudeApi, codexApi, grokApi, kimiApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
+import { antigravityApi, claudeApi, codexApi, grokApi, hostsApi, kimiApi, ompApi, type SessionApi } from '@/host-sessions/session-api'
 import { ANTIGRAVITY_MODES, CLAUDE_MODES, CODEX_MODES, GROK_MODES, KIMI_MODES, OMP_MODES, type HostMode, type ModeOption } from '@/host-sessions/protocol'
 import { AntigravityMark } from '@/components/antigravity-mark'
 import { GrokMark } from '@/components/grok-mark'
@@ -12,6 +12,10 @@ import { OmpMark } from '@/components/omp-mark'
 /** Everything that differs between the host agents the chat UI drives. */
 export interface AgentProvider {
   id: AgentId
+  /** what is known about it is kept under this: its id, and the machine when it isn't this one */
+  scope: string
+  /** none: this one */
+  host?: { id: string; name: string }
   name: string
   /** the program itself, by its whole name */
   program: string
@@ -78,6 +82,7 @@ export interface AgentProvider {
 
 export const CLAUDE: AgentProvider = {
   id: 'claude',
+  scope: 'claude',
   name: 'Claude',
   program: 'Claude Code',
   description: 'Claude Code running on this SparkMan host — not the Spark nodes',
@@ -100,6 +105,7 @@ export const CLAUDE: AgentProvider = {
 
 export const CODEX: AgentProvider = {
   id: 'codex',
+  scope: 'codex',
   name: 'Codex',
   program: 'Codex',
   description: 'OpenAI Codex CLI running on this SparkMan host — not the Spark nodes',
@@ -123,6 +129,7 @@ export const CODEX: AgentProvider = {
 
 export const OMP: AgentProvider = {
   id: 'omp',
+  scope: 'omp',
   name: 'omp',
   program: 'omp',
   description: 'omp running on this SparkMan host, with the models your own machines serve',
@@ -145,6 +152,7 @@ export const OMP: AgentProvider = {
 
 export const ANTIGRAVITY: AgentProvider = {
   id: 'antigravity',
+  scope: 'antigravity',
   name: 'Antigravity',
   program: 'Antigravity',
   description: 'Google’s Antigravity CLI running on this SparkMan host — not the Spark nodes',
@@ -161,6 +169,7 @@ export const ANTIGRAVITY: AgentProvider = {
 
 export const KIMI: AgentProvider = {
   id: 'kimi',
+  scope: 'kimi',
   name: 'Kimi',
   program: 'Kimi Code',
   description: 'Moonshot AI’s Kimi Code running on this SparkMan host — not the Spark nodes',
@@ -183,6 +192,7 @@ export const KIMI: AgentProvider = {
 
 export const GROK: AgentProvider = {
   id: 'grok',
+  scope: 'grok',
   name: 'Grok',
   program: 'Grok Build',
   description: 'xAI’s Grok Build running on this SparkMan host — not the Spark nodes',
@@ -206,6 +216,28 @@ export const GROK: AgentProvider = {
 /** In this order everywhere. */
 export const PROVIDERS = [CLAUDE, CODEX, OMP, ANTIGRAVITY, KIMI, GROK]
 export const providerOf = (id: AgentId): AgentProvider => PROVIDERS.find((p) => p.id === id)!
+
+export const scopeOf = (id: AgentId, host?: string): string => (host === undefined ? id : `${id}@${host}`)
+
+const elsewhere = new Map<string, AgentProvider>()
+
+/** The same agent on another machine. It is the very same object each time, so that nothing starts over. */
+export function providerOn(host: { id: string; name: string } | undefined, id: AgentId): AgentProvider {
+  const here = providerOf(id)
+  if (!host) return here
+  const scope = scopeOf(id, host.id)
+  const known = elsewhere.get(scope)
+  if (known?.host?.name === host.name) return known
+  const made: AgentProvider = {
+    ...here,
+    scope,
+    host: { id: host.id, name: host.name },
+    api: known?.api ?? hostsApi.agent(host.id, id),
+    setupHint: here.setupHint.replace('the SparkMan host', host.name).replace('the SparkMan server', 'the SparkCode helper there'),
+  }
+  elsewhere.set(scope, made)
+  return made
+}
 
 const ProviderContext = createContext<AgentProvider>(CLAUDE)
 

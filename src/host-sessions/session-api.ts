@@ -13,6 +13,7 @@ import type {
   McpActionBody,
   McpServerInfo,
   ModelOption,
+  OtherHost,
   PastSession,
   SetModeBody,
   PermissionDecisionBody,
@@ -144,9 +145,18 @@ export const kimiApi = createSessionApi('/api/kimi')
 export const grokApi = createSessionApi('/api/grok')
 
 /** Folders on the host, for where a session runs. */
-export const foldersApi = {
+const foldersAt = (base: string) => ({
   /** those a path that is being typed can go on with */
-  like: (typed: string) => request<string[]>('/api/folders', `?${new URLSearchParams({ like: typed })}`),
+  like: (typed: string) => request<string[]>(base, `?${new URLSearchParams({ like: typed })}`),
   /** those of them that are still there */
-  there: (folders: string[]) => request<string[]>('/api/folders', '/there', { method: 'POST', body: JSON.stringify({ folders }) }),
+  there: (folders: string[]) => request<string[]>(base, '/there', { method: 'POST', body: JSON.stringify({ folders }) }),
+})
+export const foldersApi = foldersAt('/api/folders')
+
+/** Other machines whose agents are shown here, too. */
+export const hostsApi = {
+  list: () => request<OtherHost[]>('/api/hosts', ''),
+  agent: (host: string, agent: string): SessionApi => createSessionApi(`/api/hosts/${host}/${agent}`),
+  folders: (host: string | undefined) => (host === undefined ? foldersApi : foldersAt(`/api/hosts/${host}/folders`)),
 }
+

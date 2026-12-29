@@ -653,6 +653,15 @@ export interface HostInfo {
   os: string
 }
 
+/** Another machine whose coding agents SparkCode shows. */
+export interface OtherHost extends HostInfo {
+  id: string
+  /** its helper answers */
+  online: boolean
+  /** why it doesn't */
+  why?: string
+}
+
 export interface HealthResponse {
   ok: true
   user: string | null

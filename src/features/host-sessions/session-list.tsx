@@ -1,16 +1,17 @@
 import { ArrowDownUp, Bot, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clock3, Columns2, Eye, EyeOff, Folder, GitBranch, PanelLeft, Pencil, Pin, PinOff, Search, Server, SquareTerminal } from 'lucide-react'
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
-import { HostMark, type HostState } from '@/components/host-mark'
+import { HostMark } from '@/components/host-mark'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ago, arrange, grouped, type AgentId, type Group, type Row, type SortBy } from '@/host-sessions/arrange'
+import { ago, arrange, grouped, hostOf, type AgentId, type Group, type Row, type SortBy } from '@/host-sessions/arrange'
 import type { ListView } from '@/host-sessions/list-view'
-import { MAX_TITLE, type HostInfo } from '@/host-sessions/protocol'
+import { MAX_TITLE, type HostInfo, type OtherHost } from '@/host-sessions/protocol'
 import { cn } from '@/lib/utils'
+import { HostFilter, HostItems, machinesOf, MachineTag, type Machine } from './hosts'
 import { usePhone } from './phone'
 import { PointMenu, type Point } from './point-menu'
-import { useProfilesOf } from './profile-picker'
-import { CLAUDE, providerOf } from './providers'
+import { useProfilesOn } from './profile-picker'
+import { providerOf } from './providers'
 import { NeedsDot, SessionMark } from './session-mark'
 import { SessionRow, useRowLook, useShown } from './split-view'
 import { useMarks } from './use-marks'
@@ -71,7 +72,7 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
   )
 }
 
-function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; title: string; /** when it isn't the usual one */ login: string | null; now: number; naming: boolean; onSelect: (id: string) => void; onName: (title: string | null) => void }) {
+function Item({ row, title, on, login, now, naming, onSelect, onName }: { row: Row; title: string; /** the machine, when that isn't clear from where it is in the list */ on?: Machine; /** when it isn't the usual one */ login: string | null; now: number; naming: boolean; onSelect: (id: string) => void; onName: (title: string | null) => void }) {
   const look = useRowLook()
   const { active } = useShown()
   const needs = row.state === 'needs'
@@ -79,7 +80,7 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
     'grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-muted/50 max-md:gap-x-3 max-md:rounded-xl max-md:px-2.5 max-md:py-2.5',
     look(row.id),
     needs && (row.id === active ? 'bg-level-warn/15 hover:bg-level-warn/15' : 'bg-level-warn/[0.07] hover:bg-level-warn/15'),
-    row.hidden && row.state === 'recent' && 'opacity-55',
+    ((row.hidden && row.state === 'recent') || row.host?.online === false) && 'opacity-55',
   )
   const parts = (name: ReactNode) => (
     <>
@@ -89,6 +90,7 @@ function Item({ row, title, login, now, naming, onSelect, onName }: { row: Row; 
       {/* as high without a text: that of a terminal comes a moment later */}
       <span className="col-span-2 col-start-2 mt-0.5 flex h-4.5 min-w-0 items-center gap-2 text-xs max-md:text-[13px] text-muted-foreground">
         <span className={cn('min-w-0 flex-1 truncate', needs && 'text-level-warn')}>{row.line?.text ?? (row.where === 'here' && 'Nothing said yet')}</span>
+        {on && <MachineTag machine={on} className="*:last:max-w-24" />}
         {login && <span className="max-w-28 shrink-0 truncate rounded-[5px] border px-1.5 text-[11px] leading-4">{login}</span>}
       </span>
     </>
@@ -115,13 +117,15 @@ interface ListControlsProps {
   view: ListView
   /** those there are on this host */
   agents: AgentId[]
+  /** more than one: a machine can be chosen */
+  machines: Machine[]
   /** the keys of what can be folded up */
   groups: string[]
   onView: (view: Partial<ListView>) => void
 }
 
 /** In what order the list is; on a phone it is beside the search. */
-function SortMenu({ view, agents, groups, onView }: ListControlsProps) {
+function SortMenu({ view, agents, machines, groups, onView }: ListControlsProps) {
   const phone = usePhone()
   const Icon = SORT_ICONS[view.sort]
   const open = groups.filter((k) => !view.closed.includes(k))
@@ -163,6 +167,12 @@ function SortMenu({ view, agents, groups, onView }: ListControlsProps) {
             </DropdownMenuItem>
           </>
         )}
+        {phone && machines.length > 1 && (
+          <>
+            <DropdownMenuSeparator />
+            <HostItems machines={machines} value={view.host} onChange={(host) => onView({ host })} />
+          </>
+        )}
         {/* a row of its own for this would move the list under the finger */}
         {phone && view.agents.some((a) => agents.includes(a)) && (
           <>
@@ -179,7 +189,7 @@ function SortMenu({ view, agents, groups, onView }: ListControlsProps) {
 }
 
 /** Which agents are in the list, and in what order it is. */
-function ListControls({ view, agents, groups, onView }: ListControlsProps) {
+function ListControls({ view, agents, machines, groups, onView }: ListControlsProps) {
   const phone = usePhone()
   const chosen = view.agents.filter((a) => agents.includes(a))
   return (
@@ -207,9 +217,10 @@ function ListControls({ view, agents, groups, onView }: ListControlsProps) {
       )}
       {!phone && (
         <div className="flex items-center text-xs text-muted-foreground">
-          <SortMenu {...{ view, agents, groups, onView }} />
-          {chosen.length > 0 && (
-            <button type="button" className="ml-auto rounded-md px-2 py-1 transition-colors duration-150 hover:text-foreground" onClick={() => onView({ agents: [] })}>
+          <SortMenu {...{ view, agents, machines, groups, onView }} />
+          {machines.length > 1 && <HostFilter machines={machines} value={view.host} onChange={(host) => onView({ host })} />}
+          {(chosen.length > 0 || view.host !== null) && (
+            <button type="button" className="ml-auto shrink-0 rounded-md px-2 py-1 transition-colors duration-150 hover:text-foreground" onClick={() => onView({ agents: [], host: null })}>
               Show all
             </button>
           )}
@@ -220,11 +231,14 @@ function ListControls({ view, agents, groups, onView }: ListControlsProps) {
 }
 
 /** All sessions, wherever they run: those that wait for somebody, those at work, and the rest. */
-export function SessionList({ rows: every, agents, view, host, onView, onSelect }: { rows: Row[]; agents: AgentId[]; view: ListView; host?: HostInfo; onView: (view: Partial<ListView>) => void; onSelect: (id: string) => void }) {
+export function SessionList({ rows: every, agents, view: wanted, host, others, onView, onSelect }: { rows: Row[]; agents: AgentId[]; view: ListView; host?: HostInfo; /** the other machines */ others: OtherHost[]; onView: (view: Partial<ListView>) => void; onSelect: (id: string) => void }) {
+  const machines = machinesOf(host, others, every)
+  // one that isn't there any more would leave nothing
+  const view = machines.length > 1 && machines.some((m) => m.id === wanted.host) ? wanted : { ...wanted, host: null }
   const only = view.agents.filter((a) => agents.includes(a))
-  const rows = only.length > 0 ? every.filter((r) => only.includes(r.agent)) : every
+  const rows = every.filter((r) => (only.length === 0 || only.includes(r.agent)) && (view.host === null || hostOf(r) === view.host))
   const { open: shown, beside } = useShown()
-  const profiles = useProfilesOf(CLAUDE)
+  const profiles = useProfilesOn(others)
   const { mark, rename, naming } = useMarks()
   const reduce = useReducedMotion()
   const [find, setFind] = useState('')
@@ -234,8 +248,9 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
   const { needs, pinned, working, recent, older, hidden: away } = arrange(rows, { find, all, hidden, open: [...shown, ...(renaming ? [renaming] : [])] })
   const now = Date.now()
   const finding = find.trim() !== ''
-  const groups = grouped(recent, view.sort, host?.name)
-  const hostState: HostState = every.some((r) => r.state !== 'recent') ? 'active' : 'online'
+  // a machine where nothing was done yet is there as well, unless somebody looks for something
+  const groups = grouped(recent, view.sort, host?.name, finding || only.length > 0 ? others.filter((o) => recent.some((r) => hostOf(r) === o.id)) : others.filter((o) => view.host === null || o.id === view.host))
+  const machineOf = (id: string) => machines.find((m) => m.id === id)
   /** whoever types sees the hits at once */
   const moves = !reduce && !finding
 
@@ -272,8 +287,9 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
     e.preventDefault()
   }
 
-  const group = ({ key, title, rows: list }: Group, look: { warn?: boolean; count?: boolean; icon?: ReactNode } = {}) => {
-    if (list.length === 0) return null
+  const group = ({ key, title, rows: list, host: its }: Group, look: { warn?: boolean; count?: boolean; icon?: ReactNode; byHost?: boolean } = {}) => {
+    if (list.length === 0 && !its) return null
+    const note = its && (!its.online ? 'offline' : list.length === 0 ? 'nothing yet' : null)
     // whoever looks for one finds it, wherever it is
     const closed = !finding && view.closed.includes(key)
     const unread = closed && list.some((r) => r.unread && r.state === 'recent')
@@ -283,8 +299,8 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
           <button
             type="button"
             aria-expanded={!closed}
-            disabled={finding}
-            title={key.startsWith('/') ? key : undefined}
+            disabled={finding || list.length === 0}
+            title={key.startsWith('/') ? key : its && !its.online ? its.why : undefined}
             onClick={() => onView({ closed: closed ? view.closed.filter((k) => k !== key) : [...view.closed, key] })}
             className={cn(
               'group/fold flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-150 outline-none enabled:hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:px-2.5 max-md:text-[13px]',
@@ -297,8 +313,8 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
             <span className="truncate">{title}</span>
             {unread && <span className="size-1.5 shrink-0 rounded-full bg-brand" role="img" aria-label="something new" />}
             <span className="ml-auto flex shrink-0 items-center gap-1 pl-2 font-normal tabular-nums">
-              {(look.count || closed) && list.length}
-              {!finding && <ChevronDown className={cn('size-3.5 opacity-50 transition-[rotate,opacity] duration-150 group-hover/fold:opacity-100', closed && '-rotate-90')} aria-hidden />}
+              {note ?? ((look.count || closed) && list.length)}
+              {!finding && list.length > 0 && <ChevronDown className={cn('size-3.5 opacity-50 transition-[rotate,opacity] duration-150 group-hover/fold:opacity-100', closed && '-rotate-90')} aria-hidden />}
             </span>
           </button>
         </motion.h2>
@@ -309,7 +325,9 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
                 <Item
                   row={r}
                   title={naming?.id === r.id ? naming.title : r.title}
-                  login={providerOf(r.agent).features.profiles && profiles.length > 1 && r.profile && r.profile !== profiles[0].name ? r.profile : null}
+                  // under the heading of its machine it is clear
+                  on={r.host && !look.byHost ? machineOf(r.host.id) : undefined}
+                  login={providerOf(r.agent).features.profiles && r.profile && profiles(r.host?.id).length > 1 && r.profile !== profiles(r.host?.id)[0].name ? r.profile : null}
                   now={now}
                   naming={renaming === r.id}
                   onSelect={onSelect}
@@ -327,8 +345,12 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
   }
   const first = [...needs, ...pinned, ...working, ...(groups[0]?.rows ?? [])][0]
   const phone = usePhone()
-  const controls = { view, agents, onView, groups: [...(needs.length > 0 ? ['needs'] : []), ...(pinned.length > 0 ? ['pinned'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.map((g) => g.key)] }
-  const icon = view.sort === 'time' ? undefined : view.sort === 'host' && host ? <HostMark os={host.os} state={hostState} /> : <Folder className="size-3" />
+  const controls = { view, agents, machines, onView, groups: [...(needs.length > 0 ? ['needs'] : []), ...(pinned.length > 0 ? ['pinned'] : []), ...(working.length > 0 ? ['working'] : []), ...groups.filter((g) => g.rows.length > 0).map((g) => g.key)] }
+  const iconOf = (g: Group) => {
+    if (view.sort === 'time') return undefined
+    const its = view.sort === 'host' ? machineOf(g.host?.id ?? '') : undefined
+    return its ? <HostMark os={its.os} state={its.state} /> : <Folder className="size-3" />
+  }
   return (
     <>
       <div className="mx-2 mt-2 mb-1 flex shrink-0 gap-1">
@@ -373,7 +395,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
           {group({ key: 'needs', title: 'Needs you', rows: needs }, { warn: true, count: true })}
           {group({ key: 'pinned', title: 'Pinned', rows: pinned }, { icon: <Pin className="size-3" /> })}
           {group({ key: 'working', title: 'Working', rows: working }, { count: true })}
-          {groups.map((g) => group(g, { icon }))}
+          {groups.map((g) => group(g, { icon: iconOf(g), byHost: view.sort === 'host' }))}
         </LayoutGroup>
         {!first && <p className="enter-fade px-2 py-6 text-center text-sm text-muted-foreground">{finding ? 'No session says that.' : 'No sessions yet.'}</p>}
         {!finding && (older > 0 || all || away > 0) && (
@@ -407,7 +429,7 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
               </>
             )}
             {/* nothing can be typed into a terminal outside tmux */}
-            {(at.where !== 'terminal' || at.tmux) && (
+            {(at.where !== 'terminal' || at.tmux) && at.host?.online !== false && (
               <>
                 {!shown.includes(at.id) && <DropdownMenuSeparator />}
                 <DropdownMenuItem onSelect={() => setRenaming(at.id)}>
@@ -416,12 +438,12 @@ export function SessionList({ rows: every, agents, view, host, onView, onSelect 
                 </DropdownMenuItem>
               </>
             )}
-            <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { pinned: !at.pinned } })}>
+            <DropdownMenuItem disabled={at.host?.online === false} onSelect={() => mark({ agent: at.agent, id: at.id, marks: { pinned: !at.pinned } })}>
               {at.pinned ? <PinOff /> : <Pin />}
               {at.pinned ? 'Unpin' : 'Pin'}
             </DropdownMenuItem>
             {at.state === 'recent' && (
-              <DropdownMenuItem onSelect={() => mark({ agent: at.agent, id: at.id, marks: { hidden: !at.hidden } })}>
+              <DropdownMenuItem disabled={at.host?.online === false} onSelect={() => mark({ agent: at.agent, id: at.id, marks: { hidden: !at.hidden } })}>
                 {at.hidden ? <Eye /> : <EyeOff />}
                 {at.hidden ? 'Show again' : 'Hide'}
               </DropdownMenuItem>

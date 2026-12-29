@@ -68,7 +68,7 @@ export function useRowLook(): (id: string) => string | false {
 export const TitleRow = createContext<HTMLElement | null | undefined>(null)
 
 /** Above a conversation: which one it is. */
-export function PaneTitle({ title, cwd, alone, active, state, big, splits, at, setRows, onDrag, onBig, onClose }: { title: string; cwd?: string; /** no other one is open */ alone: boolean; active: boolean; state: ReactNode; /** it has all the room for itself */ big: boolean; /** what splits it */ splits: ReactNode; /** its place, and where to tell that the conversation can put something here */ at: number; setRows: Dispatch<SetStateAction<Record<number, HTMLElement | null>>>; onDrag: (e: PointerEvent) => void; onBig: () => void; onClose: () => void }) {
+export function PaneTitle({ title, cwd, host, alone, active, state, big, splits, at, setRows, onDrag, onBig, onClose }: { title: string; cwd?: string; /** the machine it runs on, when there are several */ host?: ReactNode; /** no other one is open */ alone: boolean; active: boolean; state: ReactNode; /** it has all the room for itself */ big: boolean; /** what splits it */ splits: ReactNode; /** its place, and where to tell that the conversation can put something here */ at: number; setRows: Dispatch<SetStateAction<Record<number, HTMLElement | null>>>; onDrag: (e: PointerEvent) => void; onBig: () => void; onClose: () => void }) {
   const onRow = useCallback((el: HTMLElement | null) => setRows((all) => ({ ...all, [at]: el })), [at, setRows])
   const size = big ? 'Show the others again' : 'Enlarge'
   return (
@@ -80,6 +80,7 @@ export function PaneTitle({ title, cwd, alone, active, state, big, splits, at, s
       <span className={cn('min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground', !alone && 'hidden @xl:block')} title={cwd}>
         {cwd && (alone ? cwd : folderName(cwd))}
       </span>
+      {host}
       {alone && <span ref={onRow} className="flex shrink-0 items-center" />}
       <span className="flex shrink-0">
         {!big && splits}

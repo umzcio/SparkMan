@@ -20,7 +20,7 @@ export function settingsError(body: unknown): string | null {
     if ((NOTICE_SWITCHES as readonly string[]).includes(key)) {
       if (typeof v !== 'boolean') return `${key} is true or false`
     } else if (key === 'muted') {
-      if (!Array.isArray(v) || v.length > MAX_MUTED || !v.every((id) => typeof id === 'string' && /^[\w-]{1,80}$/.test(id))) return `muted is a list of up to ${MAX_MUTED} sessions`
+      if (!Array.isArray(v) || v.length > MAX_MUTED || !v.every((id) => typeof id === 'string' && /^[\w~-]{1,130}$/.test(id))) return `muted is a list of up to ${MAX_MUTED} sessions`
     } else return `There is no setting called ${key.slice(0, 40)}`
   }
   return null

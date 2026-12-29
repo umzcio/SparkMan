@@ -6,6 +6,8 @@ export interface ListView {
   sort: SortBy
   /** none: all of them */
   agents: AgentId[]
+  /** the machine they are on, '' for this one; null: all of them */
+  host: string | null
   /** the groups that are folded up, by key */
   closed: string[]
 }
@@ -14,14 +16,14 @@ const KEY = 'sparkman.session-list.view'
 const AGENTS: AgentId[] = ['claude', 'codex', 'omp', 'antigravity', 'kimi', 'grok']
 
 function read(): ListView {
-  let saved: { sort?: unknown; agents?: unknown; closed?: unknown } = {}
+  let saved: { sort?: unknown; agents?: unknown; host?: unknown; closed?: unknown } = {}
   try {
     saved = (JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}) as typeof saved
   } catch {
     // storage is blocked, or something else wrote there
   }
-  const { agents, closed } = saved
-  return { sort: SORTS.find((s) => s === saved.sort) ?? 'project', agents: Array.isArray(agents) ? AGENTS.filter((a) => agents.includes(a)) : [], closed: Array.isArray(closed) ? closed.filter((k) => typeof k === 'string') : [] }
+  const { agents, host, closed } = saved
+  return { sort: SORTS.find((s) => s === saved.sort) ?? 'project', agents: Array.isArray(agents) ? AGENTS.filter((a) => agents.includes(a)) : [], host: typeof host === 'string' ? host : null, closed: Array.isArray(closed) ? closed.filter((k) => typeof k === 'string') : [] }
 }
 
 let now: ListView | null = null

@@ -88,6 +88,8 @@ import type { Notices } from './notices/notices.ts'
 import { mountNotices } from './notices/routes.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
 import type { AgentWindows } from './host-sessions/windows.ts'
+import type { OtherHosts } from './other-hosts/hosts.ts'
+import { mountOtherHosts } from './other-hosts/routes.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
 import { opencodeManifest, publicBase } from './gateway/proxy.ts'
@@ -141,6 +143,8 @@ export interface AppConfig {
   defaultCwd: string
   /** the machine this runs on */
   host?: HostInfo
+  /** other machines whose agents are shown here, too */
+  otherHosts?: OtherHosts
   fake: boolean
   /** directory with the built SPA (index.html); omitted in dev */
   staticDir?: string
@@ -1194,6 +1198,10 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     if (!Array.isArray(folders) || folders.length > 200 || !folders.every((f) => typeof f === 'string' && path.isAbsolute(f))) return c.json({ error: 'folders must be a list of absolute paths' }, 400)
     return c.json(cfg.fake ? folders.filter(hasFolder) : await stillThere(folders as string[]))
   })
+  // SparkMan on another machine asks this one who it is
+  if (cfg.host) app.get('/api/host', (c) => c.json<HostInfo>(cfg.host!))
+  if (cfg.otherHosts) mountOtherHosts(app, cfg.otherHosts)
+  else app.get('/api/hosts', (c) => c.json([]))
   if (cfg.prompts) mountPrompts(cfg.prompts)
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)

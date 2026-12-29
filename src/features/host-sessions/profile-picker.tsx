@@ -1,17 +1,26 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { UserRound } from 'lucide-react'
-import type { ClaudeProfile } from '@/host-sessions/protocol'
+import type { ClaudeProfile, OtherHost } from '@/host-sessions/protocol'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { useProvider, type AgentProvider } from './providers'
+import { CLAUDE, providerOn, useProvider, type AgentProvider } from './providers'
 import { barSelect } from './session-controls'
 
 /** The Claude Code logins on the host. Empty for Codex, and on a server without them. */
 export const useProfiles = (): ClaudeProfile[] => useProfilesOf(useProvider())
 
-export function useProfilesOf({ api, id, features }: AgentProvider): ClaudeProfile[] {
-  const profiles = useQuery({ queryKey: [id, 'profiles'], queryFn: api.profiles, enabled: features.profiles, retry: false, staleTime: 60_000 })
+export function useProfilesOf({ api, scope, features }: AgentProvider): ClaudeProfile[] {
+  const profiles = useQuery({ ...profilesQuery(api, scope), enabled: features.profiles })
   return profiles.data ?? []
+}
+
+const profilesQuery = (api: AgentProvider['api'], scope: string) => ({ queryKey: [scope, 'profiles'], queryFn: api.profiles, retry: false, staleTime: 60_000 }) as const
+
+/** The same for each machine: by its id, or nothing for this one. */
+export function useProfilesOn(others: OtherHost[]): (host?: string) => ClaudeProfile[] {
+  const all = [CLAUDE, ...others.map((o) => providerOn(o, 'claude'))]
+  const lists = useQueries({ queries: all.map(({ api, scope }, i) => ({ ...profilesQuery(api, scope), enabled: i === 0 || others[i - 1].online })) })
+  return (host) => lists[all.findIndex((p) => p.host?.id === host)]?.data ?? []
 }
 
 /** "Enterprise · Example Labs": what a login is paid by. */

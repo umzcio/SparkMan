@@ -10,11 +10,13 @@ import { forgetDrafts } from '@/host-sessions/drafts'
 import { comeBack, keepView, type View } from '@/host-sessions/last-view'
 import { keepListView, useListView } from '@/host-sessions/list-view'
 import { SPARKCODE } from '@/host-sessions/old-pages'
+import { idOn, whereIs } from '@/host-sessions/on-host'
 import { show } from '@/host-sessions/on-screen'
 import { sentTexts } from '@/host-sessions/reduce-events'
 import { boxes as boxesOf, even, fitted, goesInto, idsIn, instead, more, MOST, only, pixels, place, splits, usual, without, type Side, type Tree } from '@/host-sessions/layout'
 import { follow, look, order, toOpen, treeOf, type Open } from '@/host-sessions/split'
 import { useHostSession } from '@/host-sessions/use-host-session'
+import { HostMark } from '@/components/host-mark'
 import { PageBody, PageHeader } from '@/components/page-header'
 import { CopyButton } from '@/components/copy-button'
 import { EmptyState } from '@/components/query-state'
@@ -25,6 +27,7 @@ import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCompact, formatUsd } from '@/lib/format'
 import { useKeyboardStaysAway } from '@/lib/use-coarse-pointer'
+import { useHosts } from '@/host-sessions/use-hosts'
 import { useMedia } from '@/lib/use-media'
 import { useSeenHeight } from '@/lib/use-seen-height'
 import { cn } from '@/lib/utils'
@@ -32,6 +35,7 @@ import { ChatFiles } from './chat-files'
 import { ChatScroll } from './chat-scroll'
 import { Composer, TakesKeyboard, type MenuCommand } from './composer'
 import { DragLayer, LayoutMenu, Lines, placed, SplitMenu, useSize, type Drop, type StartDrag } from './layout-view'
+import { HostsButton, machinesOf, MachineTag, type Machine } from './hosts'
 import { MessageBoxProvider, useTakeBack, type MessageBox } from './message-box'
 import { ModePicker } from './mode-picker'
 import { MuteButton } from './mute-button'
@@ -41,7 +45,7 @@ import { AskDock, ChatHeader, ListHeader, PhoneMenuTarget, usePhone, usePhoneMen
 import { PlanUsage } from './plan-usage'
 import { ProfilePicker, useProfiles } from './profile-picker'
 import { Prompts } from './prompts'
-import { ANTIGRAVITY, CLAUDE, CODEX, GROK, KIMI, OMP, ProviderProvider, useProvider } from './providers'
+import { ANTIGRAVITY, CLAUDE, CODEX, GROK, KIMI, OMP, ProviderProvider, PROVIDERS, useProvider } from './providers'
 import { ReplyTo } from './reply-to'
 import { RewindDialog } from './rewind-dialog'
 import { ContextMeter, currentModel, ModelMenu } from './session-controls'
@@ -52,7 +56,7 @@ import { PaneTitle, ShownSessions, SmallBox, TitleRow, WIDE } from './split-view
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { OpenInTmux, Place, TerminalPanel, ToTerminal, useOpenInTmux } from './terminal-panel'
 import { Transcript } from './transcript'
-import { useAgent, type Agent } from './use-agent'
+import { useAgent, useAgentsElsewhere, type Agent } from './use-agent'
 import { useAttachments } from './use-attachments'
 import { useMarks, useSeen } from './use-marks'
 import { useOutbox } from './use-outbox'
@@ -60,23 +64,23 @@ import { useOutbox } from './use-outbox'
 const onError = (e: Error) => toast.error(e.message)
 
 function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = false, tmux, window, onOpenSession }: { sessionId: string; allowBypass: boolean; /** it has SparkMan's tools and nothing else */ lookupOnly?: boolean; /** it asks as it is set up in its terminal */ ownRules?: boolean; tmux?: TmuxWindow; /** Codex and omp: it is open there as well; null when it could be */ window?: TmuxWindow | null; onOpenSession: (id: string) => void }) {
-  const { api, id, features } = useProvider()
+  const { api, scope, features } = useProvider()
   const { load, reconnect } = useHostSession(api, sessionId)
   const qc = useQueryClient()
   const [panelOpen, setPanelOpen] = useState(false)
   const [rewindUuid, setRewindUuid] = useState<string | null>(null)
-  const refreshList = () => void qc.invalidateQueries({ queryKey: [id, 'sessions'] })
+  const refreshList = () => void qc.invalidateQueries({ queryKey: [scope, 'sessions'] })
   const profiles = useProfiles()
   const view = load.status === 'ready' ? load.view : null
   const profile = view?.profile ?? null
   // when it starts, asks or gets done, or a subagent does, both lists change: don't wait for their next look
   const pulse = view ? `${view.state} ${view.items.filter((i) => i.type === 'permission' && !i.resolution).length} ${view.tasks.map((t) => t.status).join()}` : ''
   useEffect(() => {
-    void qc.invalidateQueries({ queryKey: [id, sessionId, 'subagents'] })
-    void qc.invalidateQueries({ queryKey: [id, 'sessions'] })
-  }, [qc, id, sessionId, pulse])
+    void qc.invalidateQueries({ queryKey: [scope, sessionId, 'subagents'] })
+    void qc.invalidateQueries({ queryKey: [scope, 'sessions'] })
+  }, [qc, scope, sessionId, pulse])
   const caps = useQuery({
-    queryKey: [id, sessionId, 'caps', profile, view?.commandsVersion ?? 0],
+    queryKey: [scope, sessionId, 'caps', profile, view?.commandsVersion ?? 0],
     queryFn: () => api.capabilities(sessionId),
     enabled: view !== null,
     retry: false,
@@ -118,7 +122,7 @@ function ChatPanel({ sessionId, allowBypass, lookupOnly = false, ownRules = fals
   const fork = useMutation({
     mutationFn: (atUuid: string) => api.fork(sessionId, atUuid),
     onSuccess: (s) => {
-      qc.setQueryData([id, 'sessions'], (all: SessionSummary[] | undefined) => [s, ...(all ?? []).filter((x) => x.id !== s.id)])
+      qc.setQueryData([scope, 'sessions'], (all: SessionSummary[] | undefined) => [s, ...(all ?? []).filter((x) => x.id !== s.id)])
       refreshList()
       toast.success('Forked into a new session')
       onOpenSession(s.id)
@@ -348,6 +352,28 @@ function Pane({ sessionId, agent: { terminals, known, sessions, past, health }, 
   return <ChatPanel key={sessionId} sessionId={sessionId} allowBypass={health?.allowBypass ?? false} lookupOnly={own?.options.lookupOnly} ownRules={own?.ownRules} tmux={own?.tmux} window={health?.windows && own ? (own.window ?? null) : undefined} onOpenSession={onSelect} />
 }
 
+/** Nothing can be asked there; its sessions in tmux go on meanwhile. */
+function HostAway({ machine: { name, os, why } }: { machine: Machine }) {
+  return (
+    <div className="grid h-full place-items-center" data-testid="host-away">
+      <EmptyState
+        title={
+          <span className="inline-flex items-center gap-2">
+            <HostMark os={os} state="offline" className="size-4.5" />
+            {name} is offline
+          </span>
+        }
+        description={
+          <>
+            This session comes back when the host does.
+            {why && <span className="mt-1 block text-xs wrap-anywhere">{why}</span>}
+          </>
+        }
+      />
+    </div>
+  )
+}
+
 const LIST = 'sparkman.session-list'
 
 const inBox = (at: EventTarget) => at instanceof Element && at.closest('[data-box]') !== null
@@ -363,25 +389,36 @@ const UNDO = 30
 /** so long the list waits for all agents before it shows those it has */
 const PATIENCE_MS = 1500
 
-/** SparkCode: the sessions of every coding agent on this host, side by side. */
+/** SparkCode: the sessions of every coding agent, on this machine and others, side by side. */
 export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const [claude, codex, omp, antigravity, kimi, grok] = [useAgent(CLAUDE), useAgent(CODEX), useAgent(OMP), useAgent(ANTIGRAVITY), useAgent(KIMI), useAgent(GROK)]
-  const agents = [claude, codex, omp, antigravity, kimi, grok]
+  const local = [claude, codex, omp, antigravity, kimi, grok]
+  const { hosts, known: hostsKnown } = useHosts()
+  const elsewhere = useAgentsElsewhere(hosts)
+  const agents = [...local, ...elsewhere.agents]
   const here = agents.filter((a) => a.health)
-  const rows = useMemo(() => [claude.rows, codex.rows, omp.rows, antigravity.rows, kimi.rows, grok.rows].flat(), [claude.rows, codex.rows, omp.rows, antigravity.rows, kimi.rows, grok.rows])
+  const rows = useMemo(() => [claude.rows, codex.rows, omp.rows, antigravity.rows, kimi.rows, grok.rows, ...elsewhere.agents.map((a) => a.rows)].flat(), [claude.rows, codex.rows, omp.rows, antigravity.rows, kimi.rows, grok.rows, elsewhere.agents])
   const rowOf = (s: string) => rows.find((r) => r.id === s)
   /** one that ends is in no list for a moment */
   const whose = useRef(new Map<string, AgentId>())
   for (const r of rows) whose.current.set(r.id, r.agent)
-  const agentOf = (s: string) => agents.find((a) => a.provider.id === whose.current.get(s))
-  const settled = agents.every((a) => a.settled)
+  const agentOf = (s: string) => agents.find((a) => a.provider.id === whose.current.get(s) && a.provider.host?.id === whereIs(s).host)
+  /** nothing more is on its way about where a session is */
+  const settledOn = (s: string) => {
+    const { host: on } = whereIs(s)
+    if (on === undefined) return local.every((a) => a.settled)
+    const its = elsewhere.agents.filter((a) => a.provider.host?.id === on)
+    return hosts.some((h) => h.id === on) ? its.length > 0 && its.every((a) => a.settled) : hostsKnown
+  }
   const [patient, setPatient] = useState(true)
   useEffect(() => {
     const over = setTimeout(() => setPatient(false), PATIENCE_MS)
     return () => clearTimeout(over)
   }, [])
-  const listed = patient ? agents.every((a) => a.missing !== undefined || (a.sessions && a.known)) : here.some((a) => a.sessions)
-  const host = here[0]?.health?.host
+  const listed = patient ? local.every((a) => a.missing !== undefined || (a.sessions && a.known)) : here.some((a) => a.sessions)
+  const host = local.find((a) => a.health)?.health?.host
+  const machines = machinesOf(host, hosts, rows)
+  const machineOf = (s: string | null | undefined) => (s && machines.length > 1 ? machines.find((m) => m.id === (whereIs(s).host ?? '')) : undefined)
   const listView = useListView()
 
   const [start] = useState(() => comeBack('sparkcode', open))
@@ -518,12 +555,14 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
     />
   )
   const plan = here.length > 0 && <PlanUsage providers={here.map((a) => a.provider)} owner={{ provider: (sessionId ? agentOf(sessionId) : undefined)?.provider ?? here[0].provider, profile: activeRow?.profile, model: activeRow?.model }} className={cn(openTitle && 'hidden lg:flex')} />
+  const hostsButton = machines.length > 1 && <HostsButton machines={machines} agents={agents} className={cn(openTitle && 'hidden lg:grid')} />
   const header = phone ? (
     openTitle ? (
       <>
         <ChatHeader
           title={openTitle}
           mark={activeRow && <SessionMark row={activeRow} />}
+          host={machineOf(sessionId)?.name}
           line={activeRow ? folderName(activeRow.cwd) : ''}
           menu={phoneMenu}
           othersNeed={othersNeed}
@@ -536,7 +575,10 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
         <Prompts box={active ? (boxes[active.key] ?? null) : null} off={newOpen} menu={{ open: promptsOpen, onOpenChange: setPromptsOpen }} />
       </>
     ) : (
-      <ListHeader onNew={here.length > 0 ? () => begin(null) : undefined}>{plan}</ListHeader>
+      <ListHeader onNew={here.length > 0 ? () => begin(null) : undefined}>
+        {plan}
+        {hostsButton}
+      </ListHeader>
     )
   ) : (
     <PageHeader
@@ -579,6 +621,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
             {here.some((a) => a.health?.fake) && <Badge variant="outline" className="hidden text-level-warn sm:inline-flex">simulated agents</Badge>}
             {/* on a phone the name of the open conversation needs the room */}
             {plan}
+            {hostsButton}
             {sessionId && <MuteButton sessionId={sessionId} className="hidden sm:inline-flex" />}
             {layouts}
             <Prompts box={active ? (boxes[active.key] ?? null) : null} off={newOpen} />
@@ -595,16 +638,17 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   if (here.length === 0) {
     return (
       <>
+        {elsewhere.watch}
         {header}
         <PageBody>
-          {agents.some((a) => a.missing === undefined) ? (
+          {local.some((a) => a.missing === undefined) ? (
             <Skeleton className="h-96 w-full" />
           ) : (
             <EmptyState
               title="No agent is available on this host"
               description={
                 <span className="mt-2 flex flex-col gap-3 text-left">
-                  {agents.map(({ provider: { id, name, Mark, setupHint } }) => (
+                  {local.map(({ provider: { id, name, Mark, setupHint } }) => (
                     <span key={id} className="flex gap-3">
                       <Mark className="mt-0.5 size-5 shrink-0" label={null} />
                       <span>
@@ -623,13 +667,14 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
 
   return (
     <>
+      {elsewhere.watch}
       {header}
       <PageBody className="p-0 max-md:relative max-md:top-(--seen-top,0px) md:p-4">
         {/* phones and tablets show one pane at a time: the session list, or the open chat */}
         <div className={cn('grid h-[calc(var(--seen-height,100dvh)-3.25rem)] min-h-64 md:h-[calc(100svh-7.5rem)] md:min-h-[28rem] md:gap-4', (listOn || !sessionId) && 'lg:grid-cols-[18rem_minmax(0,1fr)]')}>
           <ShownSessions value={{ active: sessionId, open: shown.map((p) => p.id), beside: wide && sessionId && shown.length < MOST ? beside : null, drag: wide ? drag : null }}>
             <Card className={cn('min-h-0 gap-0 overflow-hidden py-0 max-md:rounded-none max-md:bg-transparent max-md:ring-0', sessionId && (listOn ? 'hidden lg:flex' : 'hidden'))}>
-              {listed ? <SessionList rows={rows} agents={here.map((a) => a.provider.id)} view={listView} host={host} onView={keepListView} onSelect={onSelect} /> : <Skeleton className="m-2 h-40" />}
+              {listed ? <SessionList rows={rows} agents={PROVIDERS.map((p) => p.id).filter((id) => here.some((a) => a.provider.id === id))} view={listView} host={host} others={hosts} onView={keepListView} onSelect={onSelect} /> : <Skeleton className="m-2 h-40" />}
             </Card>
           </ShownSessions>
           <div ref={setStage} className={cn('relative min-h-0 min-w-0', shown.length === 0 && 'hidden lg:block')} data-testid="stage">
@@ -641,6 +686,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
               const title = titleOf(p.id)
               const row = rowOf(p.id)
               const agent = agentOf(p.id)
+              const machine = machineOf(p.id)
               const own = box && size ? { w: pixels(box.w, size.w), h: pixels(box.h, size.h) } : null
               const splitter = (side: Side & ('right' | 'bottom')) => (
                 <SplitMenu
@@ -678,6 +724,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
                       title={title}
                       // beside others, one that runs here has it in the row below
                       cwd={split && row?.where === 'here' ? undefined : row?.cwd}
+                      host={machine && <MachineTag machine={machine} className={cn(split && 'hidden @md:inline-flex')} />}
                       alone={!split}
                       active={isActive}
                       state={row && <SessionMark row={{ ...row, unread: false }} />}
@@ -703,15 +750,17 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
                       {/* one below another has less room for the conversation */}
                       <SmallBox value={box !== undefined && box.h[0] < 0.75 && (!isActive || held === p.key)}>
                         <Boxed at={p.key} setBoxes={setBoxes}>
-                          {agent ? (
+                          {machine?.state === 'offline' ? (
+                            <HostAway machine={machine} />
+                          ) : agent ? (
                             <ProviderProvider value={agent.provider}>
                               <TitleRow value={titled && !split ? (titleRows[p.key] ?? undefined) : null}>
                                 <PhoneMenuTarget value={phone && isActive ? setPhoneMenu : null}>
-                                  <Pane sessionId={p.id} agent={agent} onSelect={(to) => onOpen(toOpen(instead(tree!, p.id, to)))} />
+                                  <Pane sessionId={whereIs(p.id).id} agent={agent} onSelect={(to) => onOpen(toOpen(instead(tree!, p.id, idOn(agent.provider.host?.id, to))))} />
                                 </PhoneMenuTarget>
                               </TitleRow>
                             </ProviderProvider>
-                          ) : settled ? (
+                          ) : settledOn(p.id) ? (
                             <div className="grid h-full place-items-center">
                               <EmptyState
                                 title="This session isn’t there"
@@ -755,7 +804,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
           </div>
         </div>
       </PageBody>
-      <NewSession open={newOpen} onOpenChange={setNewOpen} agents={agents} rows={rows} host={host} near={(spot?.at ? rowOf(spot.at) : activeRow)?.cwd} only={listView.agents.length === 1 ? listView.agents[0] : undefined} onStarted={onNew} />
+      <NewSession open={newOpen} onOpenChange={setNewOpen} agents={agents} rows={rows} machines={machines} near={spot?.at ? rowOf(spot.at) : activeRow} only={listView.agents.length === 1 ? listView.agents[0] : undefined} onStarted={onNew} />
     </>
   )
 }

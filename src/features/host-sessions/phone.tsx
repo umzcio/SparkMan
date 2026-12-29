@@ -74,7 +74,7 @@ export function ListHeader({ children, onNew }: { children?: ReactNode; /** left
   )
 }
 
-export function ChatHeader({ title, mark, line, menu, othersNeed, onBack, onNew, onPrompts, onRename }: { title: string; mark: ReactNode; /** until the conversation has one of its own */ line: string; menu: PhoneMenu | null; othersNeed: boolean; onBack: () => void; onNew: () => void; onPrompts: () => void; /** left out when it can't have another name */ onRename?: (title: string) => void }) {
+export function ChatHeader({ title, mark, host, line, menu, othersNeed, onBack, onNew, onPrompts, onRename }: { title: string; mark: ReactNode; /** the machine it runs on, when there are several */ host?: string; /** until the conversation has one of its own */ line: string; menu: PhoneMenu | null; othersNeed: boolean; onBack: () => void; onNew: () => void; onPrompts: () => void; /** left out when it can't have another name */ onRename?: (title: string) => void }) {
   const [open, setOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   // once the menu is gone: what it opens would lose the focus to it again
@@ -96,7 +96,7 @@ export function ChatHeader({ title, mark, line, menu, othersNeed, onBack, onNew,
         {mark}
         <span className="min-w-0 flex-1">
           <h1 className="truncate text-[15px] leading-tight font-semibold">{title}</h1>
-          <span className="block truncate text-xs text-muted-foreground tabular-nums" data-testid="phone-line">{menu?.line ?? line}</span>
+          <span className="block truncate text-xs text-muted-foreground tabular-nums" data-testid="phone-line">{[...(host ? [host] : []), menu?.line ?? line].join(' · ')}</span>
         </span>
       </button>
       <DropdownMenu open={open} onOpenChange={setOpen}>

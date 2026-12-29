@@ -157,7 +157,7 @@ More in [`docs/screenshots`](docs/screenshots) (every page, light and dark).
 simulator.
 Areas without a backend show **Not connected yet** rather than simulated data.
 
-The **SparkCode** page drives the agents installed on the SparkMan host.
+The **SparkCode** page drives the agents installed on the SparkMan host, and on [other machines](#other-machines) that have its helper.
 
 ## Run locally
 
@@ -279,6 +279,7 @@ a fixed capability suite per model) and how two results are compared item by ite
 ## SparkCode: Claude, Codex, omp, Antigravity, Kimi and Grok on the host
 
 - **One list for all agents.** SparkCode shows the sessions of every agent that is installed, each with its agent's logo. The button beside the logos sorts them by project (the folder they run in), by host or by time; those that need you and those at work stay on top either way. A click on a logo leaves only that agent's sessions in the list. The browser keeps both. Conversations of different agents can stand side by side. `/claude`, `/codex`, `/omp`, `/antigravity`, `/kimi` and `/grok` lead here, to that agent's sessions.
+- **Other machines** can be in the list as well, with everything the agents can do here: see [below](#other-machines).
 - **New session** asks what to do first and starts with that message, or blank. Any folder of the host can be found by name or typed as a path. The agent, its login, model, how hard it thinks, and what it may do without asking are set below the message, and each agent keeps what you picked last. *Ask several at once* gives the same task to several agents, side by side; they start in the mode in which each asks before it changes something. In tmux, Claude gets the message as soon as it is up, also when it asks about the folder first.
 - **Claude** uses the Claude Agent SDK with the host's Claude Code login, settings and `CLAUDE.md` files. Permission modes as in the CLI (Default, Accept edits, Plan, Auto, Don't ask, Bypass); `/` commands and skills; model, effort, thinking and context controls; MCP, subagents, background tasks; question and plan-approval cards, and the forms MCP servers ask for; *Don't ask again* saves what it allows where the terminal does, in the folder's `.claude/settings.local.json`; long commands and subagents can go on in the background; rewind files and fork sessions. Sessions started here can look up the Sparks, models, jobs, temperatures and logs in SparkMan with five tools that only read (what log lines say goes to Claude like any other text; keys and passwords are masked where they can be recognized). New sessions can have a fallback model, a token budget and a sandbox for commands. On Linux the sandbox needs `bwrap` and `socat`, and Ubuntu needs [one more step](docs/claude-sandbox.md); the page says what is in the way.
 - **Sessions in terminals.** Claude Code sessions running in a terminal of the same user are listed too, and can be read along with, live, from Claude Code's own transcripts. One in tmux can also be written to: messages, files, answers to its questions and Stop go into its tmux window as if typed there, so the same Claude serves the terminal and the page, whichever login it runs as. What somebody left half-written in the window comes back after the message. A session outside tmux can only be taken over: that ends it in its terminal (at once, or when Claude is done) and resumes it here. A new session can start in tmux right away: *New session* asks where it should run, and what Claude Code asks before it is up, such as whether to trust the folder, can be answered on the page. *To tmux* moves a session started here into a tmux window. For both, tmux has to be running already. A session here ends its current turn when SparkMan restarts, one in tmux doesn't. The row below the message box shows the model, effort, permission mode and context of the session. Model and effort can be changed there, for that session only: SparkMan picks them in the list `/model` opens in the tmux window. The permission mode can be changed as well, by pressing Shift+Tab there; Bypass can only be set in the terminal. A new effort counts from your next message. A `/` lists the commands and skills the session has, and what they open in the window shows up here with its keys. Pictures Claude looked at are shown small below its steps. Sessions that ended are listed, too, from the same transcripts, and can be resumed here or in tmux as long as their folder is there.
@@ -315,6 +316,25 @@ a fixed capability suite per model) and how two results are compared item by ite
 - **Grok** ([x.ai/cli](https://x.ai/cli)) is xAI's coding agent, run as `grok agent stdio`: the interface Grok Build has for other programs. Install it on the host and sign in once with `grok login`; SparkMan never reads that login. Modes: *Always ask* (only reading and harmless commands go through), *Ask when needed* (Grok edits and runs by itself, and what its own second look finds risky isn't done), *Plan*, *Only answer*, and *Never ask*, which has to be allowed on this host (`SPARKMAN_ALLOW_BYPASS`). *Don't ask again* counts for exactly that command in that folder, *Allow all edits* for the files in the session's folder until the session ends; a no ends Grok's turn. A plan is shown before it goes ahead. The `/` menu has `/compact`, `/goal` and your skills. A message written while it works is taken up after the step it is at. Commands and subagents can go on in the background and be stopped, sessions can be forked at any answer, and MCP servers can be switched on and off (Grok keeps that for all its sessions). SparkMan's five lookups are there and run without asking. One process per session, which ends after 10 minutes without work and comes back with the next message. SparkMan switches Grok's own updates off for the ones it starts.
 - **Grok sessions in terminals**: *New session* can start one in a tmux window, and *Open in tmux* moves any other there once it is done with its turn. It then runs in the window and goes on when SparkMan restarts; SparkMan reads the record Grok keeps, and types there what is written, answered or set on the page, so answers appear one finished piece at a time, and messages wait until Grok is done. The model is changed in the window with `/model`. Grok keeps a mode that is changed there, from either side, as the default for new windows. One that somebody started with `grok` in tmux is in the list by itself after its first message. One in a terminal outside tmux can be read along with and taken over, and those that ended can be read, with their subagents, and resumed here or in tmux. Grok lets one program at a time have a conversation: after `/new` in a window, the one before goes on in SparkMan only once that window is closed.
 
+### Other machines
+
+SparkCode can show and drive the coding agents of other machines, next to those of the SparkMan host. Run this on the SparkMan host, with an ssh target that works without a password:
+
+```bash
+pnpm hosts:add <ssh target> [--id <id>] [--name <name>] [--user <account>]
+```
+
+It copies SparkMan's code to `/opt/sparkcode` there, installs what that needs, and starts the service `sparkcode-helper`: SparkMan's own server without a page, a fleet or a network port. It runs as `root`, or as the account given with `--user`, and uses that account's agents, logins, settings and history. The machine needs Node.js 22+, and `sudo` without a password unless ssh comes in as root. The entry goes to `/etc/sparkman/hosts.json`, which SparkMan reads anew whenever it changes. Run the same command again after an update of SparkMan; that restarts the helper, which ends the turns of sessions there that aren't in tmux.
+
+- The list, the title of a conversation and *New session* say which machine a session is on. The logo is that of its system: green while an agent works there or needs you, white when it is quiet, gray when it can't be reached. The list can show one machine only.
+- *New session* has the folders of all machines in one list; a path that is typed is looked for on each of them.
+- What an agent there has to tell arrives as a notification of SparkMan, with the machine's name.
+- When a machine can't be reached, its sessions stay in the list, gray, and come back with it. Those in tmux go on meanwhile, and so does the helper.
+- SparkMan's lookups (`claude:tools` and the like) are only for agents on the SparkMan host.
+- Settings of a helper go to `/etc/sparkcode/helper.env` on its machine, with the names listed under [Environment](#environment), such as `SPARKMAN_ALLOW_BYPASS=1`.
+
+SparkMan reaches a helper only through ssh, which forwards the socket `/run/sparkcode/helper.sock`. Only the account ssh comes in with can open that socket; whoever has that account can use the agents there. SparkMan passes on requests about agents and folders and nothing else, without cookies or names, and a file from another machine can't run as a page of SparkMan.
+
 ### Security model
 
 - The server binds to loopback only (it refuses other `SPARKMAN_HOST` values); publish it with `tailscale serve`.
@@ -334,6 +354,8 @@ a fixed capability suite per model) and how two results are compared item by ite
 | `SPARKMAN_ALLOW_BYPASS` | (off) | `1` offers Claude's Bypass, Codex's Full access and omp's Never ask |
 | `SPARKMAN_PORT` / `SPARKMAN_HOST` | `4100` / `127.0.0.1` | Listen address (loopback only) |
 | `SPARKMAN_SESSION_CWD` | home dir | Default working directory for new Claude, Codex, omp, Antigravity, Kimi and Grok sessions |
+| `SPARKMAN_HOSTS_FILE` | `/etc/sparkman/hosts.json` | Other machines whose agents SparkCode shows |
+| `SPARKMAN_HELPER_SOCKET` / `SPARKMAN_HELPER_OWNER` | (none) | Makes this server the helper of a SparkMan on another machine: where it listens, and who may open that, as `uid:gid`. `deploy/helper.sh` sets both |
 | `SPARKMAN_CLAUDE_MODE` | `default` | Default Claude permission mode |
 | `SPARKMAN_CLAUDE_MODEL` | Claude Code's default | Claude model override |
 | `SPARKMAN_CLAUDE_BIN` | `claude` on PATH | Claude Code to run; without one, the copy inside the Agent SDK, which may not know the newest models |

@@ -1,6 +1,8 @@
 import { useMutation, useQueries } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { antigravityApi, claudeApi, codexApi, grokApi, kimiApi, ompApi } from '@/host-sessions/session-api'
+import { PROVIDERS, providerOn } from '@/features/host-sessions/providers'
+import { idOn, whereIs } from '@/host-sessions/on-host'
+import { useHosts } from '@/host-sessions/use-hosts'
 import { noticesApi } from '@/notices/api'
 import { setNoticesHere, useNoticesHere, type Here } from '@/notices/here'
 import type { NOTICE_SWITCHES } from '@/notices/protocol'
@@ -31,22 +33,21 @@ const SWITCHES: Array<{ key: (typeof NOTICE_SWITCHES)[number]; label: string; hi
 ]
 
 function Muted({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => void }) {
+  const { hosts } = useHosts()
   const names = useQueries({
-    queries: [
-      { queryKey: ['claude', 'sessions'], queryFn: claudeApi.listSessions, retry: false },
-      { queryKey: ['claude', 'terminals'], queryFn: claudeApi.terminals, retry: false },
-      { queryKey: ['codex', 'sessions'], queryFn: codexApi.listSessions, retry: false },
-      { queryKey: ['omp', 'sessions'], queryFn: ompApi.listSessions, retry: false },
-      { queryKey: ['antigravity', 'sessions'], queryFn: antigravityApi.listSessions, retry: false },
-      { queryKey: ['kimi', 'sessions'], queryFn: kimiApi.listSessions, retry: false },
-      { queryKey: ['grok', 'sessions'], queryFn: grokApi.listSessions, retry: false },
-    ],
-    combine: (all) => new Map(all.flatMap((q) => (q.data ?? []).map((s) => [s.id, s.title] as const))),
+    queries: [undefined, ...hosts].flatMap((host) =>
+      PROVIDERS.map(({ id }) => providerOn(host, id)).flatMap(({ scope, api }) => [
+        { queryKey: [scope, 'sessions'], queryFn: api.listSessions, retry: false, enabled: host?.online !== false },
+        // most agents have them as well
+        { queryKey: [scope, 'terminals'], queryFn: api.terminals, retry: false, enabled: host?.online !== false },
+      ]).map((q) => ({ ...q, select: (all: { id: string; title: string }[]) => all.map((s) => [idOn(host?.id, s.id), host ? `${s.title} (${host.name})` : s.title] as const) })),
+    ),
+    combine: (all) => new Map(all.flatMap((q) => q.data ?? [])),
   })
   return (
     <Group title="Silent conversations">
       {ids.map((id) => (
-        <Row key={id} label={names.get(id) ?? `A conversation that ended (${id.slice(0, 8)})`}>
+        <Row key={id} label={names.get(id) ?? `A conversation that ended (${whereIs(id).id.slice(0, 8)})`}>
           <Button size="sm" variant="outline" onClick={() => onChange(ids.filter((x) => x !== id))}>
             Unmute
           </Button>

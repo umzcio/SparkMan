@@ -17,6 +17,8 @@ const SYSTEMS: Record<string, { icon: SimpleIcon; name: string }> = {
 const LINUX = { icon: siLinux, name: 'Linux' }
 const systemOf = (os: string) => SYSTEMS[os] ?? (os.startsWith('opensuse') ? { icon: siOpensuse, name: 'openSUSE' } : LINUX)
 
+export const systemName = (os: string): string => systemOf(os).name
+
 /** `active`: an agent works there or waits for somebody. */
 export type HostState = 'active' | 'online' | 'offline'
 const COLORS: Record<HostState, string> = { active: 'text-brand', online: 'text-foreground', offline: 'text-muted-foreground/60' }

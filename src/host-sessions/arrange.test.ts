@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { grouped, ago, arrange, FEW, toRows, type Row } from './arrange'
-import type { PastSession, SessionSummary, TerminalSession } from './protocol'
+import { idOn, whereIs } from './on-host'
+import type { OtherHost, PastSession, SessionSummary, TerminalSession } from './protocol'
 
 const terminal = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({ id, title: id, profile: 'claude', cwd: '/srv', state: 'idle', since: 100, subagents: 0, taking: false, ...more })
 const own = (id: string, more: Partial<SessionSummary> = {}): SessionSummary => ({ id, title: id, cwd: '/srv', model: null, mode: 'default', state: 'idle', createdAt: 1, updatedAt: 50, costUsd: 0, showThinking: true, options: {}, ...more })
@@ -66,4 +67,35 @@ it('finds by name, line, folder, login and tmux, also what was put away', () => 
 it('says how long ago in as little room as there is', () => {
   const [m, h] = [60_000, 3_600_000]
   expect([30_000, m, 59 * m, h, 23 * h, 24 * h, 75 * 24 * h, -m].map((t) => ago(0, t))).toEqual(['now', '1m', '59m', '1h', '23h', '1d', '75d', 'now'])
+})
+
+const garage: OtherHost = { id: 'garage', name: 'garage-box', os: 'debian', online: true }
+
+it('tells sessions on another machine apart, also by the same id', () => {
+  const rows = [...toRows('claude', [], [own('a')], []), ...toRows('claude', [], [own('a', { state: 'running' })], [], garage)]
+  expect(ids(rows)).toBe('a,garage~a')
+  expect(whereIs('garage~a')).toEqual({ host: 'garage', id: 'a' })
+  expect(whereIs('a')).toEqual({ id: 'a' })
+  expect(idOn(undefined, 'a')).toBe('a')
+  expect(ids(arrange(rows, { find: 'garage-box' }).working)).toBe('garage~a')
+})
+
+it('waits for nothing on a machine that is offline', () => {
+  const [row] = toRows('claude', [terminal('a', { state: 'waiting', subagents: 2 })], [], [], { ...garage, online: false })
+  expect(row).toMatchObject({ state: 'recent', busy: false, agents: 0 })
+})
+
+it('has a project once, on however many machines it is, and every machine', () => {
+  const rows = [
+    ...toRows('claude', [], [own('here', { cwd: '/srv/site', updatedAt: 5 })], []),
+    ...toRows('claude', [], [own('there', { cwd: '/home/site', updatedAt: 9 }), own('one', { cwd: '/a/docs' }), own('two', { cwd: '/b/docs' })], [], garage),
+  ]
+  const recent = arrange(rows).recent
+  expect(grouped(recent, 'project').map((g) => [g.key, g.title, ids(g.rows)])).toEqual([
+    ['/a/docs', '/a/docs', 'garage~one'],
+    ['/b/docs', '/b/docs', 'garage~two'],
+    ['/srv/site', 'site', 'garage~there,here'],
+  ])
+  const attic = { ...garage, id: 'attic', name: 'attic', online: false }
+  expect(grouped(recent, 'host', 'home', [garage, attic]).map((g) => [g.key, g.title, g.rows.length])).toEqual([['host:garage', 'garage-box', 3], ['host', 'home', 1], ['host:attic', 'attic', 0]])
 })

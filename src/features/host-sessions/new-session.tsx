@@ -1,8 +1,7 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Columns2, CornerDownLeft, Folder, Plus, ShieldCheck, X } from 'lucide-react'
-import { useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useId, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { HostTag } from '@/components/host-mark'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -12,21 +11,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { folderName, type AgentId, type Row } from '@/host-sessions/arrange'
+import { folderName, hostOf, type AgentId, type Row } from '@/host-sessions/arrange'
 import { changeDraft, draftOf, putBack, type Draft } from '@/host-sessions/drafts'
 import { limitsOf } from '@/host-sessions/limits'
-import { FALLBACK_MODELS, MIN_TOKEN_BUDGET, type ClaudeProfile, type Effort, type FallbackModel, type HostInfo, type HostMode, type ModelOption, type SessionOptions, type SessionSummary, type TerminalSession } from '@/host-sessions/protocol'
-import { foldersApi } from '@/host-sessions/session-api'
+import { FALLBACK_MODELS, MIN_TOKEN_BUDGET, type ClaudeProfile, type Effort, type FallbackModel, type HostMode, type ModelOption, type SessionOptions, type SessionSummary, type TerminalSession } from '@/host-sessions/protocol'
+import { idOn } from '@/host-sessions/on-host'
+import { hostsApi } from '@/host-sessions/session-api'
 import { TOUCH, useCoarsePointer } from '@/lib/use-coarse-pointer'
 import { cn } from '@/lib/utils'
 import { AttachmentList } from './composer'
+import { MachineTag, type Machine } from './hosts'
 import type { MessageBox } from './message-box'
 import { ModePicker } from './mode-picker'
 import { levelOf } from './model-picker'
 import { fullestOf, LimitText, plansQuery } from './plan-usage'
 import { profilePlan, useProfilesOf } from './profile-picker'
 import { Prompts } from './prompts'
-import { CLAUDE, ProviderProvider } from './providers'
+import { providerOn, ProviderProvider } from './providers'
 import { currentModel, ModelMenu } from './session-controls'
 import type { Agent } from './use-agent'
 import { useAttachments } from './use-attachments'
@@ -48,6 +49,8 @@ interface Picked {
 }
 
 interface Place {
+  /** the machine; empty for this one */
+  on: string
   cwd: string
   /** the agent used there last */
   last?: AgentId
@@ -58,46 +61,68 @@ interface Place {
 const isOpen = (r: Row) => r.state !== 'recent' || r.where === 'terminal'
 const named = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0])
 
-/** The folders somebody worked in, the latest first. */
-function placesOf(rows: Row[], usual: string | undefined): Place[] {
+const keyOf = (p: { on: string; cwd: string }) => `${p.on}:${p.cwd}`
+
+/** The folders somebody worked in, the latest first; `usual` ones are there in any case. */
+function placesOf(rows: Row[], usual: { on: string; cwd: string }[]): Place[] {
   const places = new Map<string, Place>()
   for (const r of rows.filter((x) => !x.hidden || isOpen(x)).sort((a, b) => b.at - a.at)) {
-    const p = places.get(r.cwd) ?? { cwd: r.cwd, last: r.agent, open: [] }
+    const at = { on: hostOf(r), cwd: r.cwd }
+    const p: Place = places.get(keyOf(at)) ?? { ...at, last: r.agent, open: [] }
     if (isOpen(r) && !p.open.includes(r.agent)) p.open.push(r.agent)
-    places.set(r.cwd, p)
+    places.set(keyOf(at), p)
   }
   const all = [...places.values()].slice(0, RECENT)
-  return usual && !places.has(usual) ? [...all, { cwd: usual, open: [] }] : all
+  return [...all, ...usual.filter((u) => !places.has(keyOf(u))).map((u) => ({ ...u, open: [] }))]
 }
 
-/** Where it runs: a folder of an earlier session, or any other by its path. */
-function Folders({ places, at, agents, host, onPick }: { places: Place[]; at: string; agents: Agent[]; host?: HostInfo; onPick: (cwd: string) => void }) {
+const LIKE = 'folders'
+
+/** The folders on one machine that a path can go on with, without those that are in the list anyway. */
+function Like({ on, typed, not, children }: { on: Machine; typed: string; not: Place[]; children: (cwd: string) => ReactNode }) {
+  const like = useQuery({ queryKey: [LIKE, on.id, typed], queryFn: () => hostsApi.folders(on.id || undefined).like(typed), retry: false, staleTime: 10_000, placeholderData: (before: string[] | undefined) => before })
+  const others = (like.data ?? []).filter((f) => !not.some((p) => p.on === on.id && p.cwd === f))
+  return others.length > 0 && <CommandGroup heading={`On ${on.name}`}>{others.map(children)}</CommandGroup>
+}
+
+/** Where it runs: a folder of an earlier session, or any other by its path, on any machine. */
+function Folders({ places, at, agents, machines, onPick }: { places: Place[]; at: string; agents: Agent[]; machines: Machine[]; onPick: (on: string, cwd: string) => void }) {
   const [find, setFind] = useState('')
   const typed = useDeferredValue(find.trim())
   const isPath = /^[/~]/.test(typed)
-  const like = useQuery({ queryKey: ['folders', typed], queryFn: () => foldersApi.like(typed), enabled: isPath, retry: false, staleTime: 10_000, placeholderData: (before: string[] | undefined) => before })
+  const looking = useIsFetching({ queryKey: [LIKE] }) > 0
   const words = typed.toLowerCase().split(/\s+/)
-  const hits = isPath ? places.filter((p) => p.cwd.startsWith(typed)) : places.filter((p) => words.every((w) => p.cwd.toLowerCase().includes(w)))
-  const others = isPath ? (like.data ?? []).filter((f) => !hits.some((p) => p.cwd === f)) : []
-  const item = (cwd: string, open: AgentId[] = []) => (
-    <CommandItem key={cwd} value={cwd} data-checked={cwd === at} onSelect={() => onPick(cwd)} className="gap-2.5 py-1.5 pr-1.5 max-md:min-h-12 [&>svg:last-child]:hidden data-[checked=true]:bg-brand/12" title={cwd} data-testid="folder">
-      <Folder className={cn('text-muted-foreground', cwd === at && 'text-brand')} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{folderName(cwd)}</span>
-        <span className="block truncate font-mono text-[11px] text-muted-foreground">{cwd}</span>
-      </span>
-      <span className="flex shrink-0 gap-1">
-        {agents.flatMap(({ provider: { id, name, Mark } }) => (open.includes(id) ? [<Mark key={id} className="size-3.5" label={`${name} is open there`} />] : []))}
-      </span>
-    </CommandItem>
-  )
+  const machineOf = (on: string) => machines.find((m) => m.id === on)
+  const several = machines.length > 1
+  const hits = places.filter((p) => (isPath ? p.cwd.startsWith(typed) : words.every((w) => `${p.cwd} ${several ? (machineOf(p.on)?.name ?? '') : ''}`.toLowerCase().includes(w))))
+  const item = (on: string, cwd: string, open: AgentId[] = [], tagged = several) => {
+    const key = keyOf({ on, cwd })
+    const machine = machineOf(on)
+    return (
+      <CommandItem key={key} value={key} disabled={machine?.state === 'offline'} data-checked={key === at} onSelect={() => onPick(on, cwd)} className="gap-2.5 py-1.5 pr-1.5 max-md:min-h-12 [&>svg:last-child]:hidden data-[checked=true]:bg-brand/12" title={cwd} data-testid="folder">
+        <Folder className={cn('text-muted-foreground', key === at && 'text-brand')} />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate">{folderName(cwd)}</span>
+            {tagged && machine && <MachineTag machine={machine} />}
+          </span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{cwd}</span>
+            <span className="flex shrink-0 gap-1">
+              {agents.flatMap(({ provider: { id, scope, host, name, Mark } }) => ((host?.id ?? '') === on && open.includes(id) ? [<Mark key={scope} className="size-3.5" label={`${name} is open there`} />] : []))}
+            </span>
+          </span>
+        </span>
+      </CommandItem>
+    )
+  }
   return (
     <Command shouldFilter={false} defaultValue={at} label="Folder" className="min-h-0 flex-1 bg-transparent p-0">
-      <CommandInput value={find} onValueChange={setFind} placeholder="Folder or path…" className="max-md:text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      <CommandInput value={find} onValueChange={setFind} placeholder={several ? 'Folder, host or path…' : 'Folder or path…'} className="max-md:text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
       <CommandList label="Folders" className="mt-1 max-h-none min-h-0 flex-1 pb-3">
-        <CommandEmpty className="px-3 py-5 text-muted-foreground">{isPath && like.isFetching ? 'Looking…' : isPath ? 'No such folder on this host.' : 'Not used yet. Type its path, as in /srv/website.'}</CommandEmpty>
-        {hits.length > 0 && <CommandGroup heading={isPath ? undefined : 'Recent folders'}>{hits.map((p) => item(p.cwd, p.open))}</CommandGroup>}
-        {others.length > 0 && <CommandGroup heading={host ? `On ${host.name}` : 'On this host'}>{others.map((f) => item(f))}</CommandGroup>}
+        <CommandEmpty className="px-3 py-5 text-muted-foreground">{isPath && looking ? 'Looking…' : isPath ? `No such folder on ${several ? 'any host' : 'this host'}.` : 'Not used yet. Type its path, as in /srv/website.'}</CommandEmpty>
+        {hits.length > 0 && <CommandGroup heading={isPath ? undefined : 'Recent folders'}>{hits.map((p) => item(p.on, p.cwd, p.open))}</CommandGroup>}
+        {isPath && machines.filter((m) => m.state !== 'offline').map((m) => <Like key={m.id} on={m} typed={typed} not={hits}>{(f) => item(m.id, f, [], false)}</Like>)}
       </CommandList>
     </Command>
   )
@@ -165,47 +190,60 @@ function Logins({ agent, profiles, profile, model, onPick }: { agent: Agent; pro
 interface Props {
   agents: Agent[]
   rows: Row[]
-  host?: HostInfo
-  /** the folder somebody is in right now */
-  near?: string
+  /** this one first */
+  machines: Machine[]
+  /** the session somebody is in right now */
+  near?: Row
   /** the only agent in the list, when somebody has it that way */
   only?: AgentId
   onStarted: (ids: string[]) => void
 }
 
-function Maker({ agents, rows, host, near, only, onStarted }: Props) {
+function Maker({ agents: everywhere, rows, machines, near, only, onStarted }: Props) {
   const qc = useQueryClient()
   const touch = useCoarsePointer()
-  const here = agents.filter((a) => a.health)
-  const usual = here[0]?.health?.defaultCwd
-  const all = useMemo(() => placesOf(rows, usual), [rows, usual])
+  const reached = machines.filter((m) => m.state !== 'offline')
+  /** where it runs when nobody chose a folder, on each machine */
+  const usual = machines.flatMap(({ id }) => {
+    const cwd = everywhere.find((a) => (a.provider.host?.id ?? '') === id && a.health)?.health?.defaultCwd
+    return cwd ? [{ on: id, cwd }] : []
+  })
+  const all = placesOf(rows, usual)
   // as they were when the window opened: the list doesn't move under the pointer
-  const [asked] = useState(() => all.map((p) => p.cwd))
-  const there = useQuery({ queryKey: ['folders-there', asked], queryFn: () => foldersApi.there(asked), retry: false, staleTime: 60_000 })
-  const places = asked.flatMap((cwd) => (there.data && !there.data.includes(cwd) ? [] : (all.find((p) => p.cwd === cwd) ?? [])))
-  const [pickedPlace, setPlace] = useState<string | null>(null)
-  const cwd = pickedPlace ?? places.find((p) => p.cwd === near)?.cwd ?? places[0]?.cwd ?? usual ?? '/'
+  const [asked] = useState(() => all.map(keyOf))
+  const at = (on: string) => asked.flatMap((key) => (key.startsWith(`${on}:`) ? [key.slice(on.length + 1)] : []))
+  const there = useQueries({
+    queries: reached.map(({ id }) => ({ queryKey: ['folders-there', id, at(id)], queryFn: () => hostsApi.folders(id || undefined).there(at(id)), retry: false, staleTime: 60_000 })),
+    combine: (lists) => new Map(lists.flatMap((l, i) => (l.data ? [[reached[i].id, l.data] as const] : []))),
+  })
+  const places = asked.flatMap((key) => all.find((p) => keyOf(p) === key) ?? []).filter((p) => there.get(p.on)?.includes(p.cwd) ?? true)
+  const [pickedPlace, setPlace] = useState<{ on: string; cwd: string } | null>(null)
+  const open = places.filter((p) => reached.some((m) => m.id === p.on))
+  const { on: where, cwd } = pickedPlace ?? open.find((p) => near && p.on === hostOf(near) && p.cwd === near.cwd) ?? open.at(0) ?? { on: reached.at(0)?.id ?? '', cwd: '/' }
+  const machine = machines.find((m) => m.id === where)
+  const agents = everywhere.filter((a) => (a.provider.host?.id ?? '') === where)
+  const here = agents.filter((a) => a.health)
   const folder = folderName(cwd)
 
   const [pickedAgents, setPickedAgents] = useState<AgentId[] | null>(null)
   const [several, setSeveral] = useState(false)
-  const last = only ?? places.find((p) => p.cwd === cwd)?.last
+  const last = only ?? places.find((p) => p.on === where && p.cwd === cwd)?.last
   const chosen = pickedAgents ? here.filter((a) => pickedAgents.includes(a.provider.id)) : here.filter((a) => a.provider.id === last).concat(here).slice(0, 1)
   const many = chosen.length > 1
   const [first] = chosen
   /** one that isn't on this host, and somebody asked for */
   const [lacks, setLacks] = useState<Agent | null>(null)
 
-  const profiles = useProfilesOf(CLAUDE)
+  const profiles = useProfilesOf(providerOn(machine?.id ? machine : undefined, 'claude'))
   const [pickedProfile, setProfile] = useState<string | null>(null)
-  const profileOf = (a: Agent) => (a.provider.features.profiles ? (pickedProfile ?? profiles[0]?.name) : undefined)
+  const profileOf = (a: Agent) => (a.provider.features.profiles ? ((profiles.find((p) => p.name === pickedProfile) ?? profiles.at(0))?.name) : undefined)
 
   const [picked, setPicked] = useState<Partial<Record<AgentId, Picked>>>({})
   const pick = (id: AgentId, what: Picked) => setPicked((now) => ({ ...now, [id]: { ...now[id], ...what } }))
   const lists = useQueries({
     queries: chosen.map((a) => {
       const profile = profileOf(a)
-      return { queryKey: [a.provider.id, 'models', ...(profile ? [profile] : [])], queryFn: () => a.provider.api.models(profile), retry: false, staleTime: 60_000 }
+      return { queryKey: [a.provider.scope, 'models', ...(profile ? [profile] : [])], queryFn: () => a.provider.api.models(profile), retry: false, staleTime: 60_000 }
     }),
   })
   /** What each one starts with. */
@@ -277,7 +315,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
 
   const startOne = async (setup: Setup, message: Draft): Promise<string> => {
     const { agent, provider, model, mode } = setup
-    const { api, id, features } = provider
+    const { api, id, scope, features } = provider
     const profile = profileOf(agent)
     const body = { cwd, mode, options: optionsOf(setup), ...(profile ? { profile } : {}), ...(model ? { model } : {}) }
     const its = name.trim() || (many ? `${folder}-${id}` : '')
@@ -289,11 +327,11 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
     if (inTmux && features.movesToTmux) {
       // it takes a moment to be up: the host has the message until then
       const s = await api.startInTmux({ ...body, ...called, ...(says ? { first: { text: message.text.trim(), images, files } } : {}) })
-      qc.setQueryData([id, 'terminals'], (now: TerminalSession[] | undefined) => [...(now ?? []).filter((t) => t.id !== s.id), s])
-      return s.id
+      qc.setQueryData([scope, 'terminals'], (now: TerminalSession[] | undefined) => [...(now ?? []).filter((t) => t.id !== s.id), s])
+      return idOn(where || undefined, s.id)
     }
     const s = await api.createSession({ ...body, ...(inTmux ? { tmux: called } : {}) })
-    qc.setQueryData([id, 'sessions'], (now: SessionSummary[] | undefined) => [s, ...(now ?? []).filter((x) => x.id !== s.id)])
+    qc.setQueryData([scope, 'sessions'], (now: SessionSummary[] | undefined) => [s, ...(now ?? []).filter((x) => x.id !== s.id)])
     if (says) {
       api
         .sendMessage(s.id, message.text.trim(), images, files)
@@ -301,9 +339,9 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
           toast.error(e.message)
           putBack(s.id, message)
         })
-        .finally(() => void qc.invalidateQueries({ queryKey: [id, 'sessions'] }))
+        .finally(() => void qc.invalidateQueries({ queryKey: [scope, 'sessions'] }))
     }
-    return s.id
+    return idOn(where || undefined, s.id)
   }
   const start = useMutation({
     mutationFn: async () => {
@@ -329,19 +367,20 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
     if (now.length < AT_ONCE) setPickedAgents([...now, id])
   }
   const [folded, setFolded] = useState(true)
-  const onPlace = (to: string) => {
-    setPlace(to)
+  const onPlace = (to: string, folder: string) => {
+    setPlace({ on: to, cwd: folder })
+    setLacks(null)
     setFolded(true)
     if (!touch) requestAnimationFrame(() => box.current?.focus())
   }
 
   const whereId = useId()
-  const busy = rows.filter((r) => r.cwd === cwd && isOpen(r)).sort((a, b) => b.at - a.at)
+  const busy = rows.filter((r) => hostOf(r) === where && r.cwd === cwd && isOpen(r)).sort((a, b) => b.at - a.at)
   const features = first?.provider.features
   const hasMore = !many && features !== undefined && (features.budget || features.sandbox || features.additionalDirectories)
   const here1 = tmux && first && canTmux(first)
   const { sandboxOff, sandboxNote } = first?.health ?? {}
-  const hostTag = host && <HostTag name={host.name} os={host.os} state={rows.some((r) => r.state !== 'recent') ? 'active' : 'online'} />
+  const hostTag = machine && <MachineTag machine={machine} />
 
   return (
     <div
@@ -359,10 +398,11 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
           <span className="min-w-0 truncate text-sm">
             <span className="font-medium">{folder}</span> <span className="font-mono text-xs text-muted-foreground">{cwd}</span>
           </span>
+          {machines.length > 1 && hostTag}
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-150', !folded && 'rotate-180')} />
         </button>
         <div className={cn('flex min-h-0 flex-col px-1.5 max-md:h-[46dvh] md:flex-1 md:pt-2', folded && 'max-md:hidden')}>
-          <Folders places={places} at={cwd} agents={agents} host={host} onPick={onPlace} />
+          <Folders places={places} at={keyOf({ on: where, cwd })} agents={everywhere} machines={machines} onPick={onPlace} />
         </div>
       </aside>
       <section className="flex min-h-0 min-w-0 flex-col overflow-y-auto" {...attachments.drop}>
@@ -385,7 +425,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
                   type="button"
                   aria-pressed={on}
                   aria-disabled={!a.health}
-                  title={a.health ? undefined : `${called} isn’t available on this host`}
+                  title={a.health ? undefined : `${called} isn’t available on ${where === '' ? 'this host' : machine?.name}`}
                   onClick={() => onAgent(a)}
                   className={cn(
                     'grid justify-items-center gap-1.5 rounded-xl bg-foreground/[0.03] px-0.5 pt-3 pb-2 text-[11px] text-muted-foreground sm:px-1 sm:text-xs ring-1 ring-transparent transition-[background-color,color,box-shadow,scale] duration-150 outline-none ring-inset hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
@@ -401,7 +441,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
           </div>
           {lacks && (
             <p className="enter-fade -mt-1 text-xs text-muted-foreground" role="status">
-              {lacks.missing}. {lacks.provider.setupHint}
+              {lacks.missing ?? 'Not there'}. {lacks.provider.setupHint}
             </p>
           )}
 
@@ -498,7 +538,7 @@ function Maker({ agents, rows, host, near, only, onStarted }: Props) {
                       ? 'Use it here and in a terminal at the same time'
                       : first?.provider.outlivesSparkMan
                         ? 'It goes on when SparkMan restarts'
-                        : 'It can go to tmux later. A restart of SparkMan stops it'}
+                        : `It can go to tmux later. A restart of ${where === '' ? 'SparkMan' : 'the helper there'} stops it`}
                 </Hint>
               </Setting>
             )}
