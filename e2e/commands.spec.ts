@@ -1,7 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
-
-const DOCS = '7d1f0a52-3c1e-4b7a-9f55-0c2b6f1d0a03'
+import { expect, inTmux, test } from './fixtures.ts'
 
 async function newSession(page: Page, agent: string, name: string) {
   await page.goto(`/${agent}`)
@@ -79,7 +77,7 @@ for (const [agent, name] of [['codex', 'Codex'], ['omp', 'omp'], ['antigravity',
 }
 
 test('in tmux it runs in Claude Code’s own shell mode, and what was half-written there stays', async ({ page }) => {
-  await page.goto(`/claude?session=${DOCS}`)
+  await page.goto(`/claude?session=${await inTmux(page, 'commands')}`)
   const box = page.getByRole('textbox', { name: 'Message Claude' })
   await box.fill('! aws sso login --use-device-code')
   await box.press('Enter')

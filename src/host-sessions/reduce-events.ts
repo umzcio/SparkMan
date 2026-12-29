@@ -1,4 +1,4 @@
-import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type SessionSummary, type ShellRun, type TaskStatus } from './protocol'
+import { isLiveOnly, type AlwaysAllow, type AttachedFile, type HostMode, type EventEnvelope, type NoticeLevel, type SessionState, type BlockedCall, type SessionSummary, type ShellRun, type TaskStatus } from './protocol'
 import { asWritten, shellIn } from './shell'
 
 /** `elsewhere`: in a terminal, and with what answer isn't known */
@@ -48,6 +48,8 @@ export interface SessionView {
   suggestion: string | null
   /** the conversation is being summarized to make room */
   compacting: boolean
+  /** what auto mode refused, the latest last */
+  blocked: BlockedCall[]
   /** a command somebody runs in it, or ran and stopped */
   shell: ShellRun | null
   /** bumps when the session's slash commands change */
@@ -76,6 +78,7 @@ export function initialView(summary: SessionSummary): SessionView {
     suggestion: null,
     compacting: false,
     shell: null,
+    blocked: [],
     commandsVersion: 0,
     pendingCheckpoint: null,
   }
@@ -177,6 +180,8 @@ export function reduceEvent(view: SessionView, env: EventEnvelope): SessionView 
       return append(v, { type: 'command', key, text: ev.text })
     case 'suggestion':
       return { ...v, suggestion: ev.text }
+    case 'blocked':
+      return { ...v, blocked: ev.calls }
     case 'shell':
       return { ...v, shell: ev.run }
     case 'compacting':

@@ -95,6 +95,8 @@ export function createSessionApi(base: string) {
       post<{ ok: true }>(`/terminals/${id}/messages`, messageOf(text, images, files)),
     /** ends the command somebody runs in it */
     stopShell: (id: string) => post<{ ok: true }>(`/shell/${id}/stop`, {}),
+    /** allows something auto mode refused to be tried again */
+    retryBlocked: (id: string, call: string) => post<{ ok: true }>(`/blocked/${id}/${encodeURIComponent(call)}/retry`, {}),
     screen: (id: string) => call<TerminalScreen>(`/terminals/${id}/screen`),
     contextWindow: (id: string) => call<ContextWindow>(`/terminals/${id}/context-window`),
     /** the models its login can pick */

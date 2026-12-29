@@ -254,7 +254,34 @@ export class FakeTerminals extends Terminals {
         status('idle')
       })
     }
+    /** Auto mode refuses a command; a subagent's stands in the transcript of that one. */
+    const refuse = (command: string, reason: string, label?: string, agent?: Agent) => {
+      const id = `toolu_${count}b${pane.blocked.length}`
+      const lines = [call(id, 'Bash', { command, ...(label ? { description: label } : {}) }), { ...back(id, `Permission for this action was denied by the Claude Code auto mode classifier. Reason: [${reason}]. If you have other tasks that don't depend on this action, continue working on those.`, true), toolDenialKind: 'automode-blocked' }]
+      pane.blocked.unshift({ command, reason, label: label ?? 'Run shell command' })
+      if (agent) this.agent(t.id, t.cwd, { ...agent, lines })
+      else write(...lines)
+    }
     const pane: FakePane = new FakePane({
+      allow: (commands, now) => {
+        write({ type: 'system', subtype: 'permission_retry', commands, content: `Told Claude it may retry ${commands[0]}. Auto mode checks it again; this adds no rule.` })
+        if (!now) return
+        busy = true
+        status('busy')
+        later(() => {
+          for (const command of commands) {
+            const at = pane.blocked.findIndex((b) => b.command === command)
+            const [{ reason }] = pane.blocked.splice(at, 1)
+            // some it refuses whatever anybody says
+            if (command.includes('--force')) refuse(command, reason)
+            else {
+              const id = `toolu_${count}r`
+              write(call(id, 'Bash', { command }), back(id, 'done'))
+            }
+          }
+          later(() => finish(commands.some((c) => c.includes('--force')) ? 'Auto mode blocked it again.' : 'That worked this time.'))
+        })
+      },
       up: () => {
         if (queue.length === 0) return null
         write(...queue.map((content) => ({ type: 'queue-operation', operation: 'popAll', content })))
@@ -318,6 +345,13 @@ export class FakeTerminals extends Terminals {
             status('waiting')
             write(call(id, 'Bash', { command: 'make docs', description: 'Build the docs' }))
             pane.ask({ lines: ['Bash command', '', 'make docs', 'Build the docs', '', 'Do you want to proceed?'], options: ['Yes', 'Yes, and don’t ask again for make commands in /srv/docs', 'No'], done: (a) => (status('busy'), write(back(id, a && a[0] !== 'No' ? 'docs built in 4 s' : 'Not allowed')), later(() => finish(a && a[0] !== 'No' ? 'The docs are built.' : 'Then I won’t build them.'))) })
+          })
+        } else if (/\brefused\b/i.test(text)) {
+          later(() => {
+            if (/\ball\b/i.test(text)) for (let i = 14; i > 2; i--) pane.blocked.unshift({ label: 'Run shell command', reason: 'Destructive or Unwanted Actions', command: `rm -r /srv/docs/old-${i}` })
+            refuse('git push --force origin main', 'Destructive or Unwanted Actions')
+            refuse('cd /srv/docs; for host in web-1 web-2; do\n  ssh $host "systemctl restart docs"\ndone', 'Unauthorized Access', 'Restart the docs on both servers', { id: 'a5f00d', name: 'Publish the docs', type: 'general-purpose', model: 'claude-opus-5-5', toolUseId: 'toolu_pub', lines: [], finished: true })
+            later(() => finish('Auto mode blocked two commands, so nothing is published yet.'))
           })
         } else if (/\bchart\b/i.test(text)) {
           const ids = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `toolu_${count}c${n}`)

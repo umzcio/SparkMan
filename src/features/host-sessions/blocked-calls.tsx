@@ -1,0 +1,73 @@
+import { useMutation } from '@tanstack/react-query'
+import { ShieldAlert, X } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import type { BlockedCall } from '@/host-sessions/protocol'
+import { Button } from '@/components/ui/button'
+import { CopyAction } from './copy-action'
+import { useProvider } from './providers'
+import { When } from './when'
+
+/** those somebody has put away: they are still on Claude Code's own list */
+const away = new Set<string>()
+
+/** Something auto mode refused, whole, with the way to allow it to be tried again. */
+function Blocked({ call, onRetry, onHide }: { call: BlockedCall; onRetry: () => Promise<unknown>; onHide: () => void }) {
+  const { name } = useProvider()
+  const retry = useMutation({ mutationFn: onRetry, onError: (e: Error) => toast.error(e.message) })
+  const allowed = call.state === 'allowed'
+  return (
+    <div className="enter-fade-up group/blocked overflow-hidden rounded-lg border border-level-warn/50 bg-level-warn/10 text-sm md:ml-7" data-testid="blocked-call">
+      <div className="flex items-start gap-2 px-3 pt-2.5">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-level-warn" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">
+            {call.again ? 'Auto mode blocked this again' : 'Auto mode blocked this'}
+            {call.reason && <span className="font-normal text-muted-foreground"> · {call.reason}</span>}
+          </p>
+          {(call.description || call.agent) && <p className="truncate text-xs text-muted-foreground">{[call.description, call.agent && `subagent ${call.agent}`].filter(Boolean).join(' · ')}</p>}
+        </div>
+        <When at={call.at} className="mt-0.5 shrink-0 text-[11px] text-muted-foreground" />
+        <Button size="icon" variant="ghost" className="-mt-1 -mr-1 size-7 shrink-0 text-muted-foreground max-md:size-11" onClick={onHide} aria-label="Hide" title="Hide">
+          <X className="size-4" />
+        </Button>
+      </div>
+      <div className="relative mx-3 mt-2">
+        <pre className="max-h-60 overflow-auto rounded-md bg-surface-2 px-3 py-2 pr-10 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap" tabIndex={0} data-testid="blocked-command">{call.command}</pre>
+        <CopyAction label="Copy command" what={() => ({ text: call.command })} className="absolute top-1 right-1 group-hover/blocked:opacity-100" />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        {!allowed && (
+          <Button size="sm" variant="outline" className="max-md:h-11 max-md:px-4" disabled={retry.isPending} onClick={() => retry.mutate()}>
+            {retry.isPending ? 'Allowing…' : call.again ? 'Allow another retry' : 'Allow a retry'}
+          </Button>
+        )}
+        <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
+          {allowed
+            ? `You allowed a retry. Auto mode checks it again when ${name} runs it.`
+            : call.again
+              ? 'You had allowed it, but auto mode has the last word. To run it yourself, send it with ! in front.'
+              : `${name}${call.agent ? ' itself' : ''} may run exactly this once more. Auto mode checks it again.`}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** What auto mode refused and nobody has dealt with yet, below the conversation. */
+export function BlockedCalls({ calls, onRetry }: { calls: BlockedCall[]; onRetry: (id: string) => Promise<unknown> }) {
+  const [, hidden] = useState(0)
+  return calls
+    .filter((c) => !away.has(c.id))
+    .map((c) => (
+      <Blocked
+        key={c.id}
+        call={c}
+        onRetry={() => onRetry(c.id)}
+        onHide={() => {
+          away.add(c.id)
+          hidden((n) => n + 1)
+        }}
+      />
+    ))
+}

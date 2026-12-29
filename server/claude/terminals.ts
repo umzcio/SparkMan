@@ -4,6 +4,7 @@ import path from 'node:path'
 import { EFFORTS, isClaudeMode, type ClaudeMode, type Effort, type EventEnvelope, type StartInTmuxBody, type SubagentInfo, type TakenBack, type TerminalScreen, type TerminalSession, type TmuxWindow } from '../../src/host-sessions/protocol.ts'
 import { splitFiles } from '../host-sessions/files.ts'
 import { BusyError } from '../host-sessions/host-session.ts'
+import type { Log } from './blocked.ts'
 import type { ShellRuns } from '../host-sessions/shell.ts'
 import type { SessionStore } from '../host-sessions/store.ts'
 import { newWindow, runTmux, SHELL, type Tmux } from '../host-sessions/tmux.ts'
@@ -224,7 +225,7 @@ export interface TerminalsOptions {
 /** a dialog of Claude Code's, with answers to pick or something to write */
 const asks = (s: PaneScreen): boolean => !s.ready && (s.options.length > 0 || s.field !== undefined)
 
-const toScreen = ({ ready, id, lines, options, asked, field, link, mode }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }), ...(field === undefined ? {} : { field }), ...(link ? { link } : {}), ...(mode ? { mode } : {}) })
+const toScreen = ({ ready, id, lines, options, asked, field, link, mode, title, tabs, detail, more, acts }: PaneScreen): TerminalScreen => ({ ready, id, lines, options, ...(asked === undefined ? {} : { asked }), ...(field === undefined ? {} : { field }), ...(link ? { link } : {}), ...(mode ? { mode } : {}), ...(title ? { title } : {}), ...(tabs ? { tabs } : {}), ...(detail ? { detail } : {}), ...(more ? { more } : {}), ...(acts ? { acts } : {}) })
 
 const startingIn = (session: string) => `Claude Code is starting in tmux ${session}.`
 
@@ -602,6 +603,30 @@ export class Terminals {
       },
       stop: () => this.inWindow(id, (pane) => pane.stop(command)),
     }
+  }
+
+  /** The transcripts of a session and of its subagents, those that were written to today. */
+  logs(id: string): Log[] {
+    const base = this.transcript(id)
+    if (!base) return []
+    const dir = path.join(base, 'subagents')
+    const own = names(dir).flatMap((f): Log[] => {
+      const agent = /^agent-(.+)\.jsonl$/.exec(f)?.[1]
+      if (!agent) return []
+      const file = path.join(dir, f)
+      try {
+        if (Date.now() - statSync(file).mtimeMs > 24 * 3600_000) return []
+      } catch {
+        return []
+      }
+      return [{ file, agent: this.agents.get(file)?.info.name ?? readJson<{ description?: string }>(path.join(dir, `agent-${agent}.meta.json`))?.description?.trim() ?? agent }]
+    })
+    return [{ file: `${base}.jsonl` }, ...own]
+  }
+
+  /** Allows a command that auto mode refused to be tried again, right away. */
+  retry(id: string, command: string): Promise<void> {
+    return this.inWindow(id, (pane) => pane.retry(command))
   }
 
   /** Takes back what waits in the window until Claude gets to it, so that it can be written anew. */

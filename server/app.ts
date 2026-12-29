@@ -77,6 +77,7 @@ import {
   type PromptBody,
 } from '../src/host-sessions/protocol.ts'
 import { commandIn } from '../src/host-sessions/shell.ts'
+import { allowText, BlockedCalls } from './claude/blocked.ts'
 import type { ClaudeProfiles } from './claude/profiles.ts'
 import type { ModelFacts } from './claude/models.ts'
 import type { PastSessions } from './claude/past.ts'
@@ -656,7 +657,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         })
       }
       const session = (await current(id).catch(() => null)) ?? store.get(id)
-      return session ? follow(c, shells.along(id, session, after), after) : c.json({ error: 'Session not found' }, 404)
+      return session ? follow(c, shells.along(id, blocked?.along(id, session, after) ?? session, after), after) : c.json({ error: 'Session not found' }, 404)
     })
 
     type Ctx = Context<Env>
@@ -717,6 +718,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
 
     /** commands that people run in the sessions here */
     const shells = new ShellRuns(cfg.startShell)
+    /** what auto mode refused: only Claude Code has that, and writes it down */
+    const blocked = terminals ? new BlockedCalls((id) => terminals.logs(id)) : null
     /** The command in a message that is meant as one; what else is wrong with it. */
     const commandOf = (m: Pick<SendMessageBody, 'text' | 'images' | 'files'>, shell: unknown): { command?: string; wrong?: string } => {
       if (shell !== true) return {}
@@ -770,6 +773,25 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         return c.json({ error: reason(err) }, err instanceof BusyError ? 409 : 500)
       }
     })
+
+    if (blocked && terminals)
+      app.post(`${base}/blocked/:id/:call/retry`, async (c) => {
+        const { id } = c.req.param()
+        try {
+          const call = await blocked.find(id, c.req.param('call'))
+          if (!call) return c.json({ error: 'It isn’t blocked any more.' }, 409)
+          if (terminals.startedAt(id) !== null) await terminals.retry(id, call.command)
+          else {
+            const session = await current(id)
+            if (!session) return c.json({ error: 'Session not found' }, 404)
+            session.send(allowText(call.command))
+          }
+          blocked.allowed(id, call)
+          return c.json({ ok: true })
+        } catch (err) {
+          return c.json({ error: reason(err) }, err instanceof BusyError ? 409 : 500)
+        }
+      })
 
     // the pictures and files that came with messages, and the pictures Claude looked at; only pictures are ever shown, the rest is handed over as a download
     app.get(`${base}/sessions/:id/files/:name`, async (c) => {
@@ -1066,7 +1088,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
             // what was said comes before the news that it is done
             const watch = (fn: (sessions: TerminalSession[]) => void) => terminals.watch((sessions) => void feed.all().catch(() => undefined).then(() => fn(sessions.map(inTerminal))))
             const after = Math.max(Number(c.req.query('after') ?? 0) || 0, Number(c.req.header('last-event-id') ?? 0) || 0)
-            return agent === undefined ? follow(c, shells.along(c.req.param('id') ?? '', feed, after), after, watch) : follow(c, feed, after)
+            const id = c.req.param('id') ?? ''
+            return agent === undefined ? follow(c, shells.along(id, blocked?.along(id, feed, after) ?? feed, after), after, watch) : follow(c, feed, after)
           }),
         )
       }

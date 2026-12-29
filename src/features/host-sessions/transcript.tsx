@@ -20,6 +20,7 @@ import { Markdown } from './markdown'
 import { PermissionCard } from './permission-card'
 import { AskDock } from './phone'
 import { usePicturePopup } from './picture-popup'
+import { BlockedCalls } from './blocked-calls'
 import { useProvider } from './providers'
 import { ShellBlock } from './shell-block'
 import { Elapsed, Steps } from './steps'
@@ -254,7 +255,7 @@ function saidAt(b: Block): number | undefined {
 }
 
 export function Transcript({
-  view, sending = NONE, since, readOnly = false, task = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack, onStopShell,
+  view, sending = NONE, since, readOnly = false, task = false, deciding = false, agents, fileUrl, onDecide, onRewind, onFork, onOpenAgent, onBackground, onTakeBack, takingBack, onStopShell, onRetryBlocked,
 }: {
   view: SessionView
   /** messages that aren't in the conversation yet */
@@ -277,6 +278,7 @@ export function Transcript({
   onTakeBack?: () => void
   takingBack?: boolean
   onStopShell?: () => Promise<unknown>
+  onRetryBlocked?: (id: string) => Promise<unknown>
 } & Pick<ItemProps, 'onDecide' | 'onRewind' | 'onFork'>) {
   const { Mark, name, features } = useProvider()
   const { items, showThinking } = view
@@ -381,6 +383,7 @@ export function Transcript({
           </div>
         </div>
       ))}
+      {onRetryBlocked && <BlockedCalls calls={view.blocked} onRetry={onRetryBlocked} />}
       {view.shell && <ShellBlock key={view.shell.id} command={view.shell.command} output={view.shell.output} cut={view.shell.cut} fresh run={{ ...view.shell, onStop: onStopShell ?? (async () => undefined) }} />}
       {view.state === 'running' && view.queued.length > 0 && onTakeBack && (
         <Button size="sm" variant="ghost" className="enter-fade -mt-2 ml-auto h-7 text-xs text-muted-foreground" onClick={onTakeBack} disabled={takingBack}>

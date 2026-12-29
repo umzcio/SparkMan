@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test'
+import { test as base, expect, type Page } from '@playwright/test'
 
 export const test = base.extend<{ consoleErrors: string[] }>({
   consoleErrors: [
@@ -14,5 +14,12 @@ export const test = base.extend<{ consoleErrors: string[] }>({
     { auto: true },
   ],
 })
+
+/** A Claude session in a tmux session of its own: the ones that are there anyway are other tests' business, too. */
+export async function inTmux(page: Page, name: string): Promise<string> {
+  const { id } = (await (await page.request.post('/api/claude/terminals', { data: { cwd: '/srv/docs', name } })).json()) as { id: string }
+  await expect.poll(async () => ((await (await page.request.get(`/api/claude/terminals/${id}/screen`)).json()) as { ready?: boolean }).ready).toBe(true)
+  return id
+}
 
 export { expect }

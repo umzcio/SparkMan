@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentEvent, EventEnvelope, ShellRun } from '../../src/host-sessions/protocol.ts'
+import type { AgentEvent, ShellRun } from '../../src/host-sessions/protocol.ts'
 import { shellText } from '../../src/host-sessions/shell.ts'
+import { beside, type Followed } from './beside.ts'
 import { BusyError } from './host-session.ts'
 
 /** what the page shows of a command that runs */
@@ -237,33 +238,19 @@ export class ShellRuns {
     return true
   }
 
-  /** The same conversation, with the command that runs in it. */
-  along<T extends { eventsAfter(after: number): EventEnvelope[]; subscribe(fn: (env: EventEnvelope) => void, ended?: () => void): () => void }>(id: string, source: T, after: number) {
-    // the browser goes on from the last number it was sent
-    let seq = after
-    const seen = (env: EventEnvelope) => {
-      seq = Math.max(seq, env.seq)
-      return env
-    }
-    const now = (event: AgentEvent): EventEnvelope => ({ seq, ts: Date.now(), event })
-    return {
-      eventsAfter: (from: number) => {
-        const events = source.eventsAfter(from).map(seen)
-        // also that there is none any more
-        return [...events, now({ kind: 'shell', run: this.live.get(id)?.run ?? null })]
-      },
-      subscribe: (fn: (env: EventEnvelope) => void, ended?: () => void) => {
+  /** The same conversation, with the command that runs in it, or that there is none any more. */
+  along(id: string, source: Followed, after: number): Followed {
+    return beside(source, after, {
+      now: () => ({ kind: 'shell', run: this.live.get(id)?.run ?? null }),
+      watch: (fn) => {
         const its = this.watchers.get(id) ?? new Set()
         this.watchers.set(id, its)
-        const mine = (e: AgentEvent) => fn(now(e))
-        its.add(mine)
-        const off = source.subscribe((env) => fn(seen(env)), ended)
+        its.add(fn)
         return () => {
-          off()
-          its.delete(mine)
+          its.delete(fn)
           if (its.size === 0) this.watchers.delete(id)
         }
       },
-    }
+    })
   }
 }

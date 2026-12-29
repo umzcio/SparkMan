@@ -13,6 +13,17 @@ export interface FakeQuestion {
   done: (answer: string[] | null) => void
 }
 
+/** A command auto mode refused, as `/permissions` lists it. */
+export interface FakeBlocked {
+  label: string
+  reason: string
+  command: string
+}
+
+const PAGES = ['Recently blocked', 'Allow', 'Ask', 'Deny', 'Auto mode', 'Workspace']
+/** rows of the list that fit */
+const ROWS = 10
+
 export interface FakeModel {
   label: string
   efforts: string[]
@@ -41,6 +52,10 @@ export class FakePane {
   mode = 'manual mode'
   /** what Shift+Tab goes through */
   modes = ['manual mode', 'accept edits', 'auto mode']
+  /** the latest first */
+  blocked: FakeBlocked[] = []
+  rules = ['Bash(make docs:*)', 'WebFetch(domain:docs.example.com)']
+  private perms: { page: number; at: number; ticks: Map<number, 'approve' | 'retry'> } | null = null
   private menu: { at: number; effort: string; open: boolean; sure?: boolean } | null = null
   private at = 0
   private picked = new Set<number>()
@@ -49,7 +64,7 @@ export class FakePane {
   private images = 0
   /** lines that fit */
   height = 40
-  private readonly on: { send: (text: string) => void; /** a command, in shell mode */ shell?: (command: string) => void; /** says the command that ran, which goes back into the box */ stop: () => unknown; /** arrow up: what waited, if anything does */ up?: () => string | null; pick?: (model: FakeModel, effort: string, once: boolean) => void }
+  private readonly on: { send: (text: string) => void; /** a command, in shell mode */ shell?: (command: string) => void; /** says the command that ran, which goes back into the box */ stop: () => unknown; /** arrow up: what waited, if anything does */ up?: () => string | null; /** commands that may run after all; `now`: it goes on with them right away */ allow?: (commands: string[], now: boolean) => void; pick?: (model: FakeModel, effort: string, once: boolean) => void }
 
   constructor(on: FakePane['on']) {
     this.on = on
@@ -103,6 +118,39 @@ export class FakePane {
     else if (key === 'Enter' || key === 's') take(key === 's')
   }
 
+  private drawnPerms({ page, at, ticks }: NonNullable<FakePane['perms']>): string {
+    const tabs = PAGES.map((p, i) => (i === page ? `\u001b[7m ${p} ${PLAIN}` : ` ${p} `)).join(' ')
+    const count = (what: string) => [...ticks.values()].filter((t) => t === what).length
+    const leave = count('retry') ? `retry ${count('retry')} blocked` : count('approve') ? `approve ${count('approve')} blocked` : 'close'
+    const top = ['● Something said before', '▔'.repeat(60), `  \u001b[1mPermissions ${PLAIN}${page === 0 ? '' : ' '}${tabs}`, '']
+    if (page > 0) return [...top, '  Claude Code won’t ask to use these tools.', '', '  ⌕ type to search', '', ...['Add a new rule…', ...(page === 1 ? this.rules : [])].map((r, i) => `  ${i === at ? '❯' : ' '} ${r}`), '', `  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to ${leave}`].join('\n')
+    const from = Math.max(0, at - ROWS + 1)
+    const rows = this.blocked.slice(from, from + ROWS).map((b, n) => {
+      const i = from + n
+      const tick = ticks.get(i)
+      return `  ${i === at ? '❯' : n === ROWS - 1 && this.blocked.length > i + 1 ? '↓' : ' '} ${`${i + 1}.`.padEnd(3)} ${tick ? '✔' : '✘'} ${`${b.label}${tick === 'retry' ? ' (retry)' : ''}`.padEnd(40)}  Auto mode: [${b.reason}]`
+    })
+    const below = this.blocked.length - from - ROWS
+    const dashes = `  ${'╌'.repeat(90)}`
+    return [...top, '  Commands auto mode recently blocked. Approving adds no rule.', '', ...rows, ...(below > 0 ? [`     … +${below} blocked commands`] : []), ...(ticks.size > 0 ? [`     esc to ${leave} call`] : []), '', dashes, ...(this.blocked[at]?.command.split('\n').map((l) => `   │ ${l}`) ?? []), dashes, '', `  r to retry · enter to approve · esc to ${leave}`].join('\n')
+  }
+
+  private permsKey(perms: NonNullable<FakePane['perms']>, key: string): void {
+    const rows = perms.page === 0 ? this.blocked.length : perms.page === 1 ? this.rules.length + 1 : 1
+    const tick = (what: 'approve' | 'retry') => (perms.ticks.get(perms.at) === what ? perms.ticks.delete(perms.at) : perms.ticks.set(perms.at, what))
+    if (key === 'Escape') {
+      const { ticks } = perms
+      const its = (what: string) => [...ticks].filter(([, t]) => t === what).map(([i]) => this.blocked[i].command)
+      this.perms = null
+      this.box = this.stash ?? ''
+      this.stash = null
+      if (ticks.size > 0) this.on.allow?.([...its('retry'), ...its('approve')], its('retry').length > 0)
+    } else if (key === 'Left' || key === 'Right') Object.assign(perms, { page: (perms.page + (key === 'Left' ? PAGES.length - 1 : 1)) % PAGES.length, at: 0 })
+    else if (key === 'Up' || key === 'Down') perms.at = Math.max(0, Math.min(rows - 1, perms.at + (key === 'Up' ? -1 : 1)))
+    else if (perms.page === 0 && key === 'r') tick('retry')
+    else if (perms.page === 0 && key === 'Enter') tick('approve')
+  }
+
   /** what was set aside comes back */
   private close(): void {
     this.menu = null
@@ -112,6 +160,7 @@ export class FakePane {
 
   private drawn(): string {
     if (this.menu) return this.drawnMenu(this.menu)
+    if (this.perms) return this.drawnPerms(this.perms)
     const q = this.question
     if (!q) {
       const [first, ...rest] = this.box.split('\n')
@@ -130,9 +179,12 @@ export class FakePane {
     }
     if (q.options.length === 0) return ['● Something said before', '', '▔'.repeat(60), ...q.lines.map((l) => `  ${l}`), '', '  esc to cancel', ''].join('\n')
     if (q.bare) return ['', RULE, ...q.lines.map((l) => ` ${l}`), '', ...q.options.map((o, i) => ` ${i === this.at ? '❯' : ' '} ${o}`), '', ' enter to confirm · esc to cancel', ''].join('\n')
+    const covered = this.box !== ''
+    if (this.asleep > 0) this.asleep--
     const last = q.options.length - 1
-    const options = q.options.flatMap((o, i) => [` ${i === this.at ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
+    const options = q.options.flatMap((o, i) => [` ${i === this.at && this.asleep === 0 ? '❯' : ' '} ${i + 1}. ${q.multi ? `[${this.picked.has(i) ? '✔' : ' '}] ` : ''}${i === last && this.words ? this.words : o}`, ...(q.hints?.[i] ? [`       ${q.hints[i]}`] : [])])
     if (q.multi) options.push(`  ${this.at === q.options.length ? '❯' : ' '}    Submit`)
+    if (covered) return ['● Something said before', '', RULE, ...q.lines.map((l) => `  ${l}`), '', ...options.map((o) => o.replace('❯', ' ')), '', '  Send or clear your message to answer · ctrl+s to stash', '', RULE, `❯ ${this.box}`, RULE, `  ⏸ ${this.mode} on`, ''].join('\n')
     return ['● Something said before', '', RULE, ...q.lines.map((l) => `  ${l}`), '', ...options, '', '  enter to select · esc to cancel', ''].join('\n')
   }
 
@@ -163,8 +215,12 @@ export class FakePane {
     if (wanted && !new RegExp(wanted, 'm').test(plain)) this.key((args.at(-1) ?? '').split(' ').at(-1)!)
   }
 
+  /** so many looks after a message was set aside, the answers count again */
+  private asleep = 0
+
   key(key: string): void {
     if (this.menu) return this.menuKey(this.menu, key)
+    if (this.perms) return this.permsKey(this.perms, key)
     const q = this.question
     if (!q) {
       if (key === '!' && !this.box) this.shell = true
@@ -182,6 +238,9 @@ export class FakePane {
       } else if (key === 'Enter' && this.box.trim() === '/model' && this.models.length > 0) {
         this.box = ''
         this.menu = { at: this.model, effort: this.effort, open: false }
+      } else if (key === 'Enter' && this.box.trim() === '/permissions') {
+        this.box = ''
+        this.perms = { page: this.blocked.length > 0 ? 0 : 1, at: 0, ticks: new Map() }
       } else if (key === 'Enter' && this.box.trim()) {
         const text = this.box.trim()
         this.box = this.stash ?? ''
@@ -200,6 +259,12 @@ export class FakePane {
       }
       return
     }
+    if (this.box && !q.field && !q.bare && q.options.length > 0) {
+      if (key === 'C-s') [this.box, this.stash, this.asleep] = ['', this.box, 3]
+      else if (key.length === 1) this.box += key
+      return
+    }
+    if (this.asleep > 0) return
     const n = q.options.length
     const answer = (a: string[] | null) => {
       this.question = null

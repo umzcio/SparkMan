@@ -38,6 +38,38 @@ describe('readScreen', () => {
     expect(readScreen(shell('! '))).toMatchObject({ ready: true, draft: '!' })
   })
 
+  describe('/permissions', () => {
+    const tabs = (here: string) => `  \u001b[1mPermissions \u001b[0m${['Recently blocked', 'Allow', 'Ask', 'Deny', 'Auto mode', 'Workspace'].map((t) => (t === here ? `\u001b[7m ${t} \u001b[0m` : ` ${t} `)).join(' ')}`
+    const page = (here: string, ...lines: string[]) => ['● Said before', '▔'.repeat(100), tabs(here), '', ...lines].join('\n')
+    const dashes = `  ${'╌'.repeat(94)}`
+
+    it('lists what auto mode refused, with the whole command of the marked one and what Escape does', () => {
+      const s = readScreen(page('Recently blocked', '  Commands auto mode recently blocked. Approving adds no rule.', '',
+        '    8.  ✔ Run shell command              Auto mode: [Unauthorized Access]',
+        '  ❯ 9.  ✔ Restart the docs (retry)       Auto mode: [No rule named] No rule or reason came with this',
+        '                                         block',
+        '  ↓ 10. ✘ Send a message to another agent  Auto mode: [Undermining Oversight]',
+        '     … +10 blocked commands', '     esc to retry 1 blocked call', '', dashes,
+        '   │ cd /srv/docs; for host in web-1 web-2 web-3; do ssh $host "systemctl restart docs"; done; echo',
+        '   │ all restarted', dashes, '', '  r to retry · enter to approve · esc to retry 1 blocked'))
+      expect(s).toMatchObject({ ready: false, title: 'Permissions', more: 10, detail: 'cd /srv/docs; for host in web-1 web-2 web-3; do ssh $host "systemctl restart docs"; done; echo\nall restarted' })
+      expect(s.tabs?.map((t) => t.here ?? false)).toEqual([true, false, false, false, false, false])
+      expect(s.options).toEqual([
+        { key: 'at:8', label: 'Run shell command', checked: true, hint: '[Unauthorized Access]' },
+        { key: 'at:9', label: 'Restart the docs', checked: true, retry: true, here: true, hint: '[No rule named] No rule or reason came with this block' },
+        { key: 'at:10', label: 'Send a message to another agent', checked: false, hint: '[Undermining Oversight]' },
+      ])
+      expect(s.acts).toEqual([{ key: 'r', label: 'Don’t retry' }, { key: 'Enter', label: 'Approve' }, { key: 'Escape', label: 'Close and approve 1, retry 1' }])
+    })
+
+    it('knows its other pages, which carry out what was picked as well, and its dialogs', () => {
+      const s = readScreen(page('Allow', '  Claude Code won’t ask to use these tools.', '', '  ⌕ type to search', '', '    Add a new rule…', '  ❯ Bash(make docs:*)', '', '  ←/→ to switch · enter to select · esc to approve 1 blocked'))
+      expect(s).toMatchObject({ title: 'Permissions', acts: [{ key: 'Escape', label: 'Close and approve 1' }], options: [{ key: 'row:0', label: 'Add a new rule…' }, { key: 'row:1', here: true }] })
+      const rule = readScreen(['', '▔'.repeat(100), '  Add allow permission rule', '', '  Permission rules are a tool name.', '', '  Rule', '  > Bash(ls *)', '  e.g., WebFetch or Bash(ls *)', '', '  enter to continue · esc to cancel'].join('\n'))
+      expect(rule).toMatchObject({ title: 'Permissions', field: 'Rule', typed: 'Bash(ls *)' })
+    })
+  })
+
   it('isn’t ready while a subagent is on screen: that would get the message', () => {
     expect(readScreen(`${box('❯ ')}\n  ◯ main\n  ● general-purpose  working`)).toMatchObject({ ready: false, options: [] })
     // nor is what it has numbered an answer
@@ -204,6 +236,66 @@ describe('Pane', () => {
     expect(window).toMatchObject({ box: '', shell: false })
     await pane.send('!important', [])
     expect(sent).toEqual(['$ sleep 60', '!important'])
+  })
+
+  it('answers a question that has a half-written message below it, and leaves the message there', async () => {
+    const { window, pane } = make()
+    for (const [key, said] of [['1', 'Yes'], ['2', 'No']]) {
+      const answers: unknown[] = []
+      window.box = 'half a thought'
+      window.ask({ lines: ['Auto mode needs your confirmation.', 'It blocks this in 1:52, otherwise', 'Do you want to proceed?'], options: ['Yes', 'No'], done: (a) => answers.push(a) })
+      const s = await pane.screen()
+      expect(s).toMatchObject({ ready: false, covered: true, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] })
+      expect(s.lines.join('\n')).not.toMatch(/stash|half a thought/)
+      expect((await pane.answer(s.id, key)).ready).toBe(true)
+      expect(answers).toEqual([[said]])
+      expect(window.box).toBe('half a thought')
+    }
+  })
+
+  it('takes a question for the same while its time runs down', () => {
+    const at = (time: string) => readScreen(['▔'.repeat(60), `  ⚠ Claude Code will automatically block this request in ${time}`, '  Do you want to proceed?', '  ❯ 1. Yes', '    2. No', '', '  esc to cancel'].join('\n'))
+    expect(at('1:51').id).toBe(at('1:07').id)
+  })
+
+  describe('allowing a retry', () => {
+    const row = (command: string) => ({ label: 'Run shell command', reason: 'Unauthorized Access', command })
+    const withList = () => {
+      const allowed: Array<[string[], boolean]> = []
+      const m = make()
+      m.window.blocked = Array.from({ length: 14 }, (_, i) => row(`rm old-${i}`))
+      ;(m.window as unknown as { on: { allow: (c: string[], now: boolean) => void } }).on.allow = (c, now) => allowed.push([c, now])
+      return { ...m, allowed }
+    }
+
+    it('finds the command in the list, further down, too, and picks nothing else', async () => {
+      const { window, pane, allowed } = withList()
+      window.box = 'mine'
+      await pane.retry('rm old-12')
+      expect(allowed).toEqual([[['rm old-12'], true]])
+      expect(window.box).toBe('mine')
+    })
+
+    it('changes nothing when it isn’t listed any more', async () => {
+      const { pane, allowed } = withList()
+      await expect(pane.retry('rm old-1 other')).rejects.toThrow('doesn’t list it')
+      expect(allowed).toEqual([])
+      expect((await pane.screen()).ready).toBe(true)
+      const empty = make()
+      await expect(empty.pane.retry('x')).rejects.toThrow('doesn’t list it')
+      expect((await empty.pane.screen()).ready).toBe(true)
+    })
+
+    it('moves the mark and turns the pages from the page', async () => {
+      const { window, pane } = withList()
+      window.paste('/permissions')
+      window.key('Enter')
+      const answer = async (key: string) => pane.answer((await pane.screen()).id, key)
+      expect((await answer('at:11')).detail).toBe('rm old-10')
+      expect((await answer('tab:3')).tabs?.[3].here).toBe(true)
+      expect((await answer('tab:0')).detail).toBe('rm old-0')
+      await expect(answer('tab:9')).rejects.toThrow()
+    })
   })
 
   it('puts pictures before the text', async () => {

@@ -123,7 +123,7 @@ function TmuxControls({ session, tmux, view, past, attachments, onTakeBack, onSe
   // the list it is picked from is on screen for a moment: that isn't a question
   const open = screen.data && !screen.data.ready && !blocked && !starting && !pick.isPending ? screen.data : null
   const working = session.state === 'working'
-  const wait = blocked ?? (open ? (session.state === 'waiting' ? 'Answer the question first' : `Close what is open in ${place} first`) : undefined)
+  const wait = blocked ?? (open ? (open.title ? `Close ${open.title} first` : session.state === 'waiting' ? 'Answer the question first' : `Close what is open in ${place} first`) : undefined)
   return (
     <div className="relative flex min-h-0 flex-col" {...attachments.drop}>
       {attachments.dragging && (
@@ -349,6 +349,9 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
     [api, qc, scope, sessionId],
   )
   const { sending, send, sent } = useOutbox(sessionId, view, post, session.firstFailed ? undefined : session.first)
+  // a command that opened something has arrived, though the conversation only says so once that is closed
+  const opened = useScreen(session).data?.ready === false
+  const underway = useMemo(() => (opened ? sending.filter((o) => !o.text.startsWith('/')) : sending), [opened, sending])
   const { first, firstFailed } = session
   useEffect(() => {
     if (!first || !firstFailed || draftOf(sessionId).text.includes(first)) return
@@ -359,6 +362,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
   const attachments = useAttachments(sessionId)
   const takeBack = useTakeBack(sessionId, attachments, () => api.takeBackInTerminal(sessionId))
   const stopShell = useCallback(() => api.stopShell(sessionId), [api, sessionId])
+  const retryBlocked = useCallback((call: string) => api.retryBlocked(sessionId, call), [api, sessionId])
   const agents = useSubagents(session.id)
   const [agentId, setAgentId] = useState<string | null>(null)
   const agent = agents.find((a) => a.id === agentId)
@@ -377,7 +381,7 @@ export function TerminalPanel({ session }: { session: TerminalSession }) {
           {load.status === 'ready' && (
             <ChatFiles key={sessionId} sessionId={sessionId}>
               <ReplyTo>
-                <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={sending} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} onStopShell={stopShell} />
+                <Transcript view={{ ...load.view, state: session.state === 'working' ? 'running' : 'idle' }} sending={underway} since={session.since} readOnly agents={agents} fileUrl={fileUrl} onOpenAgent={setAgentId} onTakeBack={session.tmux && takeBack.mutate} takingBack={takeBack.isPending} onStopShell={stopShell} onRetryBlocked={retryBlocked} />
               </ReplyTo>
             </ChatFiles>
           )}

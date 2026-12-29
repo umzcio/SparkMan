@@ -216,6 +216,25 @@ export interface ShellRun {
   error?: string
 }
 
+/** Something auto mode refused to do, for as long as it didn't happen after all. */
+export interface BlockedCall {
+  /** of the tool call */
+  id: string
+  tool: string
+  /** the command, or what else the tool was given */
+  command: string
+  description?: string
+  /** the rule auto mode named */
+  reason: string
+  /** the subagent that wanted it */
+  agent?: string
+  at: number
+  /** `allowed`: somebody allowed it to be tried again; auto mode looks at it again then */
+  state: 'blocked' | 'allowed'
+  /** it had been allowed before */
+  again?: boolean
+}
+
 export type AgentEvent =
   | { kind: 'session'; cwd: string; model: string; mode: HostMode; version: string }
   | ({ kind: 'user' } & UserMessage)
@@ -241,6 +260,7 @@ export type AgentEvent =
   /** the conversation is being summarized to make room */
   | { kind: 'compacting'; on: boolean }
   | { kind: 'shell'; run: ShellRun | null }
+  | { kind: 'blocked'; calls: BlockedCall[] }
   | { kind: 'model'; model: string }
   /** how many tokens Claude's last answer took up, and how hard it thought; `tokens: null` until the next answer says */
   | { kind: 'context'; tokens: number | null; effort?: string }
@@ -255,7 +275,7 @@ export type AgentEvent =
 
 /** Live-only events reuse the current seq, are never persisted, and are never deduped by seq. */
 export const isLiveOnly = (e: AgentEvent): boolean =>
-  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'compacting' || e.kind === 'picked' || e.kind === 'shell'
+  e.kind === 'text_delta' || e.kind === 'tool_progress' || e.kind === 'suggestion' || e.kind === 'commands_changed' || e.kind === 'compacting' || e.kind === 'picked' || e.kind === 'shell' || e.kind === 'blocked'
 
 export interface EventEnvelope {
   seq: number
@@ -392,7 +412,7 @@ export const TERMINAL_KEYS = ['Escape', 'Up', 'Down', 'Left', 'Right', 'Space', 
 export type TerminalKey = (typeof TERMINAL_KEYS)[number]
 
 export interface TerminalOption {
-  /** the number that picks it, or `row:<n>` in a list without numbers; `next` goes on from a list where several can be picked */
+  /** the number that picks it, `row:<n>` in a list without numbers, or `at:<n>` where it only moves the mark there; `next` goes on from a list where several can be picked */
   key: string
   label: string
   /** what stands below it in the terminal */
@@ -401,6 +421,8 @@ export interface TerminalOption {
   here?: boolean
   /** in a list where several can be picked */
   checked?: boolean
+  /** ticked to be tried again right away, in the list of blocked commands */
+  retry?: boolean
   /** picking it asks for some words of one's own */
   words?: boolean
 }
@@ -415,6 +437,16 @@ export interface TerminalScreen {
   options: TerminalOption[]
   /** how many of the lines come before the options, or before the line to write into; left out when the options don't say all that follows */
   asked?: number
+  /** what it is, where Claude asks nothing: somebody opened it */
+  title?: string
+  /** its pages; one of them is picked with `tab:<n>` */
+  tabs?: Array<{ label: string; here?: boolean }>
+  /** all of what the marked line stands for: a blocked command */
+  detail?: string
+  /** how many lines of its list are further down */
+  more?: number
+  /** what its keys do right now; Escape can do more than close it */
+  acts?: Array<{ key: string; label: string }>
   /** it has a line to write or paste into: what stands above that */
   field?: string
   /** the page it wants opened, whole: a window breaks a long address in two */

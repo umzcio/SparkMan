@@ -10,6 +10,8 @@ interface Line {
   text: string
   /** the same without what is printed faintly: hints and suggestions, which nobody wrote */
   written: string
+  /** what is printed in swapped colors: the page of a screen that is open */
+  lit: string
 }
 
 /** One line of `capture-pane -e`: its text, and which of it is faint. */
@@ -18,11 +20,13 @@ const ESCAPE = /\u001b(?:\[([0-9;:?]*)[ -/]*([@-~])|\][^\u0007\u001b]*(?:\u0007|
 
 function parseLines(ansi: string): Line[] {
   let faint = false
+  let lit = false
   return ansi.split('\n').map((raw) => {
-    const line: Line = { text: '', written: '' }
+    const line: Line = { text: '', written: '', lit: '' }
     const add = (s: string) => {
       line.text += s
       line.written += faint ? ' '.repeat(s.length) : s
+      if (lit) line.lit += s
     }
     let at = 0
     for (const m of raw.matchAll(ESCAPE)) {
@@ -34,7 +38,12 @@ function parseLines(ansi: string): Line[] {
         // a color: 38;5;<n> or 38;2;<r>;<g>;<b>
         if (codes[i] === '38' || codes[i] === '48' || codes[i] === '58') i += codes[i + 1] === '5' ? 2 : codes[i + 1] === '2' ? 4 : 0
         else if (codes[i] === '2') faint = true
-        else if (codes[i] === '0' || codes[i] === '22' || codes[i] === '') faint = false
+        else if (codes[i] === '7') lit = true
+        else if (codes[i] === '27') lit = false
+        else if (codes[i] === '0' || codes[i] === '22' || codes[i] === '') {
+          faint = false
+          if (codes[i] !== '22') lit = false
+        }
       }
     }
     add(raw.slice(at))
@@ -53,6 +62,10 @@ const WORDS = /^(?:Type something|Tell Claude what)/i
 
 /** Letters and digits only: a window breaks lines anywhere, and draws other characters its own way. */
 const squeeze = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '')
+/** a question with a half-written message below it: keys go into that message until it is set aside */
+const COVERED = /^\s*Send or clear your message to answer\b/
+/** `… will automatically block this request in 1:52`: counts down, though the question stays the same */
+const COUNTDOWN = /\bin \d+:\d\d\b/g
 const PASTED = /\[Pasted text #\d+/
 
 export interface PaneScreen extends TerminalScreen {
@@ -60,6 +73,10 @@ export interface PaneScreen extends TerminalScreen {
   draft: string
   /** a half-written message was set aside before */
   stashed: boolean
+  /** a question that waits until a half-written message is out of the way */
+  covered?: boolean
+  /** one of its answers is marked: keys count */
+  marked?: boolean
   /** what stands above the last line across: the end of a message that is taller than the window */
   above: string
   /** what is in the line of a screen with a `field`; Claude Code shows a code as stars, except for its end */
@@ -80,9 +97,9 @@ const ROW = 'row:'
  * A list without numbers, as Claude Code has at its start (`❯ No, exit`): one line has the mark, the others stand below
  * each other with it, and only the arrow keys and Enter pick one.
  */
-function rowsOf(lines: string[]): { options: TerminalOption[]; asked?: number } {
+function rowsOf(lines: string[], anyway = false): { options: TerminalOption[]; asked?: number } {
   const mark = lines.findLastIndex((l) => /^\s*❯ \S/.test(l))
-  if (mark < 0 || !lines.slice(mark + 1).some((l) => /^\s*enter to confirm\b/i.test(l))) return { options: [] }
+  if (mark < 0 || (!anyway && !lines.slice(mark + 1).some((l) => /^\s*enter to confirm\b/i.test(l)))) return { options: [] }
   const indent = lines[mark].indexOf('❯') + 2
   const isRow = (l: string | undefined) => l !== undefined && l.length > indent && !l.slice(0, indent).trim() && l[indent] !== ' '
   let first = mark
@@ -122,15 +139,61 @@ function optionsOf(lines: string[], width: number): { options: TerminalOption[];
   return { options: next.length > 0 ? [...options, { key: NEXT, label: next[2].trim(), ...(next[1] ? { here: true } : {}) }] : options, ...asked }
 }
 
+const PERMISSIONS = 'Permissions'
+const TABS = /^\s*Permissions\s{2,}(Recently blocked\s.*\bWorkspace)\s*$/
+/** its own dialogs: nothing Claude asks */
+const ABOUT_RULES = /^\s*(?:Add \w+ (?:permission|auto mode) rule|Delete \w+ rule\?|Add directory to workspace)\s*$/
+/** `❯ 4. ✔ Run shell command (retry)   Auto mode: [Unauthorized Access]`; an arrow says that the list goes on */
+const BLOCKED_ROW = /^\s*(?:([❯])|[↑↓])?\s*(\d+)\.\s+([✘✔])\s+(\S.*?)(?:\s{2,}(Auto mode: .*))?$/
+const DASHES = /^\s*╌{10,}\s*$/
+const AT = 'at:'
+const TAB = 'tab:'
+const RETRY = 'r'
+
+/** What `/permissions` shows: its pages, and on the first one what auto mode refused, with the whole command below the list. */
+function permissionsOf(lines: string[], header: Line | undefined): Partial<TerminalScreen> | null {
+  const names = TABS.exec(header?.text.trimEnd() ?? '')?.[1].split(/\s{2,}/)
+  if (!names) return ABOUT_RULES.test(lines[0] ?? '') ? { title: PERMISSIONS } : null
+  const tabs = names.map((label) => ({ label, ...(header!.lit.trim() === label ? { here: true } : {}) }))
+  const foot = lines.findLastIndex((l) => /\besc to /.test(l))
+  const leave = /\besc to ([^·]+?)\s*$/.exec(lines[foot] ?? '')?.[1] ?? 'close'
+  const close = { key: 'Escape', label: leave === 'close' ? 'Close' : `Close and ${leave.replace(/ blocked$/, '')}` }
+  const said = lines.slice(1, foot < 0 ? undefined : foot)
+  if (!tabs[0].here) return { title: PERMISSIONS, tabs, ...rowsOf(lines, true), acts: [close] }
+  const options: TerminalOption[] = []
+  let more = 0
+  let open = false
+  const dashes = said.flatMap((l, i) => (DASHES.test(l) ? [i] : []))
+  for (const l of said.slice(0, dashes[0])) {
+    const m = BLOCKED_ROW.exec(l)
+    const down = /^\s*… \+(\d+) blocked/.exec(l)
+    const last = options.at(-1)
+    if (m) {
+      const retry = / \(retry\)$/.test(m[4])
+      options.push({ key: `${AT}${m[2]}`, label: m[4].replace(/ \(retry\)$/, ''), checked: m[3] === '✔', ...(retry ? { retry } : {}), ...(m[1] ? { here: true } : {}), ...(m[5] ? { hint: m[5].replace('Auto mode: ', '') } : {}) })
+    } else if (down) more = Number(down[1])
+    else if (open && last?.hint && /^\s{12,}\S/.test(l)) last.hint += ` ${l.trim()}`
+    open = m !== null || (open && l.trim() !== '')
+  }
+  // with the breaks the window made: whether one of them stands for a space can’t be seen
+  const detail = dashes.length > 1 ? said.slice(dashes[0] + 1, dashes[1]).map((l) => l.replace(/^ {0,3}(?:│ ?)?/, '')).join('\n') : ''
+  const on = options.find((o) => o.here)
+  const ticked = (retry: boolean) => options.filter((o) => o.checked && Boolean(o.retry) === retry).length
+  const both = [ticked(false) && `approve ${ticked(false)}`, ticked(true) && `retry ${ticked(true)}`].filter(Boolean).join(', ')
+  const acts = on ? [{ key: RETRY, label: on.retry ? 'Don’t retry' : 'Retry now' }, { key: 'Enter', label: on.checked && !on.retry ? 'Don’t approve' : 'Approve' }] : []
+  return { title: PERMISSIONS, tabs, options, asked: 0, ...(detail ? { detail } : {}), ...(more ? { more } : {}), acts: [...acts, both ? { key: 'Escape', label: `Close and ${both}` } : close] }
+}
+
 /** A line to write or paste into, as `/login` has for its code: what stands above it, and what is in it so far. */
 function fieldOf(lines: string[]): { field: string; typed: string; asked: number } | null {
   const at = lines.findLastIndex((l) => /^\s*>(?:\s|$)/.test(l))
   const field = lines[at - 1]?.trim()
   if (!field) return null
-  const end = lines.findIndex((l, i) => i > at && !l.trim())
+  // an example can stand right below it
+  const end = lines.findIndex((l, i) => i > at && (!l.trim() || /^\s*e\.g\., /.test(l)))
   const below = end < 0 ? [] : lines.slice(end).filter((l) => l.trim())
   // only the keys that close it are below; anything else is a quote in a text
-  if (below.length === 0 || below.length > 2 || !/\besc to\b/i.test(below[0])) return null
+  if (below.length === 0 || below.length > 2 || !(/\besc to\b/i.test(below[0]) || (/^\s*e\.g\., /.test(below[0]) && /\besc to\b/i.test(below[1] ?? '')))) return null
   return { field, typed: lines.slice(at, end).join('').replace(/^\s*>/, '').trim(), asked: at - 1 }
 }
 
@@ -216,7 +279,9 @@ export function readScreen(ansi: string): PaneScreen {
   const rules = lines.flatMap((l, i) => (RULE.test(l.text) ? [i] : []))
   const last = rules.at(-1)
   const top = rules.at(-2)
-  const boxed = last !== undefined && top !== undefined && /^[❯!]/.test(lines[top + 1].text)
+  const below = last !== undefined && top !== undefined && /^[❯!]/.test(lines[top + 1].text)
+  const covered = below && rules.length > 2 && lines.slice(Math.max(rules.at(-3)! + 1, top - 3), top).some((l) => COVERED.test(l.text))
+  const boxed = below && !covered
   const above = last === undefined ? '' : lines.slice(0, last).map((l) => l.written).join('\n')
   const side = boxed ? sideOf(lines.slice(0, top).map((l) => l.text), top) : null
   // the session's agents are listed below; a hollow mark means that one of them is on screen, and would get the message
@@ -228,18 +293,19 @@ export function readScreen(ansi: string): PaneScreen {
     const [, at, of] = RULE.exec(lines[top].text) ?? []
     return { ready: true, ...(at ? { back: Number(of) - Number(at) + 1 } : {}), id: '', lines: [], options: [], draft: shell + box.join('\n').trim(), whole: shell + unwrapped(box, lines[last].text.trimEnd().length - 2), stashed: /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(mode ? { mode } : {}) }
   }
-  const shown = side ?? lines.slice(last !== undefined && !boxed ? last + 1 : 0).map((l) => l.text.trimEnd())
+  const shown = side ?? (covered ? lines.slice(rules.at(-3)! + 1, top).filter((l) => !COVERED.test(l.text)) : lines.slice(last !== undefined && !boxed ? last + 1 : 0)).map((l) => l.text.trimEnd())
   while (shown.length > 0 && !shown[0]) shown.shift()
   while (shown.length > 0 && !shown[shown.length - 1]) shown.pop()
   // the empty part of a window below a long plan isn't worth a screenful here
   const text = shown.slice(-60).filter((l, i, all) => l || all[i - 1])
   // what a subagent on screen has numbered isn't an answer to anything
   const found = boxed ? { options: [] } : optionsOf(text, last === undefined ? Infinity : lines[last].text.trimEnd().length)
-  const its = boxed || found.options.length > 0 ? null : fieldOf(text)
+  const perms = boxed || covered ? null : permissionsOf(text, lines.slice((last ?? -1) + 1).find((l) => l.text.trim()))
+  const its = boxed || covered || perms?.tabs || found.options.length > 0 ? null : fieldOf(text)
   const link = its && LINK.exec(ansi.split('\n').slice((last ?? -1) + 1).join('\n'))?.[1]
   const indent = Math.min(...text.filter(Boolean).map((l) => /^ */.exec(l)![0].length))
   const flush = text.map((l) => l.slice(Number.isFinite(indent) ? indent : 0))
-  return { ready: false, id: createHash('sha1').update(flush.join('\n')).digest('hex').slice(0, 16), lines: flush, ...found, ...its, ...(link ? { link } : {}), draft: '', stashed: false, above }
+  return { ready: false, id: createHash('sha1').update(flush.join('\n').replace(COUNTDOWN, '') + (perms?.tabs?.findIndex((t) => t.here) ?? '')).digest('hex').slice(0, 16), lines: flush, ...found, ...its, ...perms, ...(link ? { link } : {}), draft: '', stashed: covered && /\bstashed\s*$/.test(lines[top - 1]?.text ?? ''), above, ...(covered ? { covered } : {}), marked: text.some((l) => /^\s*❯/.test(l)) }
 }
 
 /** So much at once stays a message somebody wrote: Claude Code marks more than that as pasted from elsewhere. */
@@ -570,7 +636,11 @@ export class Pane {
   async answer(id: string, key: string, words?: string): Promise<PaneScreen> {
     const before = await this.screen()
     if (before.ready || before.id !== id) throw new BusyError(`${this.name} shows something else by now.`)
+    if (before.covered) return this.uncovered(before, key, words)
     if (key === TERMINAL_WRITE) return this.write(before, words ?? '')
+    if (key.startsWith(TAB)) return this.toTab(before, Number(key.slice(TAB.length)))
+    if (key.startsWith(AT)) return this.toRow(before, Number(key.slice(AT.length)))
+    if (key === RETRY && before.acts?.some((a) => a.key === RETRY)) return this.press(RETRY, id)
     const option = before.options.find((o) => o.key === key)
     if (!option && !(key in KEYS)) throw new BusyError('That isn’t one of the answers.')
     if (option && key.startsWith(ROW)) return this.answerRow(before, option)
@@ -595,6 +665,96 @@ export class Pane {
     return (await this.until((s) => s.ready || s.id !== written.screen.id, 20)).screen
   }
 
+  /** Answers a question that has a half-written message below it: that is set aside, and comes back afterwards. */
+  private async uncovered(before: PaneScreen, key: string, words?: string): Promise<PaneScreen> {
+    if (before.stashed) throw new BusyError(`Two half-written messages are in ${this.name}. Send or clear one there first.`)
+    await this.key('C-s')
+    const same = (s: PaneScreen) => !s.ready && !s.covered && s.options.length === before.options.length && s.options.every((o, i) => o.key === before.options[i].key && o.label === before.options[i].label && o.checked === before.options[i].checked)
+    // the answers count again shortly after one of them is marked: before that a number only moves the mark
+    const { ok, screen: open } = await this.until((s) => same(s) && s.marked === true, 40)
+    if (!ok) throw new BusyError(`${this.name} shows something else by now.`)
+    await pause(this.tickMs * 12)
+    let after = await this.answer(open.id, key, words)
+    if (after.ready && after.stashed && !after.draft) {
+      await this.key('C-s')
+      after = (await this.until((s) => !s.ready || s.draft !== '', 20)).screen
+    }
+    return after
+  }
+
+  /** A key that changes what is shown. */
+  private async press(key: string, id: string): Promise<PaneScreen> {
+    await this.key(key)
+    const { ok, screen } = await this.until((s) => s.ready || s.id !== id, 20)
+    if (!ok) throw new BusyError(`${this.name} didn’t react. Try it again.`)
+    return screen
+  }
+
+  /** Goes to another page of a screen that has some. */
+  private async toTab(before: PaneScreen, wanted: number): Promise<PaneScreen> {
+    if (!before.tabs?.[wanted]) throw new BusyError('There is no such page.')
+    let screen = before
+    for (let i = 0; i < before.tabs.length; i++) {
+      const at = screen.tabs?.findIndex((t) => t.here) ?? -1
+      if (at < 0) throw new BusyError(`${this.name} shows something else by now.`)
+      if (at === wanted) break
+      screen = await this.press(at < wanted ? 'Right' : 'Left', screen.id)
+    }
+    return screen
+  }
+
+  /** Moves the mark in the list of blocked commands, also to one that isn't in view yet. */
+  private async toRow(before: PaneScreen, wanted: number): Promise<PaneScreen> {
+    let screen = before
+    for (let i = 0; i < 100; i++) {
+      const at = Number(screen.options.find((o) => o.here)?.key.slice(AT.length))
+      if (!at || !screen.tabs?.[0].here) throw new BusyError(`${this.name} shows something else by now.`)
+      if (at === wanted) return screen
+      screen = await this.press(at < wanted ? 'Down' : 'Up', screen.id)
+    }
+    throw new BusyError('It isn’t in the list.')
+  }
+
+  /**
+   * Allows a command that auto mode refused to be tried again, the way somebody does it in `/permissions`: finds it in
+   * the list there, and closes that with nothing else picked.
+   */
+  async retry(command: string): Promise<void> {
+    const aside = await this.clearBox()
+    await this.put('/permissions ')
+    if (!(await this.until((s) => s.ready && /^\/permissions(?:\s+\[[^\]]*\])?$/.test(s.draft))).ok) throw new BusyError(`Nothing was changed: ${this.name} has something else in its message box. Look there first.`)
+    await this.key('Enter')
+    const { ok, screen: opened } = await this.until((s) => s.tabs !== undefined, 60)
+    if (!ok) throw new BusyError(`${this.name} didn’t open its permissions. Look there first.`)
+    const wanted = squeeze(command)
+    const isIt = (s: PaneScreen) => {
+      const shown = squeeze(s.detail ?? '')
+      // the end of a long one isn't shown
+      return shown !== '' && (shown === wanted || (/…\s*$/.test(s.detail ?? '') && shown.length >= 40 && wanted.startsWith(shown)))
+    }
+    let screen = opened
+    try {
+      while (!isIt(screen)) {
+        const at = screen.options.findIndex((o) => o.here)
+        if (!screen.tabs?.[0].here || at < 0 || (at === screen.options.length - 1 && !screen.more)) throw new BusyError('Claude Code doesn’t list it as blocked any more.')
+        screen = await this.press('Down', screen.id)
+      }
+      screen = await this.press(RETRY, screen.id)
+      const ticked = screen.options.filter((o) => o.checked)
+      if (ticked.length !== 1 || !ticked[0].here || !ticked[0].retry) throw new BusyError(`Something else is picked in ${this.name}. Look there first.`)
+    } catch (err) {
+      // Escape carries out what is picked: a tick of ours goes first
+      if (screen.options.some((o) => o.here && o.retry)) await this.press(RETRY, screen.id).catch(() => undefined)
+      if (!(await this.screen()).options.some((o) => o.checked)) await this.key('Escape')
+      throw err
+    }
+    await this.key('Escape')
+    const { ok: closed, screen: after } = await this.until((s) => s.ready)
+    if (!closed) throw this.notReady()
+    // it would only come back after the next message
+    if (aside && after.stashed && !after.draft) await this.key('C-s')
+  }
+
   /** Writes into the line a screen has for that, in place of what is in it, and sends it once all of it is there. */
   private async write(before: PaneScreen, words: string): Promise<PaneScreen> {
     // eslint-disable-next-line no-control-regex
@@ -604,7 +764,10 @@ export class Pane {
     for (let i = 0, now = before; now.typed && i < 40; i++) {
       const { id } = now
       await this.key('C-u')
-      now = (await this.until((s) => s.id !== id, 10)).screen
+      const cleared = await this.until((s) => s.id !== id, 10)
+      // what is left is only an example in an empty line
+      if (!cleared.ok) break
+      now = cleared.screen
     }
     await this.put(text)
     const flat = (s: string) => s.replace(/\s+/g, '')

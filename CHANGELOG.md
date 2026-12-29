@@ -29,6 +29,15 @@ match, and the commit is tagged `v<version>`.
   works. It has a *Stop* button, and the agent sees the output once the command is done. In tmux, Claude Code's own shell
   mode runs it; for all other sessions, of every agent, SparkMan does. Before, such a message was only text. API:
   `shell: true` with a message, and `POST /api/<agent>/shell/<id>/stop`.
+- SparkCode: **what auto mode blocks** in Claude is a card below the conversation: the whole command, the rule it broke, and
+  whether Claude or one of its subagents wanted it. *Allow a retry* lets Claude run exactly that once more, without a trip
+  to `/permissions`; auto mode still checks it, and the card says when it was blocked again. API:
+  `POST /api/claude/blocked/<session>/<call>/retry`.
+- SparkCode: `/permissions` of a Claude session in tmux has tabs, one row per blocked command, and the whole command of the
+  marked one below the list. Its buttons say what they do: closing it carries out what is ticked, so that button
+  reads *Close and approve 1*. Before, the command was missing, and only the first nine rows could be reached.
+- SparkCode: a question Claude asks in tmux is there, too, when a half-written message stands in its message box. The answer
+  leaves that message alone. Questions with a time limit no longer refuse an answer because their clock went on.
 - Settings → **SparkCode hosts**: which version of SparkMan's helper runs on each machine, whether it needs an update, and
   the versions of the coding agents there. **Update** brings a helper up to date with one click, and asks first when that
   would stop a reply. The *Hosts* list in SparkCode says *Update needed*, too. API: `POST /api/hosts/<id>/update`,
