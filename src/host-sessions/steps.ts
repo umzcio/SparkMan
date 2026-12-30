@@ -185,9 +185,25 @@ const HELPERS = new Set(['head', 'tail', 'cut', 'wc', 'sort', 'uniq', 'tee', 'tr
 const WITH_VERB = new Set(['git', 'docker', 'gh', 'systemctl', 'cargo', 'go', 'tmux', 'apt', 'tailscale'])
 const SHORT = 64
 
+/** Where the text that began before `i` ends: at `end`, a quote or a parenthesis. What stands in `"$(…)"` has quotes of its own; `inner` gets it. */
+function closing(line: string, i: number, end: string, inner?: string[]): number {
+  for (; i < line.length && line[i] !== end; i++) {
+    const c = line[i]
+    if (end === "'") continue
+    if (c === '\\') i++
+    else if (c === '$' && line[i + 1] === '(') {
+      const from = i + 2
+      i = closing(line, from, ')')
+      inner?.push(line.slice(from, i))
+    } else if (end === ')' && /["'(]/.test(c)) i = closing(line, i + 1, c === '(' ? ')' : c)
+  }
+  return i
+}
+
 /** The simple commands of a shell line, as words, without what is inside quotes being taken for commands. */
 function commandsIn(line: string): string[][] {
   const out: string[][] = [[]]
+  const inner: string[] = []
   let word: string | null = null
   const end = () => {
     if (word !== null) out.at(-1)!.push(word)
@@ -199,7 +215,7 @@ function commandsIn(line: string): string[][] {
       word = (word ?? '') + (line[++i] ?? '')
     } else if (c === "'" || c === '"') {
       const from = i + 1
-      for (i = from; i < line.length && line[i] !== c; i++) if (c === '"' && line[i] === '\\') i++
+      i = closing(line, from, c, inner)
       // a text with spaces is an argument, never a file worth naming
       word = (word ?? '') + line.slice(from, i)
     } else if (c === '#' && word === null) {
@@ -220,7 +236,7 @@ function commandsIn(line: string): string[][] {
     }
   }
   end()
-  return out.filter((words) => words.length > 0)
+  return [...out.filter((words) => words.length > 0), ...inner.flatMap(commandsIn)]
 }
 
 /** A file with an ending, such as src/pane.ts; not an address, an option or a pattern. */

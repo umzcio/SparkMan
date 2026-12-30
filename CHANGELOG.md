@@ -532,6 +532,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: a step without a description is named after the programs it runs. Words of a filter inside a command in quotes,
+  such as `"$(ssh … 'docker ps | grep -vE "^(web|mail)"')"`, were taken for programs.
 - SparkCode on phones and tablets: **Return starts a new line** in the message box, and the arrow button sends. With a
   keyboard attached, Ctrl or Cmd+Return sends as well. On a computer, Return still sends and Shift+Return is a new line.
 - SparkCode on phones and tablets: the on-screen keyboard no longer comes back by itself when you return from another

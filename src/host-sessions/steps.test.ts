@@ -101,6 +101,9 @@ describe('labelOf', () => {
     expect(label("cd /srv/a && python3 - <<'EOF'\nimport os; rm = 'x.py'\nEOF\nnice -n 10 pnpm -s exec playwright test --workers=12 e2e/claude.spec.ts 2>&1 | tail -5")).toBe('python3, playwright in claude.spec.ts')
     expect(label('sleep 118; timeout 20 ssh -o BatchMode=yes node-3 "docker logs --since 30m server 2>&1 | grep -c error"')).toBe('ssh node-3')
     expect(label('for i in $(seq 1 11); do grep -qE "ready" /srv/logs/ab-r1.log && break; sleep 10; done; echo "nothing came of it"')).toBe('grep in ab-r1.log')
+    // a filter in quotes, in a command in quotes: its words aren't programs
+    expect(label(`for h in node-1 node-2; do echo "$h: $(ssh $h 'docker ps --format "{{.Names}}" | paste -sd " "')"; done; echo "node-9: $(ssh node-9 'docker ps --format "{{.Names}}" | grep -vE "^(web|mail|notes)" | paste -sd " "')"`)).toBe('ssh, ssh node-9')
+    expect(label(`echo "$(date): \\"done (all)\\" $(sort "a (1).txt" | wc -l) of $(cat list.txt)" ${'x'.repeat(40)}; rm list.txt`)).toBe('rm, cat in list.txt')
     // nothing in it to go by: its first line
     expect(label(`echo ${'x'.repeat(80)}\necho two`)).toBe(`echo ${'x'.repeat(80)}`)
     expect(label('"')).toBe('"')
