@@ -54,6 +54,7 @@ import { Activity, SessionList } from './session-list'
 import { NeedsDot, SessionMark } from './session-mark'
 import { SessionPanel } from './session-panel'
 import { PaneTitle, ShownSessions, SmallBox, TitleRow, WIDE } from './split-view'
+import { useSavedViews, ViewTabs } from './view-tabs'
 import { asking, PastSubagents, SubagentPanel, SubagentStrip, useSubagents } from './subagents'
 import { OpenInTmux, Place, TerminalPanel, ToTerminal, useOpenInTmux } from './terminal-panel'
 import { Transcript } from './transcript'
@@ -455,7 +456,26 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   const onStage = useMemo(() => (view ? boxesOf(view).panes : new Map<string, never>()), [view])
   const split = wide && shown.length > 1
   const idAt = (key: number) => shown.find((p) => p.key === key)?.id
-  const left = JSON.stringify({ open, active: idAt(places.active), last: idAt(places.last), big } satisfies View)
+  /** the tab somebody is in */
+  const [tab, setTab] = useState(start.tab)
+  const views = useSavedViews(open, rows, tab)
+  const { current: currentTab, changed: tabChanged } = views
+  const currentTabId = currentTab?.view.id
+  // whoever gets to a saved view some other way is in its tab as well
+  const onScreen = JSON.stringify(open)
+  /** what was on the screen when somebody picked another tab: until that one is there, the page is still in the old one */
+  const leaving = useRef<string | null>(null)
+  useEffect(() => {
+    if (leaving.current === onScreen) return
+    leaving.current = null
+    if (currentTabId) setTab(currentTabId)
+  }, [onScreen, currentTabId])
+  /** which one was used last in each tab */
+  const usedIn = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (currentTabId && sessionId) usedIn.current.set(currentTabId, sessionId)
+  }, [currentTabId, sessionId])
+  const left = JSON.stringify({ open, active: idAt(places.active), last: idAt(places.last), big, ...((currentTabId ?? tab) ? { tab: currentTabId ?? tab } : {}) } satisfies View)
   useEffect(() => keepView('sparkcode', left), [left])
   useEffect(() => forgetDrafts(), [])
   useKeyboardStaysAway()
@@ -485,6 +505,22 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
     setHeld(null)
     go(toOpen(to), replace)
   }, [])
+  const goToTab = ({ id, open: to }: { id: string; open: Open }) => {
+    const t = treeOf(to)
+    const ids = idsIn(t)
+    const used = usedIn.current.get(id)
+    setTab(id)
+    setPlaces((p) => look(p, used && ids.includes(used) ? used : ids[0]))
+    if (JSON.stringify(toOpen(t)) === JSON.stringify(toOpen(tree))) return setBig(false)
+    leaving.current = onScreen
+    rearrange(t)
+  }
+  /** Other sizes: a view that is on the screen as it was saved keeps them by itself. */
+  const resize = (t: Tree) => {
+    const to = toOpen(t)
+    if (currentTab && !tabChanged && to.session !== undefined) views.change(currentTab, { open: { ...to, session: to.session } })
+    rearrange(t, true)
+  }
   const drop = useCallback((id: string, { at, side }: Drop) => {
     setPlaces((p) => look(p, id))
     rearrange(place(latest.current.tree, id, at ?? id, side))
@@ -548,7 +584,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
     <LayoutMenu
       why={(t, many) => (many > shown.length + others.length ? 'there aren’t that many sessions' : size && !goesInto(t, size) ? 'needs a larger window' : null)}
       onPick={lay}
-      onEven={tree && shown.length > 1 ? () => rearrange(even(tree), true) : null}
+      onEven={tree && shown.length > 1 ? () => resize(even(tree)) : null}
       onUndo={
         before.length > 0
           ? () => {
@@ -620,7 +656,16 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
           {openTitle && <span className="truncate text-base font-medium lg:hidden">{openTitle}</span>}
         </span>
       }
-      description={listed ? <Activity rows={rows} active={sessionId} onSelect={onSelect} /> : <Skeleton className="h-4 w-48" />}
+      description={
+        <div className="flex min-w-0 items-center gap-2">
+          {/* always as wide: the tabs stay where they are */}
+          <div className={cn('min-w-0', views.tabs?.length ? 'flex-1 lg:w-36 lg:flex-none' : 'max-w-80 flex-1')}>{listed ? <Activity rows={rows} active={sessionId} short={titled && Boolean(views.tabs?.length)} onSelect={onSelect} /> : <Skeleton className="h-4 w-28" />}</div>
+          <div className="hidden min-w-0 items-center gap-2 lg:flex">
+            {views.tabs && (views.tabs.length > 0 || shown.length > 0) && <span className="h-5 w-px shrink-0 bg-border" aria-hidden />}
+            <ViewTabs views={views} open={open} rows={rows} off={newOpen} onGo={goToTab} />
+          </div>
+        </div>
+      }
       actions={
         here.length > 0 && (
           <>
@@ -789,7 +834,7 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
               )
             })}
             {/* of a part of them, the sizes aren't those of the whole */}
-            {stage && view && idsIn(view).length === shown.length && <Lines tree={view} stage={stage} onChange={(t) => rearrange(t, true)} />}
+            {stage && view && idsIn(view).length === shown.length && <Lines tree={view} stage={stage} onChange={resize} />}
             {shown.length === 0 && (
               <Card className="h-full gap-0 overflow-hidden py-0">
                 <div className="grid h-full place-items-center">

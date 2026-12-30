@@ -463,7 +463,7 @@ export function SessionList({ rows: every, agents, view: wanted, host, others, o
 const MOVE = { type: 'spring', duration: 0.35, bounce: 0 } as const
 
 /** At the top of the page: who waits for somebody, and how many are at work. */
-export function Activity({ rows, active, onSelect }: { rows: Row[]; active: string | null; onSelect: (id: string) => void }) {
+export function Activity({ rows, active, short = false, onSelect }: { rows: Row[]; active: string | null; /** without the name of the one that waits */ short?: boolean; onSelect: (id: string) => void }) {
   const { needs } = arrange(rows)
   const working = rows.filter((r) => r.state === 'working').length
   const [first] = needs
@@ -476,10 +476,10 @@ export function Activity({ rows, active, onSelect }: { rows: Row[]; active: stri
             type="button"
             className="enter-fade hidden h-7 min-w-0 items-center gap-2 rounded-full bg-level-warn/15 px-3 font-medium text-level-warn transition-[background-color,scale] duration-150 hover:bg-level-warn/25 active:scale-[0.97] @[5rem]:flex"
             onClick={() => onSelect(go.id)}
-            title="Go there"
+            title={`Go to ${go.title}`}
           >
             <NeedsDot />
-            <span className="truncate">{needs.length > 1 ? `${needs.length} need you` : `${first.title} needs you`}</span>
+            <span className="truncate">{needs.length > 1 ? `${needs.length} need you` : `${short ? '1' : first.title} needs you`}</span>
           </button>
         )}
         {working > 0 ? (

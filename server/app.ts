@@ -73,8 +73,6 @@ import {
   type TranscriptDetail,
   type PastSession,
   type TmuxWindow,
-  type Prompt,
-  type PromptBody,
 } from '../src/host-sessions/protocol.ts'
 import { commandIn } from '../src/host-sessions/shell.ts'
 import { allowText, BlockedCalls } from './claude/blocked.ts'
@@ -92,6 +90,7 @@ import type { AgentName, AgentPrograms } from './host-sessions/agent-updates.ts'
 import { marksError } from './host-sessions/marks.ts'
 import { reopenIn, Restarts, type Installed, type Restart } from './host-sessions/restarts.ts'
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
+import { viewError, type ViewStore } from './host-sessions/views.ts'
 import type { Notices } from './notices/notices.ts'
 import { mountNotices } from './notices/routes.ts'
 import { ShellRuns, type StartShell } from './host-sessions/shell.ts'
@@ -137,6 +136,7 @@ export interface AppConfig {
   allowBypass?: boolean
   /** texts to write from, for every agent here */
   prompts?: PromptStore
+  views?: ViewStore
   /** what somebody who isn't looking is told */
   notices?: Notices
   /** SparkMan's own folders and files, which hold logins: only Markdown in them is shown to anybody */
@@ -439,26 +439,25 @@ export function createApp(cfg: AppConfig): Hono<Env> {
       }
     })
 
-  function mountPrompts(prompts: PromptStore): void {
-    const answer = (c: Context<Env>, fn: () => Prompt[] | null) => {
+  /** What somebody saves on the host, to have it on every device. */
+  function mountSaved<T extends { id: string }, B>(at: string, saved: { list(): T[]; save(body: B, id?: string): T[] | null; remove(id: string): T[] }, wrongWith: (body: unknown) => string | null, gone: string): void {
+    const answer = (c: Context<Env>, fn: () => T[] | null) => {
       try {
         const all = fn()
-        return all ? c.json<Prompt[]>(all) : c.json({ error: 'That prompt is gone.' }, 404)
+        return all ? c.json(all) : c.json({ error: gone }, 404)
       } catch (err) {
         return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof RangeError ? 409 : 500)
       }
     }
     const save = async (c: Context<Env>, id?: string) => {
       const body: unknown = await c.req.json().catch(() => null)
-      const wrong = promptError(body)
-      if (wrong) return c.json({ error: wrong }, 400)
-      const { title, text, at } = body as PromptBody
-      return answer(c, () => prompts.save({ title, text, at }, id))
+      const wrong = wrongWith(body)
+      return wrong ? c.json({ error: wrong }, 400) : answer(c, () => saved.save(body as B, id))
     }
-    app.get('/api/prompts', (c) => answer(c, () => prompts.list()))
-    app.post('/api/prompts', (c) => save(c))
-    app.put('/api/prompts/:id', (c) => save(c, c.req.param('id')))
-    app.delete('/api/prompts/:id', (c) => answer(c, () => prompts.remove(c.req.param('id'))))
+    app.get(at, (c) => answer(c, () => saved.list()))
+    app.post(at, (c) => save(c))
+    app.put(`${at}/:id`, (c) => save(c, c.req.param('id')))
+    app.delete(`${at}/:id`, (c) => answer(c, () => saved.remove(c.req.param('id'))))
   }
 
   /** the simulator's sessions run in folders that never were */
@@ -1350,7 +1349,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   }
   if (cfg.otherHosts) mountOtherHosts(app, cfg.otherHosts)
   else app.get('/api/hosts', (c) => c.json([]))
-  if (cfg.prompts) mountPrompts(cfg.prompts)
+  if (cfg.prompts) mountSaved('/api/prompts', cfg.prompts, promptError, 'That prompt is gone.')
+  if (cfg.views) mountSaved('/api/views', cfg.views, viewError, 'That view is gone.')
   if (cfg.notices) mountNotices(app, cfg.notices)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator

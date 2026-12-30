@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import { MAX_PROMPT_TEXT, MAX_PROMPT_TITLE, MAX_PROMPTS, type Prompt, type PromptBody } from '../../src/host-sessions/protocol.ts'
+import { SavedList } from './saved-list.ts'
 
 const isPrompt = (v: unknown): v is Prompt => {
   const p = v as Partial<Prompt> | null
@@ -18,49 +16,13 @@ export function promptError(body: unknown): string | null {
   return null
 }
 
-/** The saved prompts, in one file on the host: the same ones on every device, for Claude and for Codex. */
-export class PromptStore {
-  private readonly file: string
-
+/** The saved prompts: the same ones on every device, for Claude and for Codex. */
+export class PromptStore extends SavedList<Prompt> {
   constructor(file: string) {
-    this.file = file
+    super(file, isPrompt, 'prompts', MAX_PROMPTS)
   }
 
-  list(): Prompt[] {
-    let text: string
-    try {
-      text = readFileSync(this.file, 'utf8')
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []
-      throw err
-    }
-    // a file that can't be read must not be taken for an empty one, and then be written over
-    const all: unknown = JSON.parse(text)
-    if (!Array.isArray(all) || !all.every(isPrompt)) throw new Error(`${this.file} isn’t a list of prompts`)
-    return all
-  }
-
-  /** Adds one, or changes the one named `id`; null when that is gone. */
   save(body: PromptBody, id?: string): Prompt[] | null {
-    const all = this.list()
-    const was = id === undefined ? all.length : all.findIndex((p) => p.id === id)
-    if (was < 0) return null
-    if (id === undefined && all.length >= MAX_PROMPTS) throw new RangeError(`There is room for ${MAX_PROMPTS} prompts. Delete one first.`)
-    all.splice(was, 1)
-    all.splice(body.at ?? was, 0, { id: id ?? randomUUID(), title: body.title.trim(), text: body.text.trim() })
-    return this.write(all)
-  }
-
-  remove(id: string): Prompt[] {
-    return this.write(this.list().filter((p) => p.id !== id))
-  }
-
-  private write(all: Prompt[]): Prompt[] {
-    mkdirSync(path.dirname(this.file), { recursive: true })
-    const next = `${this.file}.next`
-    writeFileSync(next, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 })
-    chmodSync(next, 0o600)
-    renameSync(next, this.file)
-    return all
+    return this.put({ title: body.title.trim(), text: body.text.trim() }, id, body.at)
   }
 }

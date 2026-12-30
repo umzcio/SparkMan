@@ -198,6 +198,22 @@ export const MAX_PROMPTS = 200
 export const MAX_PROMPT_TITLE = 80
 export const MAX_PROMPT_TEXT = 20_000
 
+/** What stands on SparkCode's screen, under a name: a tab at the top of the page. */
+export interface SavedView {
+  id: string
+  name: string
+  /** as in the address of the page */
+  open: { session: string; beside?: string; layout?: string }
+  /** for those that run in tmux, the name of the tmux session: another conversation may go on in it later */
+  tmux?: Record<string, string>
+}
+
+/** `at`: its place among the tabs, from 0; the first nine have a key */
+export type ViewBody = Pick<SavedView, 'name' | 'open' | 'tmux'> & { at?: number }
+
+export const MAX_VIEWS = 30
+export const MAX_VIEW_NAME = 40
+
 /** A command somebody runs in a session: until the conversation has it, or for good when it was stopped. */
 export interface ShellRun {
   id: string

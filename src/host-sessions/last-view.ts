@@ -8,6 +8,8 @@ export interface View {
   last?: string
   /** that one had all the room */
   big?: boolean
+  /** the tab they were in: the id of a saved view */
+  tab?: string
 }
 
 const PAGE = 'sparkman.view.'
@@ -43,10 +45,10 @@ export function forgetViews(): void {
 }
 
 /** The places for this address: as they were left, when it is about the same conversations. */
-export function comeBack(page: string, open: Open): { places: Places; big: boolean } {
-  const { open: was, active, last, big } = lastView(page)
+export function comeBack(page: string, open: Open): { places: Places; big: boolean; tab?: string } {
+  const { open: was, active, last, big, tab } = lastView(page)
   const start = follow(NOWHERE, open)
   if (was.session !== open.session || was.beside !== open.beside) return { places: start, big: false }
   const go = (now: Places, id: string | undefined) => (id !== undefined && now.shown.some((p) => p.id === id) ? look(now, id) : now)
-  return { places: go(go(start, last), active), big: big === true && start.shown.length > 1 }
+  return { places: go(go(start, last), active), big: big === true && start.shown.length > 1, ...(typeof tab === 'string' ? { tab } : {}) }
 }
