@@ -15,7 +15,7 @@ export interface Log {
 }
 
 /** Something a transcript says about commands that auto mode refused. */
-type Fact = { at: number; what: 'said' } | { at: number; what: 'ran'; key: string } | { at: number; what: 'allowed'; commands: string[] } | { at: number; what: 'blocked'; key: string; call: Omit<BlockedCall, 'state' | 'again'> }
+type Fact = { at: number; what: 'ran'; key: string } | { at: number; what: 'allowed'; commands: string[] } | { at: number; what: 'blocked'; key: string; call: Omit<BlockedCall, 'state' | 'again'> }
 
 interface Line {
   type?: string
@@ -26,6 +26,8 @@ interface Line {
   toolDenialKind?: string
   commands?: unknown
   message?: { content?: unknown }
+  /** a message sent while Claude was at work is kept as one of these */
+  attachment?: { type?: string; commandMode?: string; prompt?: unknown; origin?: { kind?: string } }
 }
 type Block = { type?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; text?: string }
 
@@ -41,16 +43,25 @@ export function reasonIn(text: string): string {
   return (rule && !/^no rule/i.test(rule) ? rule : rest.split(/(?<=\.)\s/)[0]).slice(0, 200)
 }
 
+const timeOf = (raw: string): number => Date.parse(/"timestamp":"([^"]+)"/.exec(raw)?.[1] ?? '') || 0
+
 /** Reads what is new in a transcript whenever it is asked. */
 class LogReader {
   private end = -1
   private rest = ''
   private readonly uses = new Map<string, Block>()
   facts: Fact[] = []
+  /** when somebody last wrote something; until that is known, when what was read begins */
+  since = 0
   private readonly log: Log
 
   constructor(log: Log) {
     this.log = log
+  }
+
+  /** Of the session itself: nobody writes to a subagent. */
+  get own(): boolean {
+    return !this.log.agent
   }
 
   /** Whether there was anything new. */
@@ -59,7 +70,8 @@ class LogReader {
     if (size === this.end) return false
     // the first line of what is read may be only the end of one: it isn't JSON then, and is left out
     const from = this.end < 0 || size < this.end ? Math.max(0, size - TAIL) : this.end
-    if (from !== this.end) this.rest = ''
+    const anew = from !== this.end
+    if (anew) this.rest = ''
     const file = await open(this.log.file, 'r')
     try {
       const buf = Buffer.alloc(size - from)
@@ -68,6 +80,7 @@ class LogReader {
       const lines = (this.rest + buf.toString('latin1', 0, bytesRead)).split('\n')
       this.rest = lines.pop() ?? ''
       this.end = from + bytesRead
+      if (anew && from > 0 && this.since === 0) this.since = lines.map(timeOf).find((at) => at > 0) ?? 0
       for (const l of lines) this.line(l)
       this.facts = this.facts.slice(-MOST_FACTS)
     } finally {
@@ -77,7 +90,7 @@ class LogReader {
   }
 
   private line(raw: string): void {
-    if (!/"(?:tool_use|tool_result|permission_retry)"|"type":"user"/.test(raw)) return
+    if (!/"(?:tool_use|tool_result|permission_retry|queued_command)"|"type":"user"/.test(raw)) return
     let d: Line
     try {
       d = JSON.parse(Buffer.from(raw, 'latin1').toString('utf8')) as Line
@@ -104,14 +117,15 @@ class LogReader {
       if (d.toolDenialKind === 'automode-blocked') this.facts.push({ at, what: 'blocked', key, call: { id: b.tool_use_id, tool: use.name ?? 'Tool', command, at, reason: reasonIn(textOf(b.content)), ...(typeof description === 'string' && description ? { description } : {}), ...(this.log.agent ? { agent: this.log.agent } : {}) } })
       else this.facts.push({ at, what: 'ran', key })
     }
-    if (d.type !== 'user' || results > 0 || d.isMeta || d.isSidechain || this.log.agent) return
-    const text = textOf(content)
-    if (text && !/^\s*<(?:command-|local-command-|bash-|task-notification|system-reminder)/.test(text)) this.facts.push({ at, what: 'said' })
+    if (results > 0 || d.isMeta || d.isSidechain || this.log.agent) return
+    const waited = d.type === 'attachment' && d.attachment?.type === 'queued_command' && d.attachment.commandMode === 'prompt' && (d.attachment.origin?.kind ?? 'human') === 'human'
+    const text = d.type === 'user' ? textOf(content) : waited ? textOf(d.attachment?.prompt) : ''
+    if (text && !/^\s*<(?:command-|local-command-|bash-|task-notification|system-reminder)/.test(text)) this.since = Math.max(this.since, at)
   }
 }
 
-/** The calls that are still blocked: none that ran after all, and none from before somebody's last message but one. */
-export function stillBlocked(facts: Fact[]): BlockedCall[] {
+/** The calls that are still blocked: none that ran after all, and none from before somebody's last message. */
+export function stillBlocked(facts: Fact[], since: number): BlockedCall[] {
   const calls = new Map<string, BlockedCall>()
   const allowed = new Map<string, number>()
   const sorted = facts.toSorted((a, b) => a.at - b.at)
@@ -128,7 +142,6 @@ export function stillBlocked(facts: Fact[]): BlockedCall[] {
       calls.set(f.key, { ...f.call, state: 'blocked', ...(allowed.has(f.key) ? { again: true } : {}) })
     }
   }
-  const since = sorted.filter((f) => f.what === 'said').at(-2)?.at ?? 0
   return [...calls.values()].filter((c) => c.at >= since).slice(-MOST)
 }
 
@@ -170,7 +183,7 @@ export class BlockedCalls {
   }
 
   private tell(w: Watch): void {
-    const calls = stillBlocked([...[...w.readers.values()].flatMap((r) => r.facts), ...w.mine])
+    const calls = stillBlocked([...[...w.readers.values()].flatMap((r) => r.facts), ...w.mine], Math.max(0, ...[...w.readers.values()].map((r) => (r.own ? r.since : 0))))
     if (JSON.stringify(calls) === JSON.stringify(w.calls)) return
     w.calls = calls
     for (const fn of w.listeners) fn({ kind: 'blocked', calls })

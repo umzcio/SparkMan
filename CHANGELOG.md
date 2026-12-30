@@ -36,8 +36,8 @@ match, and the commit is tagged `v<version>`.
   works. It has a *Stop* button, and the agent sees the output once the command is done. In tmux, Claude Code's own shell
   mode runs it; for all other sessions, of every agent, SparkMan does. Before, such a message was only text. API:
   `shell: true` with a message, and `POST /api/<agent>/shell/<id>/stop`.
-- SparkCode: **what auto mode blocks** in Claude is a card below the conversation: the whole command, the rule it broke, and
-  whether Claude or one of its subagents wanted it. *Allow a retry* lets Claude run exactly that once more, without a trip
+- SparkCode: **what auto mode blocks** in Claude is a line below the conversation that opens: the whole command, the rule it
+  broke, and whether Claude or one of its subagents wanted it. It goes away with your next message, or with *Hide*. *Allow a retry* lets Claude run exactly that once more, without a trip
   to `/permissions`; auto mode still checks it, and the card says when it was blocked again. API:
   `POST /api/claude/blocked/<session>/<call>/retry`.
 - SparkCode: `/permissions` of a Claude session in tmux has tabs, one row per blocked command, and the whole command of the
@@ -539,6 +539,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: what auto mode blocked no longer piles up below a long conversation. Messages sent while Claude was at work
+  didn't count as an answer, a busy session showed all its subagents had been refused in the last day, and *Hide* was
+  forgotten when the page was loaded again.
 - SparkCode: a step without a description is named after the programs it runs. Words of a filter inside a command in quotes,
   such as `"$(ssh … 'docker ps | grep -vE "^(web|mail)"')"`, were taken for programs.
 - SparkCode on phones and tablets: **Return starts a new line** in the message box, and the arrow button sends. With a

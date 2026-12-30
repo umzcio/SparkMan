@@ -6,6 +6,11 @@ test('what auto mode refuses is there as a whole, and can be allowed from the ch
   await box.fill('Publish them, even if all is refused.')
   await box.press('Enter')
   const cards = page.getByTestId('blocked-call')
+  // one line, until somebody wants to know more
+  const line = page.getByTestId('blocked-line')
+  await expect(line).toHaveText('Auto mode blocked 2 actions')
+  await expect(cards).toHaveCount(0)
+  await line.click()
   await expect(cards).toHaveCount(2)
   const restart = cards.filter({ hasText: 'systemctl restart docs' })
   await expect(restart).toContainText('Auto mode blocked this · Unauthorized Access')
@@ -22,7 +27,12 @@ test('what auto mode refuses is there as a whole, and can be allowed from the ch
   await expect(push).toContainText('Auto mode blocked this again')
   await expect(push).toContainText('To run it yourself, send it with ! in front.')
   await push.getByRole('button', { name: 'Hide' }).click()
-  await expect(cards).toHaveCount(0)
+  await expect(line).toHaveCount(0)
+  // and stays away
+  await page.reload()
+  await expect(page.getByTestId('assistant-message').last()).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(line).toHaveCount(0)
 
   // Claude Code's own screen
   await box.fill('/permissions')

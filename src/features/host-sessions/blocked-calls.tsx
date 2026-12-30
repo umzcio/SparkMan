@@ -2,14 +2,14 @@ import { useMutation } from '@tanstack/react-query'
 import { ShieldAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { isAway, putAway } from '@/host-sessions/blocked-away'
 import type { BlockedCall } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
 import { CopyAction } from './copy-action'
 import { useProvider } from './providers'
+import { Chevron, Unfold } from './steps'
 import { When } from './when'
 
-/** those somebody has put away: they are still on Claude Code's own list */
-const away = new Set<string>()
 
 /** Something auto mode refused, whole, with the way to allow it to be tried again. */
 function Blocked({ call, onRetry, onHide }: { call: BlockedCall; onRetry: () => Promise<unknown>; onHide: () => void }) {
@@ -54,20 +54,38 @@ function Blocked({ call, onRetry, onHide }: { call: BlockedCall; onRetry: () => 
   )
 }
 
-/** What auto mode refused and nobody has dealt with yet, below the conversation. */
+/** What auto mode refused since somebody last wrote something: one line below the conversation, which opens. */
 export function BlockedCalls({ calls, onRetry }: { calls: BlockedCall[]; onRetry: (id: string) => Promise<unknown> }) {
+  const [open, setOpen] = useState(false)
   const [, hidden] = useState(0)
-  return calls
-    .filter((c) => !away.has(c.id))
-    .map((c) => (
-      <Blocked
-        key={c.id}
-        call={c}
-        onRetry={() => onRetry(c.id)}
-        onHide={() => {
-          away.add(c.id)
-          hidden((n) => n + 1)
-        }}
-      />
-    ))
+  const left = calls.filter((c) => !isAway(c.id))
+  if (left.length === 0) return null
+  const hide = (...ids: string[]) => {
+    putAway(ids)
+    hidden((n) => n + 1)
+  }
+  const [{ description, command }] = left
+  return (
+    <div data-testid="blocked-calls">
+      <div className="enter-fade flex max-w-2xl items-center gap-1 text-sm text-muted-foreground md:ml-7">
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-w-0 items-center gap-1.5 py-1 text-left transition-colors duration-150 hover:text-foreground max-md:min-h-11" data-testid="blocked-line">
+          <ShieldAlert className="size-3.5 shrink-0 text-level-warn" />
+          <span className="min-w-0 truncate">{left.length === 1 ? `Auto mode blocked: ${description ?? command.split('\n')[0]}` : `Auto mode blocked ${left.length} actions`}</span>
+          <Chevron open={open} />
+        </button>
+        <Button size="icon" variant="ghost" className="size-6 shrink-0 text-muted-foreground max-md:size-11" onClick={() => hide(...left.map((c) => c.id))} aria-label={left.length === 1 ? 'Hide it' : 'Hide all'} title={left.length === 1 ? 'Hide it' : 'Hide all'}>
+          <X className="size-3.5" />
+        </Button>
+      </div>
+      <Unfold open={open}>
+        {() => (
+          <div className="flex flex-col gap-3 pt-1.5">
+            {left.map((c) => (
+              <Blocked key={c.id} call={c} onRetry={() => onRetry(c.id)} onHide={() => hide(c.id)} />
+            ))}
+          </div>
+        )}
+      </Unfold>
+    </div>
+  )
 }

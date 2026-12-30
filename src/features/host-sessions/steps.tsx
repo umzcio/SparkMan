@@ -111,7 +111,7 @@ function Detail({ step }: { step: ToolItem }) {
 }
 
 /** Drawn once somebody opens it, and kept from then on, so that it can close again as it opened. */
-function Unfold({ open, children }: { open: boolean; children: () => ReactNode }) {
+export function Unfold({ open, children }: { open: boolean; children: () => ReactNode }) {
   const [drawn, setDrawn] = useState(open)
   const [shown, setShown] = useState(open)
   if (open && !drawn) setDrawn(true)
@@ -206,7 +206,7 @@ function StepRow({ step, running = false, bare = false, onOpen, onBackground, on
   )
 }
 
-const Chevron = ({ open }: { open: boolean }) => <ChevronRight className={cn('size-3.5 shrink-0 transition-transform duration-200 ease-(--ease-out-strong)', open && 'rotate-90')} />
+export const Chevron = ({ open }: { open: boolean }) => <ChevronRight className={cn('size-3.5 shrink-0 transition-transform duration-200 ease-(--ease-out-strong)', open && 'rotate-90')} />
 
 interface StepsProps {
   steps: Step[]
