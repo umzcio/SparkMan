@@ -1,3 +1,7 @@
+import type { ClipboardEvent } from 'react'
+import { selectedHtml } from './plain-html'
+import { selectedIn, textOf } from './selected'
+
 /** What goes to the clipboard: the text as it was written and, for programs that show more than text, how it looks. */
 export interface Copied {
   text: string
@@ -12,22 +16,15 @@ export async function toClipboard({ text, html }: Copied): Promise<void> {
   await navigator.clipboard.write([both]).catch(() => navigator.clipboard.writeText(text))
 }
 
-const KEPT = new Set(['href', 'colspan', 'rowspan'])
-
-/** What is on the page without what makes it look like this page: Word, Mail and Excel have their own look. */
-export function plainHtml(shown: HTMLElement): string {
-  const copy = shown.cloneNode(true) as HTMLElement
-  copy.querySelectorAll('button, svg').forEach((e) => e.remove())
-  // a link into this page leads nowhere from a letter
-  copy.querySelectorAll('a[data-file]').forEach((e) => e.replaceWith(...e.childNodes))
-  for (const e of [copy, ...copy.querySelectorAll('*')]) {
-    for (const name of e.getAttributeNames()) if (!KEPT.has(name)) e.removeAttribute(name)
-    if (e.tagName !== 'TABLE') continue
-    e.setAttribute('border', '1')
-    e.setAttribute('cellpadding', '4')
-    e.setAttribute('style', 'border-collapse: collapse')
-  }
-  return copy.outerHTML
+/** Copies what is selected in an element, instead of the browser: that one takes along the colors of this page. */
+export function copyPlain(e: ClipboardEvent<HTMLElement>, inside: HTMLElement | null) {
+  if ((e.target as Element).closest('input, textarea')) return
+  const range = inside && selectedIn(inside)
+  if (!range) return
+  e.preventDefault()
+  e.clipboardData.setData('text/plain', textOf(document.getSelection()!, range, inside))
+  const html = selectedHtml(range)
+  if (html) e.clipboardData.setData('text/html', html)
 }
 
 const PROSE = new Set(['text', 'txt', 'plain', 'plaintext', 'markdown', 'md'])

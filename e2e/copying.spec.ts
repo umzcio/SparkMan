@@ -30,7 +30,7 @@ test('messages, tables and boxes can be copied', async ({ page }) => {
   await expect(answer.getByRole('button', { name: 'Copied' })).toBeVisible()
   const table = await copied(page)
   expect(table.text).toBe('| Spark | Disk | Free |\n|---|---|---:|\n| `spark-1` | **89%** | 0.4 TB |\n| spark-2 | 86% | 0.5 TB |')
-  expect(table.html).toMatch(/<table border="1"[^>]*>.*<td><code>spark-1<\/code><\/td>\s*<td><strong>89%<\/strong><\/td>/s)
+  expect(table.html).toMatch(/<table border="1"[^>]*>.*<td><code[^>]*>spark-1<\/code><\/td>\s*<td><strong>89%<\/strong><\/td>/s)
   expect(table.html).not.toMatch(/class=|button/)
 
   // the button covers nothing that is written there
@@ -69,7 +69,7 @@ test('messages, tables and boxes can be copied', async ({ page }) => {
   await answer.hover()
   await answer.getByRole('button', { name: 'Copy message' }).click()
   await expect.poll(async () => (await copied(page)).text).toMatch(/^Two Sparks are \*\*almost full\*\*:\n\n\| Spark .*checkpoints\n```$/s)
-  expect((await copied(page)).html).toMatch(/<p>Two Sparks are <strong>almost full<\/strong>:<\/p>/)
+  expect((await copied(page)).html).toMatch(/^<p style="margin: ?0[^"]*">Two Sparks are <strong>almost full<\/strong>:<\/p><p[^>]*><br><\/p><table/)
   await page.getByTestId('user-message').hover()
   await page.getByRole('button', { name: 'Copy message' }).first().click()
   await expect.poll(() => copied(page)).toEqual({ text: 'Which disks are almost full?', html: undefined })
@@ -92,4 +92,20 @@ test('the buttons stay out of sight until somebody points there', async ({ page 
   await expect.poll(async () => new Set(await seen())).toEqual(new Set(['0']))
   await page.getByTestId('assistant-message').getByRole('table').hover()
   await expect.poll(async () => (await seen()).filter((o) => o === '1').length).toBe(2)
+})
+
+test('what is selected is copied without the colors of the page, and with room between the paragraphs', async ({ page }) => {
+  await ask(page, 'Which disks are almost full?')
+  const answer = page.getByTestId('assistant-message')
+  await answer.locator('[data-said]').evaluate((e) => document.getSelection()!.selectAllChildren(e))
+  await page.keyboard.press('ControlOrMeta+c')
+  await expect.poll(async () => (await copied(page)).html).toMatch(/<strong>almost full<\/strong>:<\/p><p[^>]*><br><\/p><table/)
+  const { html, text } = await copied(page)
+  expect(html).not.toMatch(/color|background|font-size|class=|<button/)
+  expect(text).toContain('Two Sparks are almost full:')
+
+  // in a box there is only text
+  await answer.locator('pre').first().evaluate((e) => document.getSelection()!.selectAllChildren(e))
+  await page.keyboard.press('ControlOrMeta+c')
+  await expect.poll(() => copied(page)).toEqual({ text: expect.stringMatching(/^Free some space on spark-1/), html: undefined })
 })

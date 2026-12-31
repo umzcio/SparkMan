@@ -5,7 +5,8 @@ import { fileName, linkedFile, splitPaths } from '@/host-sessions/file-names'
 import { cn } from '@/lib/utils'
 import { FileLink } from './chat-files'
 import { WithCopy } from './copy-action'
-import { folds, plainHtml } from './copying'
+import { folds } from './copying'
+import { plainHtml } from './plain-html'
 
 /** The text as it was written, for a table to find itself in. */
 const Source = createContext('')

@@ -6,7 +6,9 @@ import { beginning } from '@/host-sessions/quotes'
 import type { TranscriptItem } from '@/host-sessions/reduce-events'
 import { inWords } from '@/host-sessions/shell'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { plainHtml, toClipboard, type Copied } from './copying'
+import { copyPlain, toClipboard, type Copied } from './copying'
+import { download } from './downloads'
+import { plainHtml } from './plain-html'
 import { PointMenu, type Point } from './point-menu'
 import { NewPrompt, usePrompts } from './prompts'
 import { useReply } from './reply-to'
@@ -32,13 +34,10 @@ function copySelected({ text, range }: Extract<Target, { on: 'selection' }>) {
   if (!document.execCommand('copy')) copy({ text })
 }
 
-function download(link: HTMLAnchorElement) {
+function downloadLinked(link: HTMLAnchorElement) {
   const url = new URL(link.href)
   url.searchParams.set('download', '1')
-  const a = document.createElement('a')
-  a.href = url.href
-  a.download = ''
-  a.click()
+  void download(url.pathname + url.search, link.title.replace(/^.*\//, ''))
 }
 
 /** A conversation where a right click offers what can be done with a message, a file, or what is selected. Everywhere else in it, with Shift, and on phones it is the browser's own. */
@@ -85,7 +84,7 @@ export function ChatMenu({ items, children, ...rest }: { items: TranscriptItem[]
   const target = menu?.target
   return (
     <>
-      <div ref={root} onPointerDownCapture={onPointerDown} onContextMenu={onContextMenu} {...rest}>
+      <div ref={root} onPointerDownCapture={onPointerDown} onContextMenu={onContextMenu} onCopy={(e) => copyPlain(e, root.current)} {...rest}>
         {children}
       </div>
       {menu && target && (
@@ -96,7 +95,7 @@ export function ChatMenu({ items, children, ...rest }: { items: TranscriptItem[]
                 <FileText />
                 Open
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => download(target.link)}>
+              <DropdownMenuItem onSelect={() => downloadLinked(target.link)}>
                 <Download />
                 Download
               </DropdownMenuItem>

@@ -30,6 +30,8 @@ test('files an answer names open on top of the page', async ({ page }) => {
   await expect.poll(copied).toMatch(/^\/.*\/report\/report\.md$/)
   const [download] = await Promise.all([page.waitForEvent('download'), viewer.getByRole('link', { name: 'Download' }).click()])
   expect([download.suggestedFilename(), readFileSync(await download.path(), 'utf8')]).toEqual(['report.md', expect.stringContaining('# Disk speed')])
+  await expect(viewer.getByRole('link', { name: 'Downloaded' })).toBeVisible()
+  await expect(page.getByText('Downloaded report.md')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
   await expect(answer.getByRole('link', { name: 'report.md' })).toBeFocused()
@@ -91,4 +93,48 @@ test('on a phone the file fills the screen', async ({ page }) => {
   expect((await viewer.boundingBox())!.height).toBe(828)
   expect(await viewer.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
   await expect(viewer.getByRole('button', { name: 'Close' })).toBeInViewport()
+})
+
+test('a download says how far it is, and clicks on it meanwhile are the same one', async ({ page, consoleErrors }) => {
+  await page.addInitScript(() => {
+    const real = window.fetch
+    // half of it at once, the rest when the test says so
+    window.fetch = async (url, init) => {
+      const r = await real(url, init)
+      if (!r.ok || !String(url).includes('download=1')) return r
+      const all = new Uint8Array(await r.arrayBuffer())
+      const half = Math.floor(all.length / 2)
+      const body = new ReadableStream({
+        async start(to) {
+          to.enqueue(all.slice(0, half))
+          await new Promise((go) => ((window as unknown as { rest: unknown }).rest = go))
+          to.enqueue(all.slice(half))
+          to.close()
+        },
+      })
+      return new Response(body, { status: r.status, headers: r.headers })
+    }
+  })
+  const { answer, viewer } = await report(page)
+  await answer.getByRole('link', { name: 'report.md' }).click()
+  let files = 0
+  page.on('download', () => files++)
+  await viewer.getByRole('link', { name: 'Download', exact: true }).click()
+  const going = viewer.getByRole('link', { name: 'Downloading…' })
+  await expect(page.getByText(/^(49|50)% of /)).toBeVisible()
+  for (let i = 0; i < 4; i++) await going.click({ force: true })
+  await page.evaluate(() => (window as unknown as { rest: () => void }).rest())
+  const done = viewer.getByRole('link', { name: 'Downloaded' })
+  await done.click()
+  await done.click()
+  await expect(viewer.getByRole('link', { name: 'Download', exact: true })).toBeVisible({ timeout: 6_000 })
+  expect(files).toBe(1)
+
+  // one that doesn't work can be tried again at once
+  await page.route('**/file/raw?**', (r) => r.fulfill({ status: 404, json: { error: 'This file is gone.' } }))
+  await viewer.getByRole('link', { name: 'Download', exact: true }).click()
+  await expect(page.getByText('Couldn’t download report.md')).toBeVisible()
+  await expect(page.getByText('This file is gone.')).toBeVisible()
+  await expect(viewer.getByRole('link', { name: 'Download', exact: true })).toBeVisible()
+  expect(consoleErrors.splice(0)).toEqual([expect.stringContaining('404')])
 })

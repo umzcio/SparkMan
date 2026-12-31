@@ -539,6 +539,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: text selected in a conversation or a document **pastes cleanly** into Outlook, Word and other programs: without
+  the colors of the page, with room between the paragraphs, and with the numbers of lists. *Copy message* does the same.
+- SparkCode: a **download** says how far it is and when it is there, and more clicks on it meanwhile don't download it again.
 - SparkCode: what auto mode blocked no longer piles up below a long conversation. Messages sent while Claude was at work
   didn't count as an answer, a busy session showed all its subagents had been refused in the last day, and *Hide* was
   forgotten when the page was loaded again.

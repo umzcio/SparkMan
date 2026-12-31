@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Check, Copy, Download, ExternalLink, FileText, Link2, X, type LucideIcon } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, FileText, Link2, LoaderCircle, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { EmptyState } from '@/components/query-state'
@@ -10,8 +10,10 @@ import type { FileView } from '@/host-sessions/protocol'
 import type { FileRef } from '@/host-sessions/session-api'
 import { formatBytes, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { plainHtml, toClipboard, type Copied } from './copying'
+import { copyPlain, toClipboard, type Copied } from './copying'
+import { download, useDownload } from './downloads'
 import { Markdown } from './markdown'
+import { plainHtml } from './plain-html'
 import { useProvider } from './providers'
 
 /** longer than this it takes a browser too long to give it a form */
@@ -32,6 +34,31 @@ function CopyButton({ label, icon: Icon, what }: { label: string; icon: LucideIc
     <Button variant="ghost" size="sm" className={cn('px-2', done && 'text-brand hover:text-brand')} title={label} onClick={() => void toClipboard(what()).then(() => setDone(true), () => toast.error('Clipboard unavailable in this browser'))}>
       <Shown />
       <span className="max-md:sr-only">{label}</span>
+    </Button>
+  )
+}
+
+/** A link, for all a browser can do with one. A click says how far it is. */
+function DownloadButton({ url, name }: { url: string; name: string }) {
+  const state = useDownload(url)
+  const Shown = state === 'going' ? LoaderCircle : state === 'done' ? Check : Download
+  return (
+    // as wide as its longest word, so that nothing beside it moves
+    <Button variant="ghost" size="sm" className={cn('justify-start px-2 md:w-31', state === 'done' && 'text-brand hover:text-brand')} asChild>
+      <a
+        href={url}
+        download={name}
+        title="Download"
+        aria-disabled={state === 'going'}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          void download(url, name)
+        }}
+      >
+        <Shown className={cn(state === 'going' && 'animate-spin')} />
+        <span className="max-md:sr-only">{state === 'going' ? 'Downloading…' : state === 'done' ? 'Downloaded' : 'Download'}</span>
+      </a>
     </Button>
   )
 }
@@ -131,14 +158,7 @@ export function FileViewer({ sessionId, agent, file, line, open, onOpenChange }:
           <div className="flex items-center gap-0.5">
             {view?.text && <CopyButton label={view.cut ? 'Copy this part' : 'Copy'} icon={Copy} what={() => ({ text: view.text!, html: shown.current ? plainHtml(shown.current) : undefined })} />}
             {view && file.attached === undefined && <CopyButton label="Copy path" icon={Link2} what={() => ({ text: view.path })} />}
-            {view && (
-              <Button variant="ghost" size="sm" className="px-2" asChild>
-                <a href={api.rawFileUrl(sessionId, file, agent, true)} download={name} title="Download">
-                  <Download />
-                  <span className="max-md:sr-only">Download</span>
-                </a>
-              </Button>
-            )}
+            {view && <DownloadButton url={api.rawFileUrl(sessionId, file, agent, true)} name={name} />}
             {view && view.kind !== 'other' && (
               <Button variant="ghost" size="icon-sm" asChild>
                 <a href={url} target="_blank" rel="noreferrer" aria-label="Open in a new tab" title="Open in a new tab">
@@ -158,7 +178,7 @@ export function FileViewer({ sessionId, agent, file, line, open, onOpenChange }:
             The first {formatBytes(new Blob([view.text ?? '']).size)} of {formatBytes(view.size)}. Download it to get all of it.
           </p>
         )}
-        <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none" data-testid="file-body">
+        <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none" onCopy={(e) => copyPlain(e, shown.current)} data-testid="file-body">
           {error ? (
             <EmptyState title="Couldn’t open this file" description={error.message} />
           ) : view ? (
