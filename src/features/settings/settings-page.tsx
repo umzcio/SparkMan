@@ -370,7 +370,7 @@ export function SettingsPage({ section, onSection }: { section: SettingsSection;
                   data-testid={`settings-nav-${s.id}`}
                   className={cn(
                     'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors duration-150',
-                    active ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                    active ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-hover/60 hover:text-foreground',
                   )}
                 >
                   <Icon className={cn('size-4', active && 'text-brand')} />

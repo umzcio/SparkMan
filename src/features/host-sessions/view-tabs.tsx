@@ -212,7 +212,7 @@ export function ViewTabs({ views, open, rows, off, onGo }: { views: SavedViews; 
                   data-state-of={state}
                   className={cn(
                     'relative flex h-8 min-w-14 shrink items-center rounded-lg text-sm font-medium transition-colors duration-150 select-none',
-                    on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                    on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-hover/60 hover:text-foreground',
                     drag?.id === id && 'z-10 opacity-80',
                   )}
                   onContextMenu={(e) => {

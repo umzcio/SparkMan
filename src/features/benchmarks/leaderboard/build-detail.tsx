@@ -115,7 +115,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
                           <TableCell className={NUM}>
                             <HoverCard openDelay={80} closeDelay={60}>
                               <HoverCardTrigger asChild>
-                                <span tabIndex={0} className="cursor-default rounded px-1 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
+                                <span tabIndex={0} className="cursor-default rounded px-1 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50">
                                   {pct(s.mean)}
                                   {s.flags && s.flags.length > 0 && <span className="ml-1 inline-block size-1.5 rounded-full bg-level-warn align-middle" />}
                                 </span>
@@ -186,7 +186,7 @@ export function BuildDetail({ build, onBack, onCompare, onRun }: { build: Build;
                       <TableCell className={NUM}>
                         <HoverCard openDelay={80} closeDelay={60}>
                           <HoverCardTrigger asChild>
-                            <span tabIndex={0} className="cursor-default whitespace-nowrap rounded px-1 outline-none hover:bg-muted">
+                            <span tabIndex={0} className="cursor-default whitespace-nowrap rounded px-1 outline-none hover:bg-hover">
                               {f(m.value)} <span className="text-muted-foreground">{m.unit}</span>
                             </span>
                           </HoverCardTrigger>
@@ -283,7 +283,7 @@ function EngineCell({ s }: { s: TestScore }) {
   return (
     <HoverCard openDelay={80} closeDelay={60}>
       <HoverCardTrigger asChild>
-        <span tabIndex={0} className="cursor-default rounded px-1 font-mono text-[11px] text-muted-foreground outline-none hover:bg-muted">
+        <span tabIndex={0} className="cursor-default rounded px-1 font-mono text-[11px] text-muted-foreground outline-none hover:bg-hover">
           {s.commit ?? '—'}
           {s.patches && <span className="ml-1">· {s.patches}</span>}
         </span>

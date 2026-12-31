@@ -4,9 +4,23 @@ declare global {
   interface Window {
     /** put there by the Mac app; `notices`: it shows them itself */
     sparkmanApp?: { notices?: boolean }
-    /** for the Mac app: `open` goes to a page without loading it anew, `shows` says whether what a notice leads to is on screen */
-    sparkman?: { open: (path: string) => void; shows: (path: string) => boolean }
+    /** for the Mac app: `open` goes to a page without loading it anew, `shows` says whether what a notice leads to is on screen, `downloaded` that a file is there */
+    sparkman?: { open: (path: string) => void; shows: (path: string) => boolean; downloaded: (file: Downloaded) => void }
+    /** the Mac app opens a file it downloaded, or shows it in Finder; it says no with a reason */
+    webkit?: { messageHandlers?: { download?: { postMessage: (to: { id: string; act: 'open' | 'show' }) => Promise<unknown> } } }
   }
+}
+
+/** A file the Mac app put in the Downloads folder. */
+export interface Downloaded {
+  /** what the app knows it by */
+  id: string
+  /** as it is called in the folder */
+  name: string
+  /** the address it came from */
+  from: string
+  /** it can be opened; what would run can only be shown */
+  opens: boolean
 }
 
 /** Whether notifications show up here. `app`: the Mac app takes care of them; `blocked`: the browser was told not to show any. */

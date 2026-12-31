@@ -119,7 +119,7 @@ export function HostsCell({ build }: { build: Build }) {
   return (
     <HoverCard openDelay={80} closeDelay={60}>
       <HoverCardTrigger asChild>
-        <span tabIndex={0} className="flex cursor-default flex-col items-start gap-0.5 rounded px-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
+        <span tabIndex={0} className="flex cursor-default flex-col items-start gap-0.5 rounded px-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50">
           <span className="font-mono text-[11px] leading-tight whitespace-nowrap">
             {short.slice(0, 2).join(' ')}
             {short.length > 2 && <span className="text-muted-foreground"> +{short.length - 2}</span>}
@@ -236,7 +236,7 @@ function Cell({ children, hover, best, testId }: { children: ReactNode; hover: R
           data-testid={testId}
           data-best={best ? '' : undefined}
           className={cn(
-            'inline-flex cursor-default items-baseline justify-end gap-1 rounded px-1 font-mono tabular-nums outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50',
+            'inline-flex cursor-default items-baseline justify-end gap-1 rounded px-1 font-mono tabular-nums outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50',
             best && 'bg-brand/10 font-semibold text-brand hover:bg-brand/15',
           )}
         >

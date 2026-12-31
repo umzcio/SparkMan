@@ -36,7 +36,7 @@ export function HostFilter({ machines, value, onChange }: { machines: Machine[];
   const chosen = machines.find((m) => m.id === value)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={cn('flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted/60 aria-expanded:text-foreground', chosen && 'text-foreground')} title="Which host’s sessions are listed">
+      <DropdownMenuTrigger className={cn('flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-hover aria-expanded:text-foreground', chosen && 'text-foreground')} title="Which host’s sessions are listed">
         {chosen ? <HostMark os={chosen.os} state={chosen.state} /> : <Server className="size-3.5" />}
         <span className="truncate">{chosen?.name ?? 'All hosts'}</span>
         <ChevronDown className="size-3 shrink-0" />

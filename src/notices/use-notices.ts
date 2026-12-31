@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
+import { downloaded } from '@/features/host-sessions/downloads'
 import { pageOf } from '@/host-sessions/old-pages'
 import { onScreen } from '@/host-sessions/on-screen'
 import { useNoticesHere } from './here'
@@ -18,7 +19,7 @@ export function useNotices(): void {
       if (session && page?.page === pageOf(to.pathname)) page.go(session)
       else void router.navigate({ href: path })
     }
-    window.sparkman = { open, shows }
+    window.sparkman = { open, shows, downloaded }
     if (here === 'on') return listen(open)
   }, [router, here])
 }

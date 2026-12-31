@@ -82,7 +82,7 @@ function Item({ row, title, on, login, now, naming, onSelect, onName }: { row: R
   const { active } = useShown()
   const needs = row.state === 'needs'
   const box = cn(
-    'grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-muted/50 max-md:gap-x-3 max-md:rounded-xl max-md:px-2.5 max-md:py-2.5',
+    'grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-hover/60 max-md:gap-x-3 max-md:rounded-xl max-md:px-2.5 max-md:py-2.5',
     look(row.id),
     needs && (row.id === active ? 'bg-level-warn/15 hover:bg-level-warn/15' : 'bg-level-warn/[0.07] hover:bg-level-warn/15'),
     ((row.hidden && row.state === 'recent') || row.host?.online === false) && 'opacity-55',
@@ -136,7 +136,7 @@ function SortMenu({ view, agents, machines, groups, onView }: ListControlsProps)
   const open = groups.filter((k) => !view.closed.includes(k))
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={cn('flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted/60 aria-expanded:text-foreground', phone && 'h-11 shrink-0 gap-1 rounded-xl px-3')} title="How the list is sorted">
+      <DropdownMenuTrigger className={cn('flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors duration-150 outline-none hover:bg-hover/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-hover/60 aria-expanded:text-foreground', phone && 'h-11 shrink-0 gap-1 rounded-xl px-3')} title="How the list is sorted">
         <Icon className={cn('size-3.5', phone && 'size-4.5')} />
         <span className={cn(phone && 'sr-only')}>{SORT_NAMES[view.sort]}</span>
         <ChevronDown className="size-3" />
@@ -212,7 +212,7 @@ function ListControls({ view, agents, machines, groups, onView }: ListControlsPr
                 aria-label={name}
                 title={on ? `${name}: click to take it out` : chosen.length > 0 ? `${name} as well` : `Only ${name}`}
                 onClick={() => onView({ agents: on ? chosen.filter((x) => x !== a) : [...chosen, a] })}
-                className={cn('grid h-8 flex-1 place-items-center rounded-lg transition-[background-color,opacity] duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11', on ? 'bg-secondary hover:bg-secondary' : chosen.length > 0 && 'opacity-45 hover:opacity-100')}
+                className={cn('grid h-8 flex-1 place-items-center rounded-lg transition-[background-color,opacity] duration-150 outline-none hover:bg-hover/60 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11', on ? 'bg-secondary hover:bg-secondary' : chosen.length > 0 && 'opacity-45 hover:opacity-100')}
               >
                 <Mark className="size-4 max-md:size-5" label={null} />
               </button>
@@ -308,7 +308,7 @@ export function SessionList({ rows: every, agents, view: wanted, host, others, o
             title={key.startsWith('/') ? key : its && !its.online ? its.why : undefined}
             onClick={() => onView({ closed: closed ? view.closed.filter((k) => k !== key) : [...view.closed, key] })}
             className={cn(
-              'group/fold flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-150 outline-none enabled:hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:px-2.5 max-md:text-[13px]',
+              'group/fold flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-150 outline-none enabled:hover:bg-hover/60 focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:px-2.5 max-md:text-[13px]',
               look.warn ? 'text-level-warn' : 'text-muted-foreground enabled:hover:text-foreground',
               // what is open beside the list is in here
               closed && !look.warn && list.some((r) => shown.includes(r.id)) && 'text-foreground',

@@ -49,7 +49,7 @@ function Finished({ agents, inBar, onOpen }: { agents: SubagentInfo[]; /** one o
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={inBar ? cn(barButton, 'gap-1') : 'shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted/50'}>
+        <button type="button" className={inBar ? cn(barButton, 'gap-1') : 'shrink-0 rounded-full border border-dashed px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-hover'}>
           {inBar && <Bot className="size-4 shrink-0" />}
           {agents.length}
           <span className={cn(inBar && 'sr-only @roomy:not-sr-only')}> finished</span>
@@ -64,7 +64,7 @@ function Finished({ agents, inBar, onOpen }: { agents: SubagentInfo[]; /** one o
               setOpen(false)
               onOpen(a.id)
             }}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover"
           >
             <State agent={a} asks={false} />
             <span className="min-w-0 flex-1 truncate">{a.name}</span>
@@ -102,7 +102,7 @@ export function SubagentStrip({ agents, asks, doing, onOpen }: { agents: Subagen
           key={a.id}
           type="button"
           onClick={() => onOpen(a.id)}
-          className={cn('flex max-w-96 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 hover:bg-muted/50 max-md:h-10 max-md:px-3.5', asks.has(a.id) && 'border-level-warn/50 text-level-warn')}
+          className={cn('flex max-w-96 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 hover:bg-hover max-md:h-10 max-md:px-3.5', asks.has(a.id) && 'border-level-warn/50 text-level-warn')}
         >
           <State agent={a} asks={asks.has(a.id)} />
           <span className={cn('truncate', doing?.has(a.id) && 'shrink-0 max-w-56')}>{a.name}</span>

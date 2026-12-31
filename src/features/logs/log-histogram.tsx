@@ -53,7 +53,7 @@ function IncidentList({ bands, incidents, onPick }: { bands: LogIncidentBand[]; 
                   setOpen(false)
                   onPick(i)
                 }}
-                className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:bg-muted"
+                className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:bg-hover"
               >
                 <span className="flex w-full items-center gap-2">
                   <span className={cn('size-1.5 shrink-0 rounded-full', i.severity === 'critical' ? 'bg-level-error' : 'bg-level-warn')} aria-hidden />

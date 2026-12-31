@@ -48,6 +48,8 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-canvas: var(--canvas);
   --color-surface-2: var(--surface-2);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-claude: var(--claude);
@@ -94,6 +96,9 @@
   --brand-hover: #3f6600;
   --claude: #d97757;
   --surface-2: #f1f3ef;
+  /* what is pointed at and what is pressed: on top of whatever is behind it, so that it shows on every surface */
+  --hover: rgb(15 18 14 / 0.07);
+  --press: rgb(15 18 14 / 0.13);
   --gpu: #4f7d00;
   --cpu: #0f9488;
   --memory: #7c3aed;
@@ -148,6 +153,8 @@
   --brand-hover: #8cd600;
   --claude: #d97757;
   --surface-2: #171a17;
+  --hover: rgb(237 238 236 / 0.09);
+  --press: rgb(237 238 236 / 0.16);
   --gpu: #76b900;
   --cpu: #2dd4bf;
   --memory: #a78bfa;
@@ -193,6 +200,9 @@
   }
   body {
     @apply bg-canvas text-foreground font-sans antialiased;
+  }
+  :is(button, [role='button'], label[for], summary):not(:disabled, [aria-disabled='true']) {
+    cursor: pointer;
   }
 }
 

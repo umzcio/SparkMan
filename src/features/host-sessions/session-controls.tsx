@@ -15,10 +15,10 @@ import { useProvider } from './providers'
 import { Ring } from './ring'
 
 /** One of the small buttons in the row below the message box. */
-export const barButton = 'inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors max-md:h-11 duration-150 outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60'
+export const barButton = 'inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors max-md:h-11 duration-150 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60'
 
 /** The same for a list to choose from. */
-export const barSelect = 'border-0 bg-transparent px-2 text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[size=sm]:h-8 max-md:data-[size=sm]:h-11 data-[size=sm]:rounded-lg dark:bg-transparent dark:hover:bg-muted/60'
+export const barSelect = 'border-0 bg-transparent px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground data-[size=sm]:h-8 max-md:data-[size=sm]:h-11 data-[size=sm]:rounded-lg dark:bg-transparent dark:hover:bg-hover'
 
 const same = (a: ModelOption, b: ModelOption) => a.resolved !== undefined && a.resolved === b.resolved
 

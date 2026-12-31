@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { formatBytes } from '@/lib/format'
+import type { Downloaded } from '@/notices/here'
 
 /** What is being downloaded, by its address, and what just was: until then, more clicks on it are the same one. */
 const now = new Map<string, 'going' | 'done'>()
@@ -22,7 +23,11 @@ export const useDownload = (url: string) => useSyncExternalStore(subscribe, () =
 /** Larger ones are the browser's: here, all of it would have to fit in the page first. */
 const MOST_HERE = 200e6
 
-function save(href: string, name: string) {
+/** the messages about what the browser saves, by the address it saves it from */
+const messages = new Map<string, string>()
+
+function save(href: string, name: string, message: string) {
+  messages.set(new URL(href, location.href).href, message)
   const a = document.createElement('a')
   a.href = href
   a.download = name
@@ -32,19 +37,33 @@ function save(href: string, name: string) {
 /** An iPhone only takes a file from its own address. */
 const isPhone = () => 'standalone' in navigator
 
+/** In the Mac app, once a file is in its folder: a way to it. */
+export function downloaded({ id, name, from, opens }: Downloaded) {
+  const app = window.webkit?.messageHandlers?.download
+  if (!app) return
+  const does = (label: string, act: 'open' | 'show') => ({
+    label,
+    onClick: () => void app.postMessage({ id, act }).catch((e: unknown) => toast.error(e instanceof Error ? e.message : String(e))),
+  })
+  const show = does('Show in Finder', 'show')
+  toast.success(`Downloaded ${name}`, { id: messages.get(from) ?? `downloaded ${id}`, duration: 10_000, ...(opens ? { action: does('Open', 'open'), cancel: show } : { action: show, cancel: undefined }) })
+  messages.delete(from)
+}
+
 /** Downloads a file and says how far it is, and when it is there. */
 export async function download(url: string, name: string): Promise<void> {
   if (now.has(url)) return
   is(url, 'going')
   const id = `download ${url}`
   const byBrowser = () => {
-    save(url, name)
+    save(url, name, id)
     toast.success(`Download of ${name} started`, { id, description: undefined })
   }
   try {
     if (isPhone()) byBrowser()
     else {
-      toast.loading(`Downloading ${name}`, { id })
+      // not with the buttons of the time before
+      toast.loading(`Downloading ${name}`, { id, description: undefined, action: undefined, cancel: undefined, duration: undefined })
       const stop = new AbortController()
       const r = await fetch(url, { signal: stop.signal })
       if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `SparkMan answered ${r.status}.`)
@@ -65,7 +84,7 @@ export async function download(url: string, name: string): Promise<void> {
           toast.loading(`Downloading ${name}`, { id, description: `${Math.min(100, Math.floor((100 * got) / size))}% of ${formatBytes(size)}` })
         }
         const made = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }))
-        save(made, name)
+        save(made, name, id)
         setTimeout(() => URL.revokeObjectURL(made), 60_000)
         toast.success(`Downloaded ${name}`, { id, description: formatBytes(got) })
       }

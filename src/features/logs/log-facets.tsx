@@ -54,7 +54,7 @@ export function LogFacets({ input, live, query, onQuery }: { input: LogQueryInpu
                         title={`Show only ${key}:${v.value} (Shift-click to hide it)`}
                         onClick={(e) => onQuery(toggleLogFilter(query, key, v.value, e.shiftKey || e.altKey))}
                         className={cn(
-                          'relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 py-1 text-left pointer-coarse:py-2 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50',
+                          'relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 py-1 text-left pointer-coarse:py-2 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50',
                           state === 'include' && 'bg-brand/10 text-foreground',
                         )}
                       >

@@ -166,7 +166,7 @@ function Logins({ agent, profiles, profile, model, onPick }: { agent: Agent; pro
                 aria-label={p.name}
                 title={[profilePlan(p), p.email].filter(Boolean).join('\n')}
                 onClick={() => onPick(p.name)}
-                className={cn(pill, 'transition-colors duration-150 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring', on && 'border-brand/60 bg-brand/12 hover:bg-brand/12')}
+                className={cn(pill, 'transition-colors duration-150 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring', on && 'border-brand/60 bg-brand/12 hover:bg-brand/12')}
               >
                 <span className="font-medium text-foreground">{p.name}</span>
                 {limit && <LimitText limit={limit} className="max-sm:hidden" />}

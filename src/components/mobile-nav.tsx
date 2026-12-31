@@ -44,7 +44,7 @@ export function MobileMenu({ className }: { className?: string }) {
                       aria-current={active ? 'page' : undefined}
                       className={cn(
                         'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors duration-150',
-                        active ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                        active ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-hover/60 hover:text-foreground',
                       )}
                     >
                       <item.icon className={cn('size-4', active && 'text-brand')} />

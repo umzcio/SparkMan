@@ -33,7 +33,7 @@ export function SavedSearches({ query, range, onApply, compact = false }: { quer
         ) : (
           <ul>
             {list.map((s) => (
-              <li key={s.id} className="group flex items-center rounded-md hover:bg-muted">
+              <li key={s.id} className="group flex items-center rounded-md hover:bg-hover">
                 <button
                   type="button"
                   data-testid="saved-item"

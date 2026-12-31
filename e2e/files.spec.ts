@@ -138,3 +138,57 @@ test('a download says how far it is, and clicks on it meanwhile are the same one
   await expect(viewer.getByRole('link', { name: 'Download', exact: true })).toBeVisible()
   expect(consoleErrors.splice(0)).toEqual([expect.stringContaining('404')])
 })
+
+test('in the Mac app a downloaded file can be opened, or shown in Finder', async ({ page }) => {
+  await page.addInitScript(() => {
+    const asked: unknown[] = []
+    const download = {
+      postMessage: (to: { act: string }) => {
+        asked.push(to)
+        return to.act === 'open' ? Promise.resolve() : Promise.reject(new Error('report.md isn’t in the Downloads folder anymore.'))
+      },
+    }
+    Object.assign(window, { sparkmanApp: { notices: true }, webkit: { messageHandlers: { download } }, asked })
+  })
+  const { answer, viewer } = await report(page)
+  const tell = (file: object) => page.evaluate((f) => (window as unknown as { sparkman: { downloaded: (f: object) => void } }).sparkman.downloaded(f), file)
+  const asked = () => page.evaluate(() => (window as unknown as { asked: unknown[] }).asked)
+  await answer.getByRole('link', { name: 'report.md' }).click()
+  const [file] = await Promise.all([page.waitForEvent('download'), viewer.getByRole('link', { name: 'Download' }).click()])
+  const message = page.locator('[data-sonner-toast]').filter({ hasText: 'Downloaded report' })
+  await expect(message).toBeVisible()
+  await expect(message.getByRole('button')).toHaveCount(0)
+  await tell({ id: 'a', name: 'report 2.md', from: file.url(), opens: true })
+  // the same message, with what the file is called now
+  await expect(message).toHaveCount(1)
+  await expect(message).toContainText('Downloaded report 2.md')
+  await expect(message.getByRole('button')).toHaveText(['Show in Finder', 'Open'])
+  await message.getByRole('button', { name: 'Open' }).click()
+  await expect(message).toHaveCount(0)
+  expect(await asked()).toEqual([{ id: 'a', act: 'open' }])
+  // the file that is open stays open
+  await expect(viewer).toBeVisible()
+
+  // what would run is only shown; and the app says when it can't
+  await tell({ id: 'b', name: 'setup.sh', from: 'https://example.com/setup.sh', opens: false })
+  const other = page.locator('[data-sonner-toast]').filter({ hasText: 'Downloaded setup.sh' })
+  await expect(other.getByRole('button')).toHaveText(['Show in Finder'])
+  await other.getByRole('button').click()
+  await expect(page.getByText('report.md isn’t in the Downloads folder anymore.')).toBeVisible()
+  expect(await asked()).toEqual([{ id: 'a', act: 'open' }, { id: 'b', act: 'show' }])
+})
+
+test('a button in the viewer shows that it is pointed at, and that it is pressed', async ({ page }) => {
+  const { answer, viewer } = await report(page)
+  await answer.getByRole('link', { name: 'report.md' }).click()
+  for (const button of [viewer.getByRole('button', { name: 'Copy path' }), viewer.getByRole('link', { name: 'Download' }), viewer.getByRole('button', { name: 'Close' })]) {
+    const color = () => button.evaluate((e) => getComputedStyle(e).backgroundColor)
+    await expect(button).toHaveCSS('cursor', 'pointer')
+    await viewer.getByRole('heading').first().hover()
+    await expect.poll(color).toBe('rgba(0, 0, 0, 0)')
+    await button.hover()
+    await expect.poll(color).toBe('rgba(237, 238, 236, 0.09)')
+  }
+  await page.mouse.down()
+  await expect.poll(() => viewer.getByRole('button', { name: 'Close' }).evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(237, 238, 236, 0.16)')
+})

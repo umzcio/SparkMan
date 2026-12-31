@@ -136,7 +136,7 @@ export function PlanUsage({ providers, owner, className }: { providers: AgentPro
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground tabular-nums max-md:h-11 transition-colors duration-150 hover:bg-secondary aria-expanded:bg-secondary', className)}
+          className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground tabular-nums max-md:h-11 transition-colors duration-150 hover:bg-hover aria-expanded:bg-secondary', className)}
           title={`Plan usage of ${own.provider.name}${own.provider.host ? ` on ${own.provider.host.name}` : ''}`}
           aria-label={fullest && current ? `Plan usage of ${current.profile}: ${Math.round(fullest.utilization)}%, ${nameOf(fullest)}` : 'Plan usage'}
           data-testid="plan-ring"

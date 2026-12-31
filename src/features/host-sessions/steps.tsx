@@ -31,7 +31,7 @@ function ToBackground({ since, onClick }: { since?: number; onClick: () => void 
         onClick()
       }}
       title="Let it run on its own while the conversation goes on"
-      className="enter-fade shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+      className="enter-fade shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground disabled:opacity-50"
     >
       To background
     </button>

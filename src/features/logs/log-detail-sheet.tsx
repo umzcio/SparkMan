@@ -67,10 +67,10 @@ function KvTable({ rows, onFilter }: { rows: KvRow[]; onFilter?: (key: string, v
             </span>
             {r.filter && onFilter && (
               <span className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
-                <button type="button" aria-label={`Filter ${r.filter.key}:${r.filter.value}`} title="Show only this value" className="grid size-5 place-items-center rounded hover:bg-muted" onClick={() => onFilter(r.filter!.key, r.filter!.value, false)}>
+                <button type="button" aria-label={`Filter ${r.filter.key}:${r.filter.value}`} title="Show only this value" className="grid size-5 place-items-center rounded hover:bg-hover" onClick={() => onFilter(r.filter!.key, r.filter!.value, false)}>
                   <Funnel className="size-3" />
                 </button>
-                <button type="button" aria-label={`Hide ${r.filter.key}:${r.filter.value}`} title="Hide this value" className="grid size-5 place-items-center rounded hover:bg-muted" onClick={() => onFilter(r.filter!.key, r.filter!.value, true)}>
+                <button type="button" aria-label={`Hide ${r.filter.key}:${r.filter.value}`} title="Hide this value" className="grid size-5 place-items-center rounded hover:bg-hover" onClick={() => onFilter(r.filter!.key, r.filter!.value, true)}>
                   <FunnelX className="size-3" />
                 </button>
               </span>

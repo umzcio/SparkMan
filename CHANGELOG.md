@@ -31,6 +31,8 @@ match, and the commit is tagged `v<version>`.
   drag into a view or split there is only saved with *Update*; a click on the tab's name goes back. Only sizes are kept by
   themselves. Right-click to rename, move or remove one, drag to reorder them. The tabs are the same on every device; phones
   don't show them. A session in tmux stays in its tab when `/clear` starts another conversation there. API: `GET` and `POST /api/views`, `PUT` and `DELETE /api/views/:id`.
+- SparkCode in the Mac app (2.1.3 or later): the message about a finished download has *Open* and *Show in Finder*. Scripts,
+  apps and anything else that isn't a plain document can only be shown.
 - SparkCode: **shell commands**. A message that begins with `!` runs in the shell of the machine the session is on, in the
   session's folder. What it prints is there while it still runs, with links to click, so that a sign-in that shows a code
   works. It has a *Stop* button, and the agent sees the output once the command is done. In tmux, Claude Code's own shell
@@ -539,6 +541,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Buttons and toggles show when you point at them and when you press them, on every surface. In the dark theme, buttons in
+  dialogs and menus had the color of what was behind them. The pointer is a hand over whatever can be clicked.
+- A message in the corner can be clicked while a dialog is open, and the dialog stays open.
 - SparkCode: text selected in a conversation or a document **pastes cleanly** into Outlook, Word and other programs: without
   the colors of the page, with room between the paragraphs, and with the numbers of lists. *Copy message* does the same.
 - SparkCode: a **download** says how far it is and when it is there, and more clicks on it meanwhile don't download it again.
