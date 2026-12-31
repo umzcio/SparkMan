@@ -624,8 +624,8 @@ export class Terminals {
     return [{ file: `${base}.jsonl` }, ...own]
   }
 
-  /** Allows a command that auto mode refused to be tried again, right away. */
-  retry(id: string, command: string): Promise<void> {
+  /** Allows a command that auto mode refused to be tried again, right away. False when Claude Code doesn't list it. */
+  retry(id: string, command: string): Promise<boolean> {
     return this.inWindow(id, (pane) => pane.retry(command))
   }
 

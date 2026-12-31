@@ -258,7 +258,8 @@ export class FakeTerminals extends Terminals {
     const refuse = (command: string, reason: string, label?: string, agent?: Agent) => {
       const id = `toolu_${count}b${pane.blocked.length}`
       const lines = [call(id, 'Bash', { command, ...(label ? { description: label } : {}) }), { ...back(id, `Permission for this action was denied by the Claude Code auto mode classifier. Reason: [${reason}]. If you have other tasks that don't depend on this action, continue working on those.`, true), toolDenialKind: 'automode-blocked' }]
-      pane.blocked.unshift({ command, reason, label: label ?? 'Run shell command' })
+      // Claude Code doesn't list what a subagent was refused
+      if (!agent) pane.blocked.unshift({ command, reason, label: label ?? 'Run shell command' })
       if (agent) this.agent(t.id, t.cwd, { ...agent, lines })
       else write(...lines)
     }
@@ -333,7 +334,14 @@ export class FakeTerminals extends Terminals {
         busy = true
         status('busy')
         write(images ? { ...said(''), message: { role: 'user', content: [{ type: 'text', text }, ...Array.from({ length: images }, () => ({ type: 'image' }))] } } : said(text))
-        if (/\bask\b/i.test(text)) {
+        const allowed = /^I allow this exact [^]*?```\n([^]*?)\n```/.exec(text)?.[1]
+        if (allowed) {
+          later(() => {
+            const id = `toolu_${count}w`
+            write(call(id, 'Bash', { command: allowed }), back(id, 'done'))
+            later(() => finish('That worked this time.'))
+          })
+        } else if (/\bask\b/i.test(text)) {
           later(() => {
             status('waiting')
             write(words('One question before I start.'), call(`toolu_${count}`, 'AskUserQuestion', { questions: [{ question: 'How much of it should go?', options: [{ label: 'Half' }, { label: 'A third' }] }] }))

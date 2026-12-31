@@ -785,11 +785,13 @@ export function createApp(cfg: AppConfig): Hono<Env> {
         try {
           const call = await blocked.find(id, c.req.param('call'))
           if (!call) return c.json({ error: 'It isn’t blocked any more.' }, 409)
-          if (terminals.startedAt(id) !== null) await terminals.retry(id, call.command)
-          else {
+          if (terminals.startedAt(id) !== null) {
+            // not on Claude Code's own list: somebody's word for it, as it would be typed there
+            if (!(await terminals.retry(id, call.command))) await terminals.send(id, allowText(call), [])
+          } else {
             const session = await current(id)
             if (!session) return c.json({ error: 'Session not found' }, 404)
-            session.send(allowText(call.command))
+            session.send(allowText(call))
           }
           blocked.allowed(id, call)
           return c.json({ ok: true })

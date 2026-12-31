@@ -560,6 +560,9 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: *Allow a retry* did nothing for a command that auto mode had blocked in a subagent, because Claude Code's own
+  list doesn't have those. Claude now gets a message in your name that allows exactly this command. When something is in
+  the way, the reason stands next to the button.
 - Settings on a phone: a long login no longer runs into *Sign out*.
 - A phone no longer rings for an answer in the conversation that is open on it. An iPhone says that its page isn't in use
   until somebody taps it, and SparkMan believed it. It now also tells the host at once when what it hears about is on

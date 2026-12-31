@@ -120,7 +120,10 @@ class LogReader {
     if (results > 0 || d.isMeta || d.isSidechain || this.log.agent) return
     const waited = d.type === 'attachment' && d.attachment?.type === 'queued_command' && d.attachment.commandMode === 'prompt' && (d.attachment.origin?.kind ?? 'human') === 'human'
     const text = d.type === 'user' ? textOf(content) : waited ? textOf(d.attachment?.prompt) : ''
-    if (text && !/^\s*<(?:command-|local-command-|bash-|task-notification|system-reminder)/.test(text)) this.since = Math.max(this.since, at)
+    const word = ALLOWED.exec(text)
+    // allows one of them, and says nothing about the others
+    if (word) this.facts.push({ at, what: 'allowed', commands: [word[1]] })
+    else if (text && !/^\s*<(?:command-|local-command-|bash-|task-notification|system-reminder)/.test(text)) this.since = Math.max(this.since, at)
   }
 }
 
@@ -227,5 +230,9 @@ export class BlockedCalls {
   }
 }
 
-/** What a session without a window is told: a message like any other, so auto mode takes it for what it is. */
-export const allowText = (command: string): string => `I allow this exact command, once:\n\n\`\`\`\n${command}\n\`\`\`\n\nRun it again now, exactly as it is. If auto mode still blocks it, tell me and don't try another way.`
+/** The command in a message of `allowText`. */
+const ALLOWED = /^I allow this exact [^\n]+, once:\n\n```\n([^]*?)\n```\n\n/
+
+/** What a session is told whose own list doesn't have it, or that has no window: a message like any other, so auto mode takes it for what it is. */
+export const allowText = ({ tool, command, agent }: Pick<BlockedCall, 'tool' | 'command' | 'agent'>): string =>
+  `I allow this exact ${tool === 'Bash' ? 'command' : `use of ${tool}`}, once:\n\n\`\`\`\n${command}\n\`\`\`\n\n${agent ? `Auto mode blocked it in your subagent “${agent}”. Run it yourself now` : 'Run it again now'}, exactly as it is. If auto mode still blocks it, tell me and don't try another way.`

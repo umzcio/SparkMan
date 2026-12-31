@@ -271,18 +271,20 @@ describe('Pane', () => {
     it('finds the command in the list, further down, too, and picks nothing else', async () => {
       const { window, pane, allowed } = withList()
       window.box = 'mine'
-      await pane.retry('rm old-12')
+      expect(await pane.retry('rm old-12')).toBe(true)
       expect(allowed).toEqual([[['rm old-12'], true]])
       expect(window.box).toBe('mine')
     })
 
-    it('changes nothing when it isn’t listed any more', async () => {
-      const { pane, allowed } = withList()
-      await expect(pane.retry('rm old-1 other')).rejects.toThrow('doesn’t list it')
+    it('changes nothing when it isn’t listed', async () => {
+      const { window, pane, allowed } = withList()
+      window.box = 'mine'
+      expect(await pane.retry('rm old-1 other')).toBe(false)
       expect(allowed).toEqual([])
       expect((await pane.screen()).ready).toBe(true)
+      expect(window.box).toBe('mine')
       const empty = make()
-      await expect(empty.pane.retry('x')).rejects.toThrow('doesn’t list it')
+      expect(await empty.pane.retry('x')).toBe(false)
       expect((await empty.pane.screen()).ready).toBe(true)
     })
 

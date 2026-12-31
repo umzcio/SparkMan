@@ -1,10 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
 import { ShieldAlert, X } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { isAway, putAway } from '@/host-sessions/blocked-away'
 import type { BlockedCall } from '@/host-sessions/protocol'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { CopyAction } from './copy-action'
 import { useProvider } from './providers'
 import { Chevron, Unfold } from './steps'
@@ -14,7 +14,7 @@ import { When } from './when'
 /** Something auto mode refused, whole, with the way to allow it to be tried again. */
 function Blocked({ call, onRetry, onHide }: { call: BlockedCall; onRetry: () => Promise<unknown>; onHide: () => void }) {
   const { name } = useProvider()
-  const retry = useMutation({ mutationFn: onRetry, onError: (e: Error) => toast.error(e.message) })
+  const retry = useMutation({ mutationFn: onRetry })
   const allowed = call.state === 'allowed'
   return (
     <div className="enter-fade-up group/blocked overflow-hidden rounded-lg border border-level-warn/50 bg-level-warn/10 text-sm md:ml-7" data-testid="blocked-call">
@@ -42,8 +42,8 @@ function Blocked({ call, onRetry, onHide }: { call: BlockedCall; onRetry: () => 
             {retry.isPending ? 'Allowing…' : call.again ? 'Allow another retry' : 'Allow a retry'}
           </Button>
         )}
-        <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
-          {allowed
+        <p className={cn('min-w-0 flex-1 basis-56 text-xs', retry.error ? 'text-level-error' : 'text-muted-foreground')} role={retry.error ? 'alert' : undefined}>
+          {retry.error ? retry.error.message : allowed
             ? `You allowed a retry. Auto mode checks it again when ${name} runs it.`
             : call.again
               ? 'You had allowed it, but auto mode has the last word. To run it yourself, send it with ! in front.'

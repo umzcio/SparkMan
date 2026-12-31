@@ -717,9 +717,10 @@ export class Pane {
 
   /**
    * Allows a command that auto mode refused to be tried again, the way somebody does it in `/permissions`: finds it in
-   * the list there, and closes that with nothing else picked.
+   * the list there, and closes that with nothing else picked. False when the list doesn't have it, as with what a subagent
+   * was refused: nothing was changed then.
    */
-  async retry(command: string): Promise<void> {
+  async retry(command: string): Promise<boolean> {
     const aside = await this.clearBox()
     await this.put('/permissions ')
     if (!(await this.until((s) => s.ready && /^\/permissions(?:\s+\[[^\]]*\])?$/.test(s.draft))).ok) throw new BusyError(`Nothing was changed: ${this.name} has something else in its message box. Look there first.`)
@@ -732,16 +733,27 @@ export class Pane {
       // the end of a long one isn't shown
       return shown !== '' && (shown === wanted || (/…\s*$/.test(s.detail ?? '') && shown.length >= 40 && wanted.startsWith(shown)))
     }
+    const elsePicked = () => new BusyError(`Something else is picked in ${this.name}. Look there first.`)
     let screen = opened
+    let listed = true
     try {
+      // the rows further up may be out of view by the end
+      let picked = false
       while (!isIt(screen)) {
+        picked ||= screen.options.some((o) => o.checked)
         const at = screen.options.findIndex((o) => o.here)
-        if (!screen.tabs?.[0].here || at < 0 || (at === screen.options.length - 1 && !screen.more)) throw new BusyError('Claude Code doesn’t list it as blocked any more.')
+        if (!screen.tabs?.[0].here || at < 0 || (at === screen.options.length - 1 && !screen.more)) {
+          listed = false
+          break
+        }
         screen = await this.press('Down', screen.id)
       }
-      screen = await this.press(RETRY, screen.id)
-      const ticked = screen.options.filter((o) => o.checked)
-      if (ticked.length !== 1 || !ticked[0].here || !ticked[0].retry) throw new BusyError(`Something else is picked in ${this.name}. Look there first.`)
+      if (picked) throw elsePicked()
+      if (listed) {
+        screen = await this.press(RETRY, screen.id)
+        const ticked = screen.options.filter((o) => o.checked)
+        if (ticked.length !== 1 || !ticked[0].here || !ticked[0].retry) throw elsePicked()
+      }
     } catch (err) {
       // Escape carries out what is picked: a tick of ours goes first
       if (screen.options.some((o) => o.here && o.retry)) await this.press(RETRY, screen.id).catch(() => undefined)
@@ -753,6 +765,7 @@ export class Pane {
     if (!closed) throw this.notReady()
     // it would only come back after the next message
     if (aside && after.stashed && !after.draft) await this.key('C-s')
+    return listed
   }
 
   /** Writes into the line a screen has for that, in place of what is in it, and sends it once all of it is there. */

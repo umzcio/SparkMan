@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, BlockedCall } from '../../src/host-sessions/protocol.ts'
-import { BlockedCalls, reasonIn } from './blocked.ts'
+import { allowText, BlockedCalls, reasonIn } from './blocked.ts'
 
 let dir: string
 let clock = 0
@@ -46,6 +46,18 @@ describe('what auto mode refused', () => {
     await w.see([like({ id: '2', state: 'blocked', again: true })])
     expect(await w.calls.find('s', '1')).toBeNull()
     expect(await w.calls.find('s', '2')).toMatchObject({ command: 'push' })
+    w.off()
+  })
+
+  it('takes an allowing message for that one only', async () => {
+    const w = watched(['a.jsonl', said('go') + use('1', 'push') + back('1', true)], ['b.jsonl', use('2', 'rm a\nrm b') + back('2', true), 'Publish'])
+    await w.see([like({ id: '1' }), like({ id: '2' })])
+    const text = allowText((await w.calls.find('s', '2'))!)
+    expect(text).toContain('blocked it in your subagent “Publish”')
+    w.add('a.jsonl', said(text))
+    await w.see([like({ id: '1', state: 'blocked' }), like({ id: '2', state: 'allowed' })])
+    w.add('a.jsonl', use('3', 'rm a\nrm b') + back('3', false))
+    await w.see([like({ id: '1' })])
     w.off()
   })
 

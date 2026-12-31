@@ -19,8 +19,11 @@ test('what auto mode refuses is there as a whole, and can be allowed from the ch
   await expect(page.getByTestId('assistant-message').last()).toContainText('Auto mode blocked two commands')
 
   await restart.getByRole('button', { name: 'Allow a retry' }).click()
+  // a subagent's isn't on Claude Code's list: it is told instead, and the other one stays
+  await expect(page.getByTestId('user-message').last()).toContainText('I allow this exact command, once')
   await expect(page.getByTestId('assistant-message').last()).toContainText('That worked this time.')
   await expect(restart).toHaveCount(0)
+  await expect(cards).toHaveCount(1)
 
   const push = cards.filter({ hasText: 'git push --force' })
   await push.getByRole('button', { name: 'Allow a retry' }).click()
@@ -54,4 +57,18 @@ test('what auto mode refuses is there as a whole, and can be allowed from the ch
   await rows.getByRole('button').first().click()
   await q.getByRole('button', { name: 'Close and approve 1' }).click()
   await expect(q).toHaveCount(0)
+})
+
+test('says on the card itself why a retry can’t be allowed', async ({ page, consoleErrors }) => {
+  await page.goto(`/claude?session=${await inTmux(page, 'publish')}`)
+  const box = page.getByRole('textbox', { name: 'Message Claude' })
+  await box.fill('Publish them, even if it is refused.')
+  await box.press('Enter')
+  await page.getByTestId('blocked-line').click()
+  await page.route('**/blocked/**/retry', (r) => r.fulfill({ status: 409, json: { error: 'Something else is picked in tmux publish. Look there first.' } }))
+  const card = page.getByTestId('blocked-call').first()
+  await card.getByRole('button', { name: 'Allow a retry' }).click()
+  await expect(card.getByRole('alert')).toHaveText('Something else is picked in tmux publish. Look there first.')
+  await expect(card.getByRole('button', { name: 'Allow a retry' })).toBeEnabled()
+  consoleErrors.splice(0)
 })
