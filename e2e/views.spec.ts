@@ -58,17 +58,53 @@ test('saved views are tabs, each a click or a key away', async ({ page }) => {
   await page.keyboard.press('Control+Digit7')
   await expect(panes(page)).toHaveCount(2)
 
-  // another conversation in it: the tab stays as it was saved until somebody says so
-  await row(page, c).getByRole('button', { name: /third tabs disks/ }).first().click()
-  await expect(panes(page).nth(1)).toHaveAttribute('data-pane', c)
+  // one of its conversations is gone to, and the view stays
   const update = page.getByTestId('view-tabs').getByRole('button', { name: 'Update' })
+  await row(page, a).getByRole('button', { name: /first tabs disks/ }).first().click()
+  await expect(panes(page)).toHaveCount(2)
+  await expect(current(page)).toContainText('Two')
+  // another one is on its own, and the view is as it was
+  const d = await session(page, 'fourth tabs disks')
+  const e = await session(page, 'fifth tabs disks')
+  await row(page, d).getByRole('button', { name: /fourth tabs disks/ }).first().click()
+  await expect(panes(page)).toHaveCount(1)
+  await expect(panes(page)).toHaveAttribute('data-pane', d)
+  await expect(current(page)).toHaveCount(0)
+  await expect(update).toHaveCount(0)
+  await row(page, e).getByRole('button', { name: /fifth tabs disks/ }).first().click()
+  await expect(panes(page)).toHaveAttribute('data-pane', e)
+  await page.reload()
+  await expect(panes(page)).toHaveAttribute('data-pane', e)
+  await expect(tabs(page)).toHaveCount(2)
+  await expect(current(page)).toHaveCount(0)
+  await page.keyboard.press('Control+Digit1')
+  await expect(panes(page)).toHaveCount(2)
+  await expect(panes(page).nth(1)).toHaveAttribute('data-pane', b)
+
+  // dragged into it, it is part of it; the tab stays as it was saved until somebody says so
+  const dragIn = async () => {
+    await row(page, c).hover({ position: { x: 60, y: 16 } })
+    const to = (await panes(page).nth(1).boundingBox())!
+    await page.mouse.down()
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
+    await page.mouse.up()
+    await expect(panes(page).nth(1)).toHaveAttribute('data-pane', c)
+  }
+  await dragIn()
   await expect(update).toBeVisible()
   await page.reload()
   await expect(update).toBeVisible()
   await page.keyboard.press('Control+Digit1')
   await expect(panes(page).nth(1)).toHaveAttribute('data-pane', b)
   await expect(update).toHaveCount(0)
-  await row(page, c).getByRole('button', { name: /third tabs disks/ }).first().click()
+  await dragIn()
+  // and from there, too, a click on another one leaves
+  await row(page, d).getByRole('button', { name: /fourth tabs disks/ }).first().click()
+  await expect(panes(page)).toHaveCount(1)
+  await expect(current(page)).toHaveCount(0)
+  await page.keyboard.press('Control+Digit1')
+  await expect(panes(page).nth(1)).toHaveAttribute('data-pane', b)
+  await dragIn()
   await update.click()
   await expect(update).toHaveCount(0)
   await tab(page, 'One').getByRole('button').click()

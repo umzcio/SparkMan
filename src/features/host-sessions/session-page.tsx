@@ -493,8 +493,9 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   /** where the only one that is open puts its buttons */
   const [titleRows, setTitleRows] = useState<Record<number, HTMLElement | null>>({})
 
-  const latest = useRef({ places, onOpen, tree, open, size })
-  latest.current = { places, onOpen, tree, open, size }
+  const inTab = currentTab !== undefined
+  const latest = useRef({ places, onOpen, tree, open, size, inTab })
+  latest.current = { places, onOpen, tree, open, size, inTab }
   /** the layouts before this one */
   const [before, setBefore] = useState<Open[]>([])
   /** Another arrangement of what is open, which can be undone. */
@@ -527,15 +528,20 @@ export function SessionPage({ open, onOpen }: { open: Open; onOpen: OnOpen }) {
   }, [rearrange])
   const dragging = useRef<StartDrag>(null)
   const drag = useCallback<StartDrag>((e, id, title) => dragging.current?.(e, id, title), [])
-  /** in the place of the active one, unless it is open already */
+  /** in the place of the active one, unless it is open already; a saved view stays as it is, and what isn't in it is on its own */
   const onSelect = useCallback((id: string) => {
-    const { places: now, open: was, tree: t, onOpen: go } = latest.current
+    const { places: now, open: was, tree: t, onOpen: go, inTab } = latest.current
     const at = now.shown.find((p) => p.key === now.active)
     setHeld(null)
     if (now.shown.some((p) => p.id === id)) return setPlaces((p) => look(p, id))
     // undoing a layout later doesn't take this one away along with it
     if (now.shown.length > 1) setBefore((all) => [...all, was].slice(-UNDO))
-    go(at ? toOpen(instead(t!, at.id, id)) : { session: id })
+    if (inTab) {
+      leaving.current = JSON.stringify(was)
+      setTab(undefined)
+      setBig(false)
+    }
+    go(at && !inTab ? toOpen(instead(t!, at.id, id)) : { session: id })
   }, [])
   const beside = useCallback((id: string) => {
     setPlaces((p) => look(p, id))

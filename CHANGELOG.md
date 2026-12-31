@@ -27,10 +27,10 @@ match, and the commit is tagged `v<version>`.
 - SparkCode: **saved views** are tabs at the top of the page. `+` saves what is on the screen: the sessions, where they stand
   and how large they are. A click on a tab, or its key, brings all of that back: `⌘1` to `⌘9` in the Mac app, `Ctrl+1` to
   `Ctrl+9` in a browser. A dot says when somebody is needed in a tab, something is new or at work there, and pointing at a
-  tab shows what is in it. A tab stays as it was saved: with something else on the screen it offers *Update*, and a click on
-  its name goes back. Only sizes are kept by themselves. Right-click to rename, move or remove one, drag to reorder them.
-  The tabs are the same on every device; phones don't show them. A session in tmux stays in its tab when `/clear` starts
-  another conversation there. API: `GET` and `POST /api/views`, `PUT` and `DELETE /api/views/:id`.
+  tab shows what is in it. A click on a session that isn't in the view opens that one on its own, outside the tab. What you
+  drag into a view or split there is only saved with *Update*; a click on the tab's name goes back. Only sizes are kept by
+  themselves. Right-click to rename, move or remove one, drag to reorder them. The tabs are the same on every device; phones
+  don't show them. A session in tmux stays in its tab when `/clear` starts another conversation there. API: `GET` and `POST /api/views`, `PUT` and `DELETE /api/views/:id`.
 - SparkCode: **shell commands**. A message that begins with `!` runs in the shell of the machine the session is on, in the
   session's folder. What it prints is there while it still runs, with links to click, so that a sign-in that shows a code
   works. It has a *Stop* button, and the agent sees the output once the command is done. In tmux, Claude Code's own shell
