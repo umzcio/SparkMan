@@ -18,6 +18,7 @@ import { PromptStore } from './host-sessions/prompts.ts'
 import { ViewStore } from './host-sessions/views.ts'
 import { IncidentNotices } from './notices/incidents.ts'
 import { Notices } from './notices/notices.ts'
+import { Push } from './notices/push.ts'
 import { ownSessions, watchTerminals } from './notices/sessions.ts'
 import { NoticeStore } from './notices/store.ts'
 import { createFakeProfiles, createProfiles } from './claude/profiles.ts'
@@ -156,6 +157,8 @@ const insideSdk = () => (JSON.parse(readFileSync(path.resolve('node_modules/@ant
 // what Claude can look up here: the fleet as SparkMan's pages show it, read-only
 const claudeTools = () => (fleet && env.SPARKMAN_CLAUDE_TOOLS !== '0' ? { server: FLEET_SERVER, make: () => fleetServer(fleetView(fleet)), allowed: FLEET_TOOLS } : null)
 const notices = new Notices(new NoticeStore(path.join(dataDir, 'notices.json')))
+// a helper tells SparkMan, which calls the phones; the simulator calls none
+const push = helperSocket ? undefined : new Push(path.join(dataDir, 'push.json'), notices, fake ? { send: async () => ({ status: 201, reason: '' }) } : {})
 const store: SessionStore = new SessionStore({ dir: dataDir, onEvent: ownSessions(notices, (id) => store.activity(id).tasks), queryFn, executable: claudeBin, tools: claudeTools, terminalTools: TERMINAL_SERVER, defaultCwd, defaultMode, allowBypass, profiles: claudeProfiles, model: env.SPARKMAN_CLAUDE_MODEL || undefined })
 const stopWatching = keepApart(store, terminals)
 const terminalNotices = watchTerminals(terminals, notices)
@@ -463,7 +466,7 @@ const installed = new Installed(agentVersions)
 const restarts = new Restarts(fake ? 200 : undefined)
 if (fakePrograms && fakeTerminals) fakeTerminals.installed = () => fakePrograms.now('claude')
 otherHosts?.start()
-const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, prompts: new PromptStore(path.join(dataDir, 'prompts.json')), views: new ViewStore(path.join(dataDir, 'views.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, agentVersions, agentPrograms, installed, restarts, runningVersion: fakePrograms?.running ?? createRunningVersion(), host: { ...(fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost()), build }, fake, ...(fake ? { startShell: fakeShell } : {}), ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
+const app = createApp({ ownPlaces, ...(otherHosts ? { otherHosts } : {}), ...(helperSocket ? { isLoopback: () => true } : {}), fleetMcp, notices, ...(push ? { push } : {}), prompts: new PromptStore(path.join(dataDir, 'prompts.json')), views: new ViewStore(path.join(dataDir, 'views.json')), past: new PastSessions(claudeProfiles), lookups: () => fake || claudeTools() !== null, sandbox: sandboxState, store, claudeProfiles, terminals, terminalLine: terminalNotices.lineOf, claudeModels, ...(codexStore ? { codexStore } : {}), ...(codexWindows ? { codexWindows } : {}), ...(codexElsewhere ? { codexElsewhere } : {}), ...(codexUsage ? { codexPlans: (fresh: boolean) => codexUsage(fresh ? 20_000 : 5 * 60_000) } : {}), ...(codexModels ? { codexModels } : {}), ...(omp ? { omp } : {}), ...(antigravity ? { antigravity } : {}), ...(kimi ? { kimi } : {}), ...(grok ? { grok } : {}), allowedUsers, allowedHosts, allowBypass, defaultCwd, agentVersions, agentPrograms, installed, restarts, runningVersion: fakePrograms?.running ?? createRunningVersion(), host: { ...(fake ? { name: env.SPARKMAN_FAKE_HOST ?? 'home-server', os: env.SPARKMAN_FAKE_HOST ? 'debian' : 'ubuntu' } : thisHost()), build }, fake, ...(fake ? { startShell: fakeShell } : {}), ...(fleet ? { fleet } : {}), ...(gatewayDb ? { gateway: gatewayDb } : {}), ...(auth ? { auth } : {}), staticDir: serveBuild ? path.resolve('dist') : undefined })
 
 const server = helperSocket ? listenOn(helperSocket, app.fetch, env.SPARKMAN_HELPER_OWNER) : serve({ fetch: app.fetch, port, hostname }, (info) => started(`http://${hostname}:${info.port}`))
 if (helperSocket) server.once('listening', () => started(helperSocket))

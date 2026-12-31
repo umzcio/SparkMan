@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { canBeCalled, isPhone, letCall, needsHomeScreen, stopCalls } from './phone'
 
 declare global {
   interface Window {
@@ -23,16 +24,16 @@ export interface Downloaded {
   opens: boolean
 }
 
-/** Whether notifications show up here. `app`: the Mac app takes care of them; `blocked`: the browser was told not to show any. */
-export type Here = 'app' | 'unsupported' | 'blocked' | 'off' | 'on'
+/** Whether notifications show up here. `app`: the Mac app takes care of them; `home-screen`: only once SparkMan is there; `blocked`: the browser was told not to show any. */
+export type Here = 'app' | 'unsupported' | 'home-screen' | 'blocked' | 'off' | 'on'
 
 const KEY = 'sparkman.notices'
 const CHANGED = 'sparkman:notices'
 
 export function noticesHere(): Here {
   if (window.sparkmanApp?.notices) return 'app'
-  // phones and tablets stop a page as soon as it is in the background
-  if (!('Notification' in window) || !window.isSecureContext || window.matchMedia('(pointer: coarse)').matches) return 'unsupported'
+  if (needsHomeScreen()) return 'home-screen'
+  if (!('Notification' in window) || !window.isSecureContext || (isPhone() && !canBeCalled())) return 'unsupported'
   if (Notification.permission === 'denied') return 'blocked'
   try {
     return Notification.permission === 'granted' && localStorage.getItem(KEY) === 'on' ? 'on' : 'off'
@@ -41,9 +42,10 @@ export function noticesHere(): Here {
   }
 }
 
-/** Switches them on or off in this browser, which asks for permission the first time. */
+/** Switches them on or off in this browser, which asks for permission the first time. A phone also has to let the host call it, which can fail. */
 export async function setNoticesHere(on: boolean): Promise<Here> {
   if (on && Notification.permission === 'default') await Notification.requestPermission()
+  if (isPhone() && Notification.permission === 'granted') await (on ? letCall() : stopCalls())
   try {
     if (on && Notification.permission === 'granted') localStorage.setItem(KEY, 'on')
     else localStorage.removeItem(KEY)

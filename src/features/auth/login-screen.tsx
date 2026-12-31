@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { forgetDrafts } from '@/host-sessions/drafts'
 import { forgetViews } from '@/host-sessions/last-view'
+import { stopCalls } from '@/notices/phone'
 
 /** Shown instead of the app when the host has sign-in on and there is no session. */
 export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
@@ -81,6 +82,8 @@ export async function getSession(): Promise<SessionInfo> {
 }
 
 export async function signOut(): Promise<void> {
+  // this phone isn't told what goes on any more
+  await stopCalls().catch(() => undefined)
   await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => undefined)
   forgetDrafts(Infinity)
   forgetViews()

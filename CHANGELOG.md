@@ -31,6 +31,11 @@ match, and the commit is tagged `v<version>`.
   drag into a view or split there is only saved with *Update*; a click on the tab's name goes back. Only sizes are kept by
   themselves. Right-click to rename, move or remove one, drag to reorder them. The tabs are the same on every device; phones
   don't show them. A session in tmux stays in its tab when `/clear` starts another conversation there. API: `GET` and `POST /api/views`, `PUT` and `DELETE /api/views/:id`.
+- **Notifications on phones and tablets**, also while SparkMan is closed there. On an iPhone, put SparkMan on the Home Screen
+  first (Safari > Share > Add to Home Screen), open it from there, and switch them on under Settings > Notifications. They go
+  through Apple's, Google's or Mozilla's push service, so the host needs a way to the internet; what they say is encrypted
+  for the phone. A phone doesn't ring for a conversation somebody is reading elsewhere. New: `push.json` in the data folder;
+  API: `GET`, `POST` and `DELETE /api/notices/push`.
 - SparkCode in the Mac app (2.1.3 or later): the message about a finished download has *Open* and *Show in Finder*. Scripts,
   apps and anything else that isn't a plain document can only be shown.
 - SparkCode: **shell commands**. A message that begins with `!` runs in the shell of the machine the session is on, in the

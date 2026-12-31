@@ -5,6 +5,7 @@ import { idOn, whereIs } from '@/host-sessions/on-host'
 import { useHosts } from '@/host-sessions/use-hosts'
 import { noticesApi } from '@/notices/api'
 import { setNoticesHere, useNoticesHere, type Here } from '@/notices/here'
+import { isPhone } from '@/notices/phone'
 import type { NOTICE_SWITCHES } from '@/notices/protocol'
 import { useNoticeSettings } from '@/notices/use-notice-settings'
 import { QueryState } from '@/components/query-state'
@@ -21,8 +22,10 @@ const HERE: Record<Here, string> = {
   on: 'They arrive while SparkMan is open in a tab, also in the background.',
   off: 'They arrive while SparkMan is open in a tab, also in the background.',
   blocked: 'This browser was told not to show any from SparkMan. Allow them in its settings for this site first.',
-  unsupported: 'Not on this device: phones and tablets stop a page as soon as it’s in the background, and some browsers have none.',
+  'home-screen': 'An iPhone or iPad only shows them for apps on its Home Screen. In Safari, tap Share, then Add to Home Screen. Open SparkMan from there and switch them on here.',
+  unsupported: 'This browser has no notifications.',
 }
+const ON_PHONE = 'They arrive also while SparkMan is closed. What they say is encrypted on the way, and only this phone can read it. One about a conversation somebody is reading elsewhere stays away.'
 
 const SWITCHES: Array<{ key: (typeof NOTICE_SWITCHES)[number]; label: string; hint: string }> = [
   { key: 'answer', label: 'An answer to you', hint: 'Claude, Codex, omp, Antigravity, Kimi or Grok answered your message, and once more when everything it started for that is done. What it does by itself stays silent.' },
@@ -61,18 +64,19 @@ export function Notifications() {
   const here = useNoticesHere()
   const { settings, change } = useNoticeSettings()
   const test = useMutation({ mutationFn: noticesApi.test, onError })
+  const phone = isPhone()
   return (
     <>
       <Group title="Here">
-        <Row label={here === 'app' ? 'Notifications in this app' : 'Notifications in this browser'} htmlFor="notices-here" hint={HERE[here]}>
+        <Row label={here === 'app' ? 'Notifications in this app' : phone ? 'Notifications on this phone' : 'Notifications in this browser'} htmlFor="notices-here" hint={phone && (here === 'on' || here === 'off') ? ON_PHONE : HERE[here]}>
           {here === 'app' ? (
             <Badge variant="outline" className="border-brand/40 text-brand">from the app</Badge>
           ) : (
-            <Switch id="notices-here" checked={here === 'on'} disabled={here === 'blocked' || here === 'unsupported'} onCheckedChange={(on) => void setNoticesHere(on)} />
+            <Switch id="notices-here" checked={here === 'on'} disabled={here === 'blocked' || here === 'unsupported' || here === 'home-screen'} onCheckedChange={(on) => void setNoticesHere(on).catch(onError)} />
           )}
         </Row>
         {(here === 'on' || here === 'app') && (
-          <Row label="Try it" hint="Goes to every app and browser that has them on.">
+          <Row label="Try it" hint="Goes to every app, browser and phone that has them on.">
             <Button size="sm" variant="outline" onClick={() => test.mutate()} disabled={test.isPending}>
               Send a test
             </Button>

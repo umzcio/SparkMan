@@ -92,6 +92,8 @@ import { reopenIn, Restarts, type Installed, type Restart } from './host-session
 import { promptError, type PromptStore } from './host-sessions/prompts.ts'
 import { viewError, type ViewStore } from './host-sessions/views.ts'
 import type { Notices } from './notices/notices.ts'
+import type { Push } from './notices/push.ts'
+import { mountPush, noteSeen } from './notices/push-routes.ts'
 import { mountNotices } from './notices/routes.ts'
 import { ShellRuns, type StartShell } from './host-sessions/shell.ts'
 import { ForkError, type SessionStore } from './host-sessions/store.ts'
@@ -139,6 +141,8 @@ export interface AppConfig {
   views?: ViewStore
   /** what somebody who isn't looking is told */
   notices?: Notices
+  /** calls the phones */
+  push?: Push
   /** SparkMan's own folders and files, which hold logins: only Markdown in them is shown to anybody */
   ownPlaces?: string[]
   /** sessions that ended, from Claude Code's history */
@@ -344,6 +348,8 @@ export function createApp(cfg: AppConfig): Hono<Env> {
     }
     await next()
   })
+
+  if (cfg.push) app.use('/api/*', noteSeen(cfg.push))
 
   if (cfg.auth) {
     const auth = cfg.auth
@@ -1352,6 +1358,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   if (cfg.prompts) mountSaved('/api/prompts', cfg.prompts, promptError, 'That prompt is gone.')
   if (cfg.views) mountSaved('/api/views', cfg.views, viewError, 'That view is gone.')
   if (cfg.notices) mountNotices(app, cfg.notices)
+  if (cfg.push) mountPush(app, cfg.push)
   if (cfg.fleet) mountFleet(app, cfg.fleet, cfg.gateway)
   // no fleet on this host (dev, e2e): the UI asks once at startup and stays on the simulator
   else app.get('/api/fleet/health', (c) => c.json({ ok: true, live: [] }))

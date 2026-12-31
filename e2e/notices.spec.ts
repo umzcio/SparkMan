@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from '@playwright/test'
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 
 /** A browser that says yes when it is asked, and only remembers what it would show. */
@@ -88,7 +88,7 @@ test('an answer calls somebody who isn’t looking, a click leads to it, and a s
   await expect(other.getByText('Silent conversations')).toHaveCount(0)
 })
 
-test('what rings is the same on every device, and a phone says why it can’t', async ({ page, browser }) => {
+test('what rings is the same on every device', async ({ page, browser }) => {
   await page.goto('/settings?section=notifications')
   const warnings = page.getByRole('switch', { name: 'Warnings' })
   await expect(warnings).not.toBeChecked()
@@ -98,8 +98,6 @@ test('what rings is the same on every device, and a phone says why it can’t', 
   const other = await phone.newPage()
   await other.goto('/settings?section=notifications')
   await expect(other.getByRole('switch', { name: 'Warnings' })).toBeChecked()
-  await expect(other.getByRole('switch', { name: 'Notifications in this browser' })).toBeDisabled()
-  await expect(other.getByText('phones and tablets stop a page')).toBeVisible()
   await phone.close()
   await warnings.click()
   await expect(warnings).not.toBeChecked()
@@ -137,4 +135,98 @@ test('of two conversations side by side, neither calls somebody who looks at the
   await expect(page.locator('[data-testid=pane][data-place="1"]')).toBeHidden()
   await say(page, b, 'and now, almost full?')
   await expect.poll(() => shownFor(page, b)).toHaveLength(1)
+})
+
+/** A phone that lets itself be called; its keys are real, and nobody calls the address. */
+async function phone(browser: Browser, { apple }: { apple?: 'safari' | 'home-screen' } = {}) {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, permissions: ['notifications'] })
+  await context.addInitScript((standalone) => {
+    if (standalone !== null) Object.defineProperty(navigator, 'standalone', { value: standalone })
+    const name = 'test.subscription'
+    const kept = () => {
+      const s = JSON.parse(localStorage.getItem(name) ?? 'null') as { endpoint: string; keys: object; key: number[] } | null
+      return s && { endpoint: s.endpoint, options: { applicationServerKey: new Uint8Array(s.key).buffer }, toJSON: () => ({ endpoint: s.endpoint, expirationTime: null, keys: s.keys }), unsubscribe: async () => (localStorage.removeItem(name), true) }
+    }
+    PushManager.prototype.getSubscription = async () => kept() as unknown as PushSubscription
+    PushManager.prototype.subscribe = async (o) => {
+      const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair
+      const text = (b: ArrayBuffer | Uint8Array<ArrayBuffer>) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+      const keys = { p256dh: text(await crypto.subtle.exportKey('raw', pair.publicKey)), auth: text(crypto.getRandomValues(new Uint8Array(16))) }
+      localStorage.setItem(name, JSON.stringify({ endpoint: `https://web.push.apple.com/${crypto.randomUUID()}`, keys, key: [...(o!.applicationServerKey as Uint8Array)] }))
+      return kept() as unknown as PushSubscription
+    }
+  }, apple === undefined ? null : apple === 'home-screen')
+  return context
+}
+
+test('a phone lets the host call it, shows what it is told, and goes where that leads', async ({ baseURL }) => {
+  // the smaller Chromium the other tests run in never allows notifications
+  const browser = await chromium.launch({ channel: 'chromium' })
+  const context = await phone(browser, { apple: 'home-screen' })
+  const page = await context.newPage()
+  const calls: Array<{ method: string; status: number; body: string | null }> = []
+  page.on('response', (r) => {
+    if (new URL(r.url()).pathname === '/api/notices/push') calls.push({ method: r.request().method(), status: r.status(), body: r.request().postData() })
+  })
+  await page.goto(`${baseURL}/settings?section=notifications`)
+  const here = page.getByRole('switch', { name: 'Notifications on this phone' })
+  await expect(here).not.toBeChecked()
+  await expect(page.getByText('They arrive also while SparkMan is closed.')).toBeVisible()
+  await here.click()
+  await expect(here).toBeChecked()
+  await expect.poll(() => calls.filter((c) => c.method === 'POST').map((c) => c.status)).toContain(200)
+  const address = (JSON.parse(calls.find((c) => c.method === 'POST')!.body!) as { endpoint: string }).endpoint
+
+  // each time it is opened it says again where it can be called: at the same address
+  calls.length = 0
+  await page.reload()
+  await expect(here).toBeChecked()
+  await expect.poll(() => calls.filter((c) => c.method === 'POST').map((c) => (JSON.parse(c.body!) as { endpoint: string }).endpoint)).toEqual([address])
+
+  // the worker shows what comes in
+  const cdp = await context.newCDPSession(page)
+  let registrationId = ''
+  cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => (registrationId = registrations[0]?.registrationId ?? registrationId))
+  await cdp.send('ServiceWorker.enable')
+  await expect.poll(() => registrationId).not.toBe('')
+  const deliver = (what: object) => cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId, data: JSON.stringify(what) })
+  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, path: (n.data as { path: string }).path })))
+  await deliver({ title: 'Disks answered', body: 'One.', path: '/sparkcode?session=a', about: 'session:a' })
+  await expect.poll(shown).toEqual([{ title: 'Disks answered', body: 'One.', tag: 'session:a', path: '/sparkcode?session=a' }])
+  await deliver({ title: 'Disks answered', body: 'Two.', path: '/sparkcode?session=a', about: 'session:a', quiet: true })
+  await expect.poll(async () => (await shown()).map((n) => n.body)).toEqual(['Two.'])
+
+  // a tap: the page goes there itself
+  await page.evaluate(() => ((window as unknown as { old: boolean }).old = true))
+  await context.serviceWorkers()[0].evaluate(async () => {
+    const sw = self as unknown as { registration: ServiceWorkerRegistration; dispatchEvent: (e: Event) => void }
+    const [n] = await sw.registration.getNotifications()
+    Object.assign(n.data as object, { path: '/alerts' })
+    sw.dispatchEvent(new (self as unknown as { NotificationEvent: new (type: string, o: object) => Event }).NotificationEvent('notificationclick', { notification: n }))
+  })
+  await expect(page).toHaveURL(/\/alerts$/)
+  expect(await page.evaluate(() => (window as unknown as { old?: boolean }).old)).toBe(true)
+  expect(await shown()).toEqual([])
+
+  await page.goto(`${baseURL}/settings?section=notifications`)
+  calls.length = 0
+  await here.click()
+  await expect(here).not.toBeChecked()
+  expect(calls.filter((c) => c.method === 'DELETE')).toEqual([{ method: 'DELETE', status: 200, body: JSON.stringify({ endpoint: address }) }])
+  await browser.close()
+})
+
+test('an iPhone says what to do first in Safari, and SparkMan can be put on the Home Screen', async ({ browser, request }) => {
+  const context = await phone(browser, { apple: 'safari' })
+  const page = await context.newPage()
+  await page.goto('/settings?section=notifications')
+  await expect(page.getByText('tap Share, then Add to Home Screen')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Notifications on this phone' })).toBeDisabled()
+  const href = await page.locator('link[rel=manifest]').getAttribute('href')
+  const res = await request.get(href!)
+  expect(res.headers()['content-type']).toContain('application/manifest+json')
+  const manifest = (await res.json()) as { display: string; icons: Array<{ src: string }> }
+  expect(manifest.display).toBe('standalone')
+  for (const { src } of manifest.icons) expect((await request.get(src)).headers()['content-type']).toBe('image/png')
+  await context.close()
 })

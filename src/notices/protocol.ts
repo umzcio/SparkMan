@@ -40,3 +40,9 @@ export const MAX_MUTED = 200
 
 /** What a notice about a conversation is about. */
 export const aboutSession = (id: string): string => `session:${id}`
+
+/** Where a phone can be called, and the keys for what only it can read: a browser's push subscription. */
+export interface PushTo {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+}

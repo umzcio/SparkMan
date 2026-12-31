@@ -5,6 +5,7 @@ import { pageOf } from '@/host-sessions/old-pages'
 import { onScreen } from '@/host-sessions/on-screen'
 import { useNoticesHere } from './here'
 import { listen, shows } from './listen'
+import { answerCalls, isPhone } from './phone'
 
 /** Lets SparkMan call somebody who isn't looking: through this browser, or through the Mac app the page is in. */
 export function useNotices(): void {
@@ -20,6 +21,6 @@ export function useNotices(): void {
       else void router.navigate({ href: path })
     }
     window.sparkman = { open, shows, downloaded }
-    if (here === 'on') return listen(open)
+    if (here === 'on') return isPhone() ? answerCalls(open) : listen(open)
   }, [router, here])
 }
