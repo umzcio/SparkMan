@@ -108,7 +108,7 @@ export function HostsButton({ machines, agents, className }: { machines: Machine
             )
           })}
         </ul>
-        <Link to="/settings" search={{ section: 'hosts' }} className="mt-1 flex items-center justify-between rounded-lg border-t px-2 py-2 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Link to="/settings" search={{ section: 'sparkcode' }} className="mt-1 flex items-center justify-between rounded-lg border-t px-2 py-2 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           Versions and updates
           <ChevronRight className="size-3.5" />
         </Link>

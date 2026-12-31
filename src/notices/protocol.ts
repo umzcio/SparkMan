@@ -46,3 +46,14 @@ export interface PushTo {
   endpoint: string
   keys: { p256dh: string; auth: string }
 }
+
+/** A phone that is called, as Settings lists it. Its address stays on the host: that is all it takes to call it. */
+export interface Phone {
+  id: string
+  name: string
+  /** when it was switched on there; null for one from before 12/2026 */
+  added: number | null
+}
+
+/** What a phone sends to be called. `again`: it was switched on there before, and only says so again. */
+export type PhoneSignUp = PushTo & { name?: string; again?: boolean }

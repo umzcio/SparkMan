@@ -19,7 +19,7 @@ export const METHOD_AREAS: Record<keyof SparkManClient, FleetArea | null> = {
   listActivity: 'nodes',
   listDeployments: 'deployments', getDeploymentHistory: 'deployments', stopDeployment: 'deployments', listDeploymentUse: 'deployments',
   listLaunchers: 'deployments', createLauncher: 'deployments', updateLauncher: 'deployments', deleteLauncher: 'deployments', startLauncher: 'deployments', archiveLauncher: 'deployments', rotateLauncherKey: 'deployments', getLauncherLog: 'deployments', deployLauncherModel: 'deployments', listLibrary: 'deployments',
-  getGatewayInfo: 'gateway', getGatewaySeries: 'gateway', listRoutes: 'gateway',
+  getGatewayInfo: 'gateway', setKeepDays: 'gateway', getGatewaySeries: 'gateway', listRoutes: 'gateway',
   getUsage: 'usage',
   listKeys: 'keys', createKey: 'keys', updateKey: 'keys', revokeKey: 'keys',
   queryLogs: 'logs', queryLogFacets: 'logs', queryLogPatterns: 'logs', getLogFields: 'logs', listSavedLogSearches: 'logs', setSavedLogSearches: 'logs',
@@ -331,6 +331,10 @@ export class LiveClient implements SparkManClient {
 
   getGatewayInfo(): Promise<GatewayInfo> {
     return call('GET', '/api/fleet/gateway/info')
+  }
+
+  async setKeepDays(days: number): Promise<void> {
+    await call('PUT', '/api/fleet/gateway/keep', { days })
   }
 
   getGatewaySeries(range: TimeRange): Promise<GatewayPoint[]> {

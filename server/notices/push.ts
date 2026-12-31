@@ -1,7 +1,7 @@
 import { createCipheriv, createECDH, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, hkdfSync, randomBytes, sign, type ECDH, type JsonWebKey, type KeyObject } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { Notice, PushTo } from '../../src/notices/protocol.ts'
+import type { Notice, Phone, PushTo } from '../../src/notices/protocol.ts'
 import type { NoticeEvent, Notices } from './notices.ts'
 
 /** somebody who is looking at it, or answers at once, doesn't need their phone to ring */
@@ -12,15 +12,24 @@ const AGAIN_MS = [15_000, 120_000]
 const KEEP_S = 24 * 3600
 const TOKEN_S = 12 * 3600
 const MOST = 20
+const NAME = 40
 /** the services that call phones and browsers: whoever may use the page can't have the host call anything else */
 const SERVICES = ['push.apple.com', 'fcm.googleapis.com', 'push.services.mozilla.com']
 
 type Send = (url: string, headers: Record<string, string>, body: Buffer) => Promise<{ status: number; reason: string }>
 
+type Known = PushTo & { name?: string; added?: number }
+
 interface Saved {
   key: JsonWebKey
-  phones: PushTo[]
+  phones: Known[]
+  /** taken off the list in Settings: they stay off until somebody switches them on again on the phone itself */
+  removed?: string[]
 }
+
+/** A phone without its address: that is all it takes to call it. */
+const idOf = (endpoint: string) => createHash('sha256').update(endpoint).digest('base64url').slice(0, 22)
+const nameIn = (name: unknown) => (typeof name === 'string' && name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME)) || undefined
 
 const from64 = (s: string) => Buffer.from(s, 'base64url')
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -88,13 +97,38 @@ export class Push {
     notices.subscribe((e) => this.hear(e))
   }
 
-  add({ endpoint, keys: { p256dh, auth } }: PushTo): void {
-    this.saved.phones = [...this.saved.phones.filter((p) => p.endpoint !== endpoint), { endpoint, keys: { p256dh, auth } }].slice(-MOST)
-    this.write()
+  list(): Phone[] {
+    return this.saved.phones.map(({ endpoint, name, added }) => ({ id: idOf(endpoint), name: name ?? 'Phone', added: added ?? null }))
   }
 
+  /** False when it only says again that it is there, and was removed in Settings meanwhile. */
+  add({ endpoint, keys: { p256dh, auth } }: PushTo, { name, again = false }: { name?: unknown; again?: boolean } = {}): boolean {
+    const id = idOf(endpoint)
+    const removed = this.saved.removed ?? []
+    if (again && removed.includes(id)) return false
+    const at = this.saved.phones.findIndex((p) => p.endpoint === endpoint)
+    const was = this.saved.phones[at]
+    const now: Known = { endpoint, keys: { p256dh, auth }, name: nameIn(name) ?? was?.name, added: was ? was.added : Date.now() }
+    this.saved.phones = was ? this.saved.phones.with(at, now) : [...this.saved.phones, now].slice(-MOST)
+    this.saved.removed = removed.filter((r) => r !== id)
+    this.write()
+    return true
+  }
+
+  /** It was switched off on the phone, or its service says that it's gone. */
   remove(endpoint: string): void {
-    const left = this.saved.phones.filter((p) => p.endpoint !== endpoint)
+    this.drop((p) => p.endpoint === endpoint)
+  }
+
+  /** Somebody took it off the list, on whatever device. */
+  forget(id: string): void {
+    if (!this.saved.phones.some((p) => idOf(p.endpoint) === id)) return
+    this.saved.removed = [...(this.saved.removed ?? []).filter((r) => r !== id), id].slice(-MOST)
+    this.drop((p) => idOf(p.endpoint) === id)
+  }
+
+  private drop(which: (p: Known) => boolean): void {
+    const left = this.saved.phones.filter((p) => !which(p))
     if (left.length === this.saved.phones.length) return
     this.saved.phones = left
     this.write()
@@ -161,9 +195,9 @@ export class Push {
 
   private read(): Saved | null {
     try {
-      const { key, phones } = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<Saved>
+      const { key, phones, removed } = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<Saved>
       createPrivateKey({ key: key!, format: 'jwk' })
-      return { key: key!, phones: Array.isArray(phones) ? phones.filter((p) => pushError(p) === null) : [] }
+      return { key: key!, phones: Array.isArray(phones) ? phones.filter((p) => pushError(p) === null) : [], ...(Array.isArray(removed) ? { removed } : {}) }
     } catch {
       // none yet, or one that can't be read: the phones sign up again the next time SparkMan is opened there
       return null

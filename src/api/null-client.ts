@@ -54,7 +54,7 @@ export class NullClient implements SparkManClient {
   deployLauncherModel(): Promise<Launcher> { return notConnected('Deployments') }
   async listLibrary(): Promise<LibraryEntry[]> { return [] }
   getLauncherLog(): Promise<string> { return notConnected('Deployments') }
-  async getGatewayInfo(): Promise<GatewayInfo> { return { baseUrl: '', defaultModel: '', models: [] } }
+  async getGatewayInfo(): Promise<GatewayInfo> { return { baseUrl: '', defaultModel: '', models: [], keepDays: 30 } }
   async getGatewaySeries(range: TimeRange): Promise<GatewayPoint[]> {
     return times(range).map((t) => ({ t, rps: 0, p50Ms: 0, p95Ms: 0, ttftMs: 0, errorRate: 0, tokensPerSec: 0 }))
   }
@@ -68,6 +68,7 @@ export class NullClient implements SparkManClient {
   async listKeys(): Promise<ApiKey[]> { return [] }
   createKey(): Promise<{ key: ApiKey; secret: string }> { return notConnected('API keys') }
   updateKey(): Promise<ApiKey> { return notConnected('API keys') }
+  setKeepDays(): Promise<void> { return notConnected('The gateway') }
   revokeKey(): Promise<void> { return notConnected('API keys') }
   async queryLogs(input: LogQueryInput): Promise<LogQueryResult> {
     const { from, to } = logQueryWindow(input, Date.now(), RANGE_MS[input.range])

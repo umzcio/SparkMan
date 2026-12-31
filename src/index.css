@@ -71,6 +71,8 @@
   --radius-3xl: calc(var(--radius) * 2.2);
 }
 
+/* `light`: also a part of a dark page can be light */
+.light,
 :root {
   --radius: 0.625rem;
   --canvas: #e4e8e0;
@@ -221,6 +223,10 @@
   .enter-fade {
     animation: fade-in 220ms var(--ease-out-strong) both;
   }
+  /* a page that is gone into, on a phone */
+  .enter-from-right {
+    animation: from-right 240ms var(--ease-out-strong) both;
+  }
   .enter-pop {
     animation: pop-in 220ms var(--ease-out-strong) both;
   }
@@ -282,6 +288,13 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(1.75rem);
   }
 }
 

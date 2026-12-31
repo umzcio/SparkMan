@@ -351,6 +351,7 @@ export const useStartLauncher = () => useAction((c, id: string) => c.startLaunch
 export const useStopLauncher = () => useAction((c, id: string) => c.stopDeployment(id), () => 'Stopping')
 export const useCreateKey = () => useAction((c, v: CreateKeyInput) => c.createKey(v))
 export const useUpdateKey = () => useAction((c, v: { id: string; input: UpdateKeyInput }) => c.updateKey(v.id, v.input), (k) => `${k.name} updated`)
+export const useSetKeepDays = () => useAction((c, days: number) => c.setKeepDays(days), (_r, days) => `Request logs are kept for ${days} days`, [qk.gatewayInfo])
 export const useRevokeKey = () => useAction((c, id: string) => c.revokeKey(id), () => 'API key revoked')
 export const useResolveIncident = () => useAction((c, id: string) => c.resolveIncident(id), () => 'Incident resolved')
 export const useSetRuleEnabled = () =>

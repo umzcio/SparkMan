@@ -741,6 +741,10 @@ export interface HostInfo {
   os: string
   /** what its server runs; one from before 12/2026 doesn't say */
   build?: Build
+  /** SparkMan's version there */
+  version?: string
+  /** when its server started */
+  since?: number
 }
 
 /** What a server for the agents was started from. */

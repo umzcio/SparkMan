@@ -13,6 +13,12 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Settings > Gateway: **how long request logs are kept**, 7, 14, 30 or 90 days. Fewer days ask before they delete anything.
+  The gateway deletes old logs itself: restart `sparkman-gateway` once after the update, or it goes on deleting after 30
+  days. API: `PUT /api/gateway/keep`.
+- Settings > Notifications lists the **phones and tablets** that get them, and can remove one. A phone that signed up before
+  has its name there after SparkMan was opened on it once.
+- The theme can be **Automatic**: light or dark as the device is.
 - **SparkCode**, one page for all coding agents, takes the place of the pages Claude, Codex, omp and Antigravity. All their
   sessions are in one list, **by project, by host or by time**, and the logos at the top leave only the agents you want to
   see. Conversations of different agents can stand **side by side**. Everything the four pages could do is there, and links
@@ -439,6 +445,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Changed
 
+- **Settings** are arranged anew: General, Notifications, SparkCode, Gateway, Sparks and About. The list of sections says how
+  each one stands, such as how many updates there are. On a phone it is the first thing you see, and a tap leads into a
+  section. SparkCode has one card for each machine with its agents, and *Update* also for SparkMan's helper there. Links to
+  the sections from before still work.
 - SparkCode has a **layout for phones**. One row stands above the list and above a conversation, instead of three, and the
   conversation has the whole width. What an agent asks stands **right above the message box**, with large buttons. The empty
   message box is one line and grows when you tap it. Model, mode, login, context and plan usage open from the bottom edge.
@@ -539,6 +549,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Removed
 
+- Settings: *Default model*, which only changed the examples on the Endpoint page, and the old *Log retention*, which did
+  nothing.
 - Deployments: the **Deploy model** button and sheet, the built-in five-model catalog behind them, and the path where
   SparkMan started one of those models itself with vLLM on one node (downloading it from Hugging Face). `GET
   /api/fleet/catalog` and `POST /api/fleet/deployments` are gone. Servers found running on nodes and launchers are

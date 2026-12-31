@@ -17,7 +17,7 @@ import './index.css'
 
 const root = createRoot(document.getElementById('root')!)
 const themed = (children: React.ReactNode) => (
-  <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} storageKey="sparkman-theme" disableTransitionOnChange scriptProps={{ type: 'application/json' }}>
+  <ThemeProvider attribute="class" defaultTheme="dark" enableSystem storageKey="sparkman-theme" disableTransitionOnChange scriptProps={{ type: 'application/json' }}>
     {children}
   </ThemeProvider>
 )
@@ -66,7 +66,7 @@ declare module '@tanstack/react-router' {
 
 root.render(
   <StrictMode>
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} storageKey="sparkman-theme" disableTransitionOnChange scriptProps={{ type: 'application/json' }}>
+    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem storageKey="sparkman-theme" disableTransitionOnChange scriptProps={{ type: 'application/json' }}>
       <DataSourceProvider value={dataSource}>
       <ClientProvider client={client}>
         <QueryClientProvider client={queryClient}>

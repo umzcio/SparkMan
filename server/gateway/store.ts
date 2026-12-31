@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { ApiKey, Engine, ModelCap } from '../../src/api/types.ts'
+import { KEEP_DAYS, type ApiKey, type Engine, type ModelCap } from '../../src/api/types.ts'
 
 /**
  * State shared by the console (writes routes and keys) and the gateway process (reads them, writes one
@@ -63,7 +63,8 @@ function parseModels(v: string | null): string[] | null {
   }
 }
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-const REQUEST_KEEP_MS = 30 * 86_400_000
+const DAY = 86_400_000
+const DEFAULT_KEEP_DAYS = 30
 /** the longest a request is assumed to run (the proxy has no timeout of its own): bounds the ts scan */
 const MAX_REQUEST_MS = 6 * 3_600_000
 
@@ -174,8 +175,19 @@ export class GatewayDb {
     this.insertReq.run(r.ts, r.keyId, r.model, r.deploymentId, r.nodeId, r.path, r.status, r.latencyMs, r.ttftMs, r.promptTokens, r.cachedTokens, r.completionTokens, r.error)
   }
 
+  /** How many days the requests are kept: the console sets it, and the gateway trims by it every hour. */
+  keepDays(): number {
+    const r = this.db.prepare('SELECT value FROM state WHERE key = ?').get('keepDays') as { value: string } | undefined
+    const days = Number(r?.value)
+    return (KEEP_DAYS as readonly number[]).includes(days) ? days : DEFAULT_KEEP_DAYS
+  }
+
+  setKeepDays(days: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)').run('keepDays', String(days))
+  }
+
   trim(now = Date.now()): void {
-    this.db.prepare('DELETE FROM requests WHERE ts < ?').run(now - REQUEST_KEEP_MS)
+    this.db.prepare('DELETE FROM requests WHERE ts < ?').run(now - this.keepDays() * DAY)
   }
 
   requestsBetween(from: number, to: number): RequestRow[] {

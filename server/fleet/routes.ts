@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type { BenchKind, StartSuiteInput, GatewayInfo, LauncherInput, StartBenchInput, GatewayRoute, LogQueryInput, SavedLogSearch, ShowcaseInput, SimEvent, StartRolloutInput, TimeRange, UpdateRing } from '../../src/api/types.ts'
+import { KEEP_DAYS, type BenchKind, type StartSuiteInput, type GatewayInfo, type LauncherInput, type StartBenchInput, type GatewayRoute, type LogQueryInput, type SavedLogSearch, type ShowcaseInput, type SimEvent, type StartRolloutInput, type TimeRange, type UpdateRing } from '../../src/api/types.ts'
 import { gatewaySeries, usageReport } from '../gateway/stats.ts'
 import type { GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
@@ -314,7 +314,15 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
       const busiest = usageReport(gateway, '24h', Date.now()).modelTotals[0]?.model
       // through tailscale serve the Host is the tailnet name; on the box itself point at the gateway port
       const baseUrl = url.hostname.endsWith('.ts.net') ? `https://${url.host}/v1` : `http://127.0.0.1:${process.env.SPARKMAN_GATEWAY_PORT ?? 4200}/v1`
-      return { baseUrl, defaultModel: busiest && models.includes(busiest) ? busiest : (models[0] ?? ''), models }
+      return { baseUrl, defaultModel: busiest && models.includes(busiest) ? busiest : (models[0] ?? ''), models, keepDays: gateway.keepDays() }
+    }))
+    app.put(`${base}/gateway/keep`, wrap(async (c) => {
+      const { days } = ((await c.req.json().catch(() => null)) ?? {}) as { days?: unknown }
+      if (!(KEEP_DAYS as readonly unknown[]).includes(days)) return c.json({ error: `days must be one of ${KEEP_DAYS.join(', ')}` }, 400)
+      gateway.setKeepDays(days as number)
+      // what is too old now goes at once, not at the gateway's next round
+      gateway.trim()
+      return { ok: true }
     }))
     app.get(`${base}/gateway/series`, wrap((c) => {
       const r = range(c)

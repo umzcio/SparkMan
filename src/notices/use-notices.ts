@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { downloaded } from '@/features/host-sessions/downloads'
 import { pageOf } from '@/host-sessions/old-pages'
 import { onScreen } from '@/host-sessions/on-screen'
-import { useNoticesHere } from './here'
+import { setNoticesHere, useNoticesHere } from './here'
 import { listen, shows } from './listen'
 import { answerCalls, isPhone } from './phone'
 
@@ -21,6 +21,6 @@ export function useNotices(): void {
       else void router.navigate({ href: path })
     }
     window.sparkman = { open, shows, downloaded }
-    if (here === 'on') return isPhone() ? answerCalls(open) : listen(open)
+    if (here === 'on') return isPhone() ? answerCalls(open, () => void setNoticesHere(false)) : listen(open)
   }, [router, here])
 }

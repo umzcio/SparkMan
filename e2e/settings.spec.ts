@@ -47,15 +47,91 @@ test('injected gateway errors show on the endpoint page', async ({ page }) => {
   await expect(page.getByTestId('tile-errors')).toContainText(/\D([5-9]|1\d)\.\d%/)
 })
 
-test('settings sections navigate and stay in the URL', async ({ page }) => {
+test('the theme can follow the device', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/settings')
-  await expect(page.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible()
-  await page.getByTestId('settings-nav-fleet').click()
-  await expect(page).toHaveURL(/section=fleet/)
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.getByRole('radio', { name: 'Automatic' }).click()
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.getByTestId('settings-nav-general')).toContainText('Automatic, °C')
+})
+
+test('settings sections navigate, stay in the URL, and say how they stand', async ({ page }) => {
+  await page.goto('/settings')
+  await expect(page.getByRole('heading', { level: 2, name: 'General' })).toBeVisible()
+  await expect(page.getByTestId('settings-nav-sparks')).toContainText('12 connected')
+  await page.getByTestId('settings-nav-sparks').click()
+  await expect(page).toHaveURL(/section=sparks/)
   await expect(page.getByTestId('settings-hosts').getByRole('listitem')).toHaveCount(12)
-  await page.getByTestId('settings-nav-claude-codex').click()
-  await expect(page.getByRole('heading', { level: 2, name: 'Coding agents' })).toBeVisible()
-  await expect(page.getByText('Claude Code', { exact: true })).toBeVisible()
+  await page.getByTestId('settings-nav-sparkcode').click()
+  await expect(page.locator('[data-host=""] [data-agent="claude"]')).toBeVisible()
   await page.reload()
-  await expect(page.getByTestId('settings-nav-claude-codex')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByTestId('settings-nav-sparkcode')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByTestId('settings-nav-sparkcode')).toContainText(/\d updates/)
+  // links from before they had these names
+  for (const [was, now] of [['fleet', 'Sparks'], ['claude-codex', 'SparkCode'], ['hosts', 'SparkCode'], ['appearance', 'General']]) {
+    await page.goto(`/settings?section=${was}`)
+    await expect(page.getByRole('heading', { level: 2, name: now })).toBeVisible()
+  }
+  await page.getByTestId('settings-nav-about').click()
+  await expect(page.getByTestId('about-hero')).toContainText(/SparkMan \d+\.\d+\.\d+/)
+  await expect(page.getByTestId('about-hero')).toContainText('Running since today')
+})
+
+test('request logs: fewer days ask first, more don’t', async ({ page }) => {
+  await page.goto('/settings?section=gateway')
+  const state = page.getByTestId('settings-nav-gateway')
+  await expect(page.getByRole('radio', { name: '30 days' })).toBeChecked()
+  await page.getByRole('radio', { name: '7 days' }).click()
+  const ask = page.getByRole('alert').filter({ hasText: 'older than 7 days' })
+  await expect(ask).toBeVisible()
+  await expect(state).toContainText('Logs 30 days')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: '30 days' })).toBeChecked()
+  await page.getByRole('radio', { name: '7 days' }).click()
+  await ask.getByRole('button', { name: 'Delete and keep 7 days' }).click()
+  await expect(state).toContainText('Logs 7 days')
+  await expect(ask).toHaveCount(0)
+  await page.getByRole('radio', { name: '90 days' }).click()
+  await expect(state).toContainText('Logs 90 days')
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('there is a list first, and back leads to it', async ({ page }) => {
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+    await expect(page.getByRole('radio', { name: 'Dark' })).toHaveCount(0)
+    await page.getByTestId('settings-nav-notifications').click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible()
+    await expect(page.getByTestId('settings-nav-general')).toHaveCount(0)
+    // the switch is beside its text, not below it
+    const [text, control] = await Promise.all([page.getByText('Warnings', { exact: true }).boundingBox(), page.getByRole('switch', { name: 'Warnings' }).boundingBox()])
+    expect(control!.x).toBeGreaterThan(300)
+    expect(Math.abs(control!.y - text!.y)).toBeLessThan(30)
+    // the step back of the browser, and the one on the page
+    await page.goBack()
+    await expect(page.getByTestId('settings-nav-general')).toBeVisible()
+    await page.getByTestId('settings-nav-gateway').click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect(page.getByTestId('settings-nav-general')).toBeVisible()
+    await expect(page).toHaveURL(/\/settings$/)
+    // from a link right into a section there is a way to the list, too
+    await page.goto('/settings?section=sparkcode')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect(page.getByTestId('settings-nav-general')).toBeVisible()
+  })
+
+  test('no section scrolls sideways', async ({ page }) => {
+    for (const s of ['general', 'notifications', 'sparkcode', 'gateway', 'sparks', 'simulator', 'about']) {
+      await page.goto(`/settings?section=${s}`)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), s).toBeLessThanOrEqual(0)
+    }
+  })
 })

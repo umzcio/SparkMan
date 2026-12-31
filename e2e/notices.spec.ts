@@ -171,7 +171,7 @@ test('a phone lets the host call it, shows what it is told, and goes where that 
   await page.goto(`${baseURL}/settings?section=notifications`)
   const here = page.getByRole('switch', { name: 'Notifications on this phone' })
   await expect(here).not.toBeChecked()
-  await expect(page.getByText('They arrive also while SparkMan is closed.')).toBeVisible()
+  await expect(page.getByText('Also while SparkMan is closed.')).toBeVisible()
   await here.click()
   await expect(here).toBeChecked()
   await expect.poll(() => calls.filter((c) => c.method === 'POST').map((c) => c.status)).toContain(200)
@@ -182,6 +182,22 @@ test('a phone lets the host call it, shows what it is told, and goes where that 
   await page.reload()
   await expect(here).toBeChecked()
   await expect.poll(() => calls.filter((c) => c.method === 'POST').map((c) => (JSON.parse(c.body!) as { endpoint: string }).endpoint)).toEqual([address])
+
+  // it is in the list, on every device, and can be taken off it: then it stays off when it says again that it is there
+  await expect(page.getByText('this one')).toBeVisible()
+  const web = await (await browser.newContext()).newPage()
+  await web.goto(`${baseURL}/settings?section=notifications`)
+  await expect(web.getByText('Added today')).toBeVisible()
+  await expect(web.getByText('this one')).toHaveCount(0)
+  await web.getByRole('button', { name: 'Remove Phone' }).click()
+  await expect(web.getByText('None yet')).toBeVisible()
+  await page.reload()
+  await expect(here).not.toBeChecked()
+  await expect(page.getByText('None yet')).toBeVisible()
+  await here.click()
+  await expect(here).toBeChecked()
+  await expect(page.getByText('this one')).toBeVisible()
+  const next = await page.evaluate(() => (JSON.parse(localStorage.getItem('test.subscription')!) as { endpoint: string }).endpoint)
 
   // the worker shows what comes in
   const cdp = await context.newCDPSession(page)
@@ -212,7 +228,7 @@ test('a phone lets the host call it, shows what it is told, and goes where that 
   calls.length = 0
   await here.click()
   await expect(here).not.toBeChecked()
-  expect(calls.filter((c) => c.method === 'DELETE')).toEqual([{ method: 'DELETE', status: 200, body: JSON.stringify({ endpoint: address }) }])
+  expect(calls.filter((c) => c.method === 'DELETE')).toEqual([{ method: 'DELETE', status: 200, body: JSON.stringify({ endpoint: next }) }])
   await browser.close()
 })
 

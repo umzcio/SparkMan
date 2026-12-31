@@ -156,6 +156,35 @@ describe('when a phone rings', () => {
     warn.mockRestore()
   })
 
+  it('not when it was taken off the list, until it is switched on there again', async () => {
+    const { notices, push, sent } = make()
+    const [a, b] = [phone('a').to, phone('b').to]
+    expect(push.add(a, { name: ' iPhone\u0000 ' })).toBe(true)
+    push.add(b)
+    expect(push.list()).toEqual([{ id: expect.any(String) as string, name: 'iPhone', added: Date.now() }, { id: expect.any(String) as string, name: 'Phone', added: Date.now() }])
+    expect(JSON.stringify(push.list())).not.toContain('apple')
+    const [{ id }] = push.list()
+    await vi.advanceTimersByTimeAsync(1000)
+    // it says again that it is there: still the same one, from then
+    expect(push.add(a, { name: 'iPhone', again: true })).toBe(true)
+    expect(push.list().map((p) => [p.id === id, p.added! < Date.now()])).toEqual([[true, true], [false, true]])
+
+    push.forget(id)
+    notices.test()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent.map((s) => s.url)).toEqual([b.endpoint])
+    // also after a restart
+    const again = make()
+    expect(again.push.add(a, { again: true })).toBe(false)
+    expect(again.push.list()).toHaveLength(1)
+    expect(again.push.add(a)).toBe(true)
+    expect(again.push.add(a, { again: true })).toBe(true)
+    expect(again.push.list()).toHaveLength(2)
+    // one that was switched off on the phone itself wasn't taken off the list
+    again.push.remove(a.endpoint)
+    expect(again.push.add(a, { again: true })).toBe(true)
+  })
+
   it('a file that can’t be read starts anew', () => {
     writeFileSync(path.join(dir, 'push.json'), '{"key":')
     expect(make().push.key).toHaveLength(87)
@@ -181,7 +210,7 @@ describe('the way in', () => {
     mountPush(app, push)
     const call = (method: string, at: string, body?: unknown) => app.request(at, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 
-    expect(await (await call('GET', '/api/notices/push')).json()).toEqual({ key: push.key })
+    expect(await (await call('GET', '/api/notices/push')).json()).toEqual({ key: push.key, phones: [] })
     expect((await call('POST', '/api/notices/push', { endpoint: 'https://example.com/' })).status).toBe(400)
     const { to } = phone('a')
     expect((await call('POST', '/api/notices/push', { ...to, expirationTime: null })).status).toBe(200)
@@ -193,6 +222,11 @@ describe('the way in', () => {
     await vi.advanceTimersByTimeAsync(WAIT)
     expect(sent).toHaveLength(1)
 
+    const { phones } = (await (await call('GET', '/api/notices/push')).json()) as { phones: Array<{ id: string }> }
+    expect((await call('DELETE', '/api/notices/push', {})).status).toBe(400)
+    expect((await call('DELETE', '/api/notices/push', { id: phones[0].id })).status).toBe(200)
+    expect(await (await call('POST', '/api/notices/push', { ...to, again: true })).json()).toEqual({ ok: false })
+    expect(await (await call('POST', '/api/notices/push', to)).json()).toEqual({ ok: true })
     expect((await call('DELETE', '/api/notices/push', { endpoint: to.endpoint })).status).toBe(200)
     notices.test()
     await vi.advanceTimersByTimeAsync(0)

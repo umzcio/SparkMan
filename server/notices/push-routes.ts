@@ -1,23 +1,25 @@
 import type { Hono, MiddlewareHandler } from 'hono'
 import { idOn } from '../../src/host-sessions/on-host.ts'
-import { aboutSession, type PushTo } from '../../src/notices/protocol.ts'
+import { aboutSession, type PhoneSignUp } from '../../src/notices/protocol.ts'
 import { pushError, type Push } from './push.ts'
 
 /** How a phone asks to be called, and to be left alone. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mountPush(app: Hono<any>, push: Push): void {
-  app.get('/api/notices/push', (c) => c.json({ key: push.key }))
+  app.get('/api/notices/push', (c) => c.json({ key: push.key, phones: push.list() }))
   app.post('/api/notices/push', async (c) => {
     const body: unknown = await c.req.json().catch(() => null)
     const wrong = pushError(body)
     if (wrong) return c.json({ error: wrong }, 400)
-    push.add(body as PushTo)
-    return c.json({ ok: true })
+    const { name, again, ...to } = body as PhoneSignUp
+    // not ok: it was removed in Settings, and should stop saying that it is there
+    return c.json({ ok: push.add(to, { name, again: again === true }) })
   })
   app.delete('/api/notices/push', async (c) => {
-    const { endpoint } = (await c.req.json().catch(() => ({}))) as { endpoint?: unknown }
-    if (typeof endpoint !== 'string') return c.json({ error: 'endpoint is missing' }, 400)
-    push.remove(endpoint)
+    const { endpoint, id } = ((await c.req.json().catch(() => null)) ?? {}) as { endpoint?: unknown; id?: unknown }
+    if (typeof endpoint === 'string') push.remove(endpoint)
+    else if (typeof id === 'string' && id.length <= 64) push.forget(id)
+    else return c.json({ error: 'endpoint or id is missing' }, 400)
     return c.json({ ok: true })
   })
 }

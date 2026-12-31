@@ -607,7 +607,11 @@ export interface GatewayInfo {
   baseUrl: string
   defaultModel: string
   models: string[]
+  /** how long its request logs are kept */
+  keepDays: number
 }
+
+export const KEEP_DAYS = [7, 14, 30, 90] as const
 
 export interface UsagePoint {
   t: number

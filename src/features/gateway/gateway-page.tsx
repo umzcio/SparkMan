@@ -15,7 +15,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatCompact, formatDuration, formatPercent } from '@/lib/format'
-import { useLocalSetting } from '@/lib/use-local-setting'
 import { buildSnippets } from './snippets'
 import { Ticker } from '@/components/ticker'
 import { stagger } from '@/lib/motion'
@@ -28,8 +27,6 @@ export function GatewayPage() {
   const info = useGatewayInfo()
   const series = useGatewaySeries(range)
   const routes = useRoutes()
-  // Settings → Gateway → Default model (falls back to the server default below)
-  const [storedModel] = useLocalSetting<string>('sparkman.defaultModel', '')
   const last = series.data?.at(-1)
 
   return (
@@ -49,9 +46,8 @@ export function GatewayPage() {
         <QueryState query={info} skeleton={<Skeleton className="h-28 w-full" />}>
           {(gw) => {
             const served = gw.models.length > 0
-            const primary = gw.models.includes(storedModel) ? storedModel : gw.defaultModel
             const coder = gw.models.includes('qwen3-coder-30b-a3b') ? 'qwen3-coder-30b-a3b' : (gw.models[0] ?? gw.defaultModel)
-            const snippets = buildSnippets(gw.baseUrl, { primary, coder })
+            const snippets = buildSnippets(gw.baseUrl, { primary: gw.defaultModel, coder })
             return (
               <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
                 <Card>
@@ -76,7 +72,7 @@ export function GatewayPage() {
                       <Badge variant="outline" className="font-mono">GET /v1/models</Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Serving <span className="font-mono text-foreground">{gw.models.length}</span> models. Default: <span className="font-mono text-foreground">{primary}</span>
+                      Serving <span className="font-mono text-foreground">{gw.models.length}</span> models. The examples use <span className="font-mono text-foreground">{gw.defaultModel}</span>
                     </p>
                   </CardContent>
                 </Card>

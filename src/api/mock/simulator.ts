@@ -523,8 +523,14 @@ export class Simulator {
     }))
   }
 
+  private keepDays = 30
+
+  setKeepDays(days: number): void {
+    this.keepDays = days
+  }
+
   getGatewayInfo(): GatewayInfo {
-    return { baseUrl: GATEWAY_BASE_URL, defaultModel: 'qwen3-235b-a22b', models: [...new Set(this.getDeployments().filter((d) => d.status === 'serving' || d.status === 'degraded').map((d) => d.model))] }
+    return { keepDays: this.keepDays, baseUrl: GATEWAY_BASE_URL, defaultModel: 'qwen3-235b-a22b', models: [...new Set(this.getDeployments().filter((d) => d.status === 'serving' || d.status === 'degraded').map((d) => d.model))] }
   }
 
   getGatewaySeries(range: TimeRange): GatewayPoint[] {

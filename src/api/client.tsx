@@ -53,6 +53,8 @@ export interface SparkManClient {
   /** the last few hundred lines the scripts printed on the head */
   getLauncherLog(id: string): Promise<string>
   getGatewayInfo(): Promise<GatewayInfo>
+  /** How long request logs are kept; what is older goes at once. */
+  setKeepDays(days: number): Promise<void>
   getGatewaySeries(range: TimeRange): Promise<GatewayPoint[]>
   listRoutes(): Promise<GatewayRoute[]>
   getUsage(range: TimeRange): Promise<UsageReport>
