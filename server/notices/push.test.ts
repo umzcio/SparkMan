@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Notice } from '../../src/notices/protocol.ts'
 import { Notices } from './notices.ts'
 import { encrypt, Push, pushError } from './push.ts'
-import { mountPush, noteSeen } from './push-routes.ts'
+import { mountPush, mountSeen, noteSeen } from './push-routes.ts'
 import { NoticeStore } from './store.ts'
 
 const WAIT = 5000
@@ -208,6 +208,7 @@ describe('the way in', () => {
     app.post('/api/claude/marks/:id', async (c) => c.json(await c.req.json()))
     app.post('/api/hosts/:host/claude/marks/:id', async (c) => c.json(await c.req.json()))
     mountPush(app, push)
+    mountSeen(app, push)
     const call = (method: string, at: string, body?: unknown) => app.request(at, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 
     expect(await (await call('GET', '/api/notices/push')).json()).toEqual({ key: push.key, phones: [] })
@@ -215,9 +216,11 @@ describe('the way in', () => {
     const { to } = phone('a')
     expect((await call('POST', '/api/notices/push', { ...to, expirationTime: null })).status).toBe(200)
 
-    for (const s of ['a', 'garage~b', 'pinned']) notices.tell(answer(s))
+    for (const s of ['a', 'garage~b', 'answered', 'pinned']) notices.tell(answer(s))
     expect(await (await call('POST', '/api/claude/marks/a', { seen: true })).json()).toEqual({ seen: true })
     await call('POST', '/api/hosts/garage/claude/marks/b', { seen: true })
+    expect((await call('POST', '/api/notices/seen', { about: 'session:answered' })).status).toBe(200)
+    expect((await call('POST', '/api/notices/seen', {})).status).toBe(400)
     await call('POST', '/api/claude/marks/pinned', { pinned: true })
     await vi.advanceTimersByTimeAsync(WAIT)
     expect(sent).toHaveLength(1)

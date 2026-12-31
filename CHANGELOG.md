@@ -13,6 +13,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- On a phone's Home Screen, **drag down from the top to load SparkMan anew**. When the host can't be reached, it says so, and
+  the page stays.
 - Settings > Gateway: **how long request logs are kept**, 7, 14, 30 or 90 days. Fewer days ask before they delete anything.
   The gateway deletes old logs itself: restart `sparkman-gateway` once after the update, or it goes on deleting after 30
   days. API: `PUT /api/gateway/keep`.
@@ -558,6 +560,10 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- A phone no longer rings for an answer in the conversation that is open on it. An iPhone says that its page isn't in use
+  until somebody taps it, and SparkMan believed it. It now also tells the host at once when what it hears about is on
+  screen. An answer you read on a computer while the agent still had something running in the background rang, too.
+  New API: `POST /api/notices/seen`.
 - Buttons and toggles show when you point at them and when you press them, on every surface. In the dark theme, buttons in
   dialogs and menus had the color of what was behind them. The pointer is a hand over whatever can be clicked.
 - A message in the corner can be clicked while a dialog is open, and the dialog stays open.

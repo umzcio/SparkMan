@@ -1,5 +1,7 @@
 import { pageOf } from '@/host-sessions/old-pages'
 import { onScreen } from '@/host-sessions/on-screen'
+import { noticesApi } from './api'
+import { inFront } from './phone'
 import type { Notice } from './protocol'
 
 const NAME = 'sparkman-notices'
@@ -25,7 +27,7 @@ export function shows(path: string): boolean {
   return session === null || (page?.page === wanted && page.seen.includes(session))
 }
 
-const looking = (path: string) => document.visibilityState === 'visible' && document.hasFocus() && shows(path)
+const looking = (path: string) => inFront() && shows(path)
 
 type Word = { ask: number; path: string } | { yes: number }
 
@@ -55,15 +57,22 @@ function askOthers(): { ask: (path: string) => Promise<boolean>; stop: () => voi
   }
 }
 
-/** Shows what SparkMan tells as notifications of this browser: from one tab, however many are open. */
-export function listen(open: (path: string) => void): () => void {
+/**
+ * Hears what SparkMan tells: in one tab, however many are open. When somebody looks at it in one of them, the host gets to
+ * know, and calls no phone. Otherwise it is shown as a notification of this browser; `open` is null where they come another
+ * way.
+ */
+export function listen(open: ((path: string) => void) | null): () => void {
+  // several tabs can't agree on one without locks, and too many listeners leave a browser no connection for the rest
+  if (!open && !('locks' in navigator)) return () => undefined
   const others = askOthers()
   const shown = new Map<string, Notification>()
   const over = new AbortController()
 
   const show = async (n: Notice) => {
-    if (n.about !== 'test' && (await others.ask(n.path))) return
-    if (over.signal.aborted) return
+    // nobody has to know when that fails: then a phone rings
+    if (n.about !== 'test' && (await others.ask(n.path))) return void noticesApi.seen(n.about).catch(() => undefined)
+    if (!open || over.signal.aborted) return
     const it = new Notification(n.title, { body: n.body, tag: n.about, icon: '/icon-512.png', silent: n.quiet === true })
     it.onclick = () => {
       window.focus()

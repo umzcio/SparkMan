@@ -246,3 +246,34 @@ test('an iPhone says what to do first in Safari, and SparkMan can be put on the 
   for (const { src } of manifest.icons) expect((await request.get(src)).headers()['content-type']).toBe('image/png')
   await context.close()
 })
+
+test('a conversation that is open on a phone doesn’t ring there, also when nobody has tapped the page yet', async ({ browser, baseURL }) => {
+  const context = await phone(browser)
+  // notifications are on there
+  await context.addInitScript(() => {
+    localStorage.setItem('sparkman.notices', 'on')
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+  })
+  // an iPhone says so until somebody taps
+  await context.addInitScript(() => (document.hasFocus = () => false))
+  const page = await context.newPage()
+  // the host would really call it
+  await page.route('**/api/notices/push', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { ok: true } }) : r.continue()))
+  const told: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/api\/(notices\/seen|claude\/marks\/)/.test(r.url())) told.push(`${new URL(r.url()).pathname} ${r.postData()}`)
+  })
+  const listens = page.waitForRequest(/\/api\/notices\/stream/)
+  await page.goto(`${baseURL}/nodes`)
+  await listens
+  const [open, other] = [await newSession(page), await newSession(page)]
+  await page.goto(`${baseURL}/claude?session=${open}`)
+  await say(page, other, 'hottest?')
+  await say(page, open, 'which disks are almost full?')
+  await expect(page.getByTestId('turn-end')).toHaveCount(1)
+  // both ways: the answer to the host when it tells, and the mark in the list
+  await expect.poll(() => told).toContain(`/api/notices/seen {"about":"session:${open}"}`)
+  await expect.poll(() => told).toContain(`/api/claude/marks/${open} {"seen":true}`)
+  expect(told.filter((t) => t.includes(other))).toEqual([])
+  await context.close()
+})

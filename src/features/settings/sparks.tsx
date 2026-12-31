@@ -34,8 +34,9 @@ export function Sparks() {
                         <span className="flex items-center gap-2 font-mono text-sm md:text-[13px]">
                           {n && <NodeStatusDot status={n.status} />}
                           <span className="truncate">{h.id}</span>
+                          <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">{h.ip}</span>
                         </span>
-                        <span className="block truncate text-xs text-muted-foreground">{[n?.model, h.ip].filter(Boolean).join(' · ')}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{n?.model}</span>
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
                     </Link>

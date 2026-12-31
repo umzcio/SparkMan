@@ -4,6 +4,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppRail } from './app-rail'
 import { CommandMenu } from './command-menu'
 import { MobileTopBar } from './mobile-nav'
+import { PullToReload } from './pull-to-reload'
 
 export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -24,6 +25,7 @@ export function AppShell() {
           </div>
         </SidebarInset>
         <CommandMenu />
+        <PullToReload />
       </SidebarProvider>
     </div>
   )

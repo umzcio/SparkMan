@@ -23,9 +23,11 @@ export function NewVersion({ sessionId, update, restartFailed, busy }: Newer & {
   const onError = (e: Error) => void toast.error(e.message)
   const restart = useMutation({
     mutationFn: (when: RestartBody['when']) => api.restart(sessionId, when),
-    onSuccess: (_, when) => {
+    // by the end the list may know already, and `update` is gone
+    onMutate: () => update?.to,
+    onSuccess: (_, when, to) => {
       setOpen(false)
-      if (when === 'now') toast.success(`${name} runs ${update?.to ?? 'the new version'} now`)
+      if (when === 'now') toast.success(`${name} runs ${to ?? 'the new version'} now`)
     },
     onError,
     onSettled: settled,

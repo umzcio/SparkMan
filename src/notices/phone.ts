@@ -5,6 +5,12 @@ const isApple = () => 'standalone' in navigator
 /** Phones and tablets stop a page as soon as it is in the background: the host has to call them. */
 export const isPhone = (): boolean => isApple() || window.matchMedia('(pointer: coarse)').matches
 
+/**
+ * Whether somebody looks at this page. On a phone the page that can be seen is the one in use: there it often has no focus
+ * until somebody taps it.
+ */
+export const inFront = (): boolean => document.visibilityState === 'visible' && (isPhone() || document.hasFocus())
+
 /** An iPhone or iPad can only be called by what is on its Home Screen, not by a page in Safari. */
 export const needsHomeScreen = (): boolean => isApple() && (navigator as { standalone?: boolean }).standalone !== true
 

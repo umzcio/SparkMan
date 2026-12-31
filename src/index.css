@@ -414,6 +414,12 @@
   }
 }
 
+/* an app on the Home Screen: pulling down loads it anew, see components/pull-to-reload.tsx */
+.no-bounce,
+.no-bounce body {
+  overscroll-behavior-y: none;
+}
+
 /* Phones: tables marked data-stack become one card per row (see components/ui/table.tsx). Unlayered,
    so it wins over the cells' utility classes; cells hidden with .hidden stay hidden. */
 @media (max-width: 767px) {

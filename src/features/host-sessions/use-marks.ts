@@ -5,6 +5,7 @@ import type { AgentId, Row } from '@/host-sessions/arrange'
 import type { Listed, MarksBody } from '@/host-sessions/protocol'
 import { whereIs } from '@/host-sessions/on-host'
 import { hostsApi } from '@/host-sessions/session-api'
+import { inFront } from '@/notices/phone'
 import { providerOf, scopeOf } from './providers'
 
 type Known = Listed & { id: string; title: string }
@@ -56,18 +57,23 @@ export function useSeen(rows: Row[], onScreen: string[]): void {
       its.api.mark(its.id, { seen: true }).catch(() => undefined)
     },
   }
-  // one that is still at it says something new all the time: that waits until it is done, or until somebody leaves
-  const done = fresh.filter((r) => r.state !== 'working').map((r) => r.id).join()
+  // one that is still at it says something new all the time: that waits until it is done, or until somebody leaves. What only
+  // runs in the background says nothing
+  const done = fresh.filter((r) => !r.busy).map((r) => r.id).join()
   useEffect(() => {
     if (!done) return
-    const read = () => document.hasFocus() && latest.current.fresh.filter((r) => done.split(',').includes(r.id)).forEach((r) => latest.current.read(r))
+    const read = () => inFront() && latest.current.fresh.filter((r) => done.split(',').includes(r.id)).forEach((r) => latest.current.read(r))
     read()
     window.addEventListener('focus', read)
-    return () => window.removeEventListener('focus', read)
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      window.removeEventListener('focus', read)
+      document.removeEventListener('visibilitychange', read)
+    }
   }, [done])
   const there = onScreen.join()
   useEffect(() => {
     const before = there.split(',')
-    return () => latest.current.fresh.filter((r) => r.state === 'working' && before.includes(r.id)).forEach((r) => latest.current.read(r))
+    return () => latest.current.fresh.filter((r) => r.busy && before.includes(r.id)).forEach((r) => latest.current.read(r))
   }, [there])
 }

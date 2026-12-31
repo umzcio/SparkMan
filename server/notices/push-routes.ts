@@ -24,6 +24,17 @@ export function mountPush(app: Hono<any>, push: Push): void {
   })
 }
 
+/** A page answers what it was told: somebody is looking at that. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function mountSeen(app: Hono<any>, push: Push | undefined): void {
+  app.post('/api/notices/seen', async (c) => {
+    const { about } = ((await c.req.json().catch(() => null)) ?? {}) as { about?: unknown }
+    if (typeof about !== 'string') return c.json({ error: 'about is missing' }, 400)
+    push?.seen(about)
+    return c.json({ ok: true })
+  })
+}
+
 const MARKS = /^\/api\/(?:hosts\/([\w-]+)\/)?[\w-]+\/marks\/([\w-]{1,80})$/
 
 /** A page says when somebody has read a conversation, on this machine or another one: then no phone has to ring for it. */

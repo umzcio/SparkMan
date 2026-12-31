@@ -21,6 +21,9 @@ export function useNotices(): void {
       else void router.navigate({ href: path })
     }
     window.sparkman = { open, shows, downloaded }
-    if (here === 'on') return isPhone() ? answerCalls(open, () => void setNoticesHere(false)) : listen(open)
+    if (here !== 'on') return
+    if (!isPhone()) return listen(open)
+    const off = [answerCalls(open, () => void setNoticesHere(false)), listen(null)]
+    return () => off.forEach((f) => f())
   }, [router, here])
 }
