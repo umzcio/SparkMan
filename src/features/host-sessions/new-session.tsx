@@ -663,17 +663,19 @@ function Maker({ agents: everywhere, rows, machines, near, only, onStarted }: Pr
 /** The model one of them starts with, and how hard it thinks. */
 function SetupModel({ setup: { provider, models, problem, current, effort }, onPick }: { setup: { provider: Agent['provider']; models?: ModelOption[]; problem?: string; current?: ModelOption; effort?: Effort }; onPick: (what: Picked) => void }) {
   return (
-    <ModelMenu
-      modal
-      label={current?.displayName ?? (models || problem ? 'Usual model' : 'Model')}
-      effort={effort ?? (current ? levelOf(current, null) : null)}
-      models={models}
-      problem={problem && `${provider.name} didn’t say which models there are: ${problem}`}
-      current={current}
-      busy={false}
-      onModel={(m) => onPick({ model: m.value })}
-      onEffort={(e) => onPick({ effort: e })}
-    />
+    <ProviderProvider value={provider}>
+      <ModelMenu
+        modal
+        label={current?.displayName ?? (models || problem ? 'Usual model' : 'Model')}
+        effort={effort ?? (current ? levelOf(current, null) : null)}
+        models={models}
+        problem={problem && `${provider.name} didn’t say which models there are: ${problem}`}
+        current={current}
+        busy={false}
+        onModel={(m) => onPick({ model: m.value })}
+        onEffort={(e) => onPick({ effort: e })}
+      />
+    </ProviderProvider>
   )
 }
 

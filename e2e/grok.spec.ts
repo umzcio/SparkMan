@@ -8,6 +8,7 @@ async function newSession(page: Page, opts: { mode?: RegExp; model?: RegExp } = 
   const field = dialog.getByTestId('model-menu')
   if (opts.model) {
     await field.click()
+    await expect(page.getByTestId('model-choices').locator('[cmdk-group-heading]').first()).toHaveText('Grok')
     await page.getByRole('option', { name: opts.model }).click()
   }
   if (opts.mode) {
@@ -48,10 +49,14 @@ test('Grok asks before a command, thinks as hard as it is told, and says what is
 
   await page.getByTestId('plan-ring').click()
   await expect(page.getByTestId('plan-table').locator('[data-agent=grok] [data-login]')).toHaveCount(1)
+  await expect(page.getByTestId('plan-table').locator('[data-agent=grok]')).toContainText('Ultra')
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('plan-table')).toHaveCount(0)
   await page.getByTestId('model-menu').click()
   const choices = page.getByTestId('model-choices')
+  // its own come first, those of others by whose they are
+  await expect(choices.locator('[cmdk-group-heading]')).toHaveText(['Grok', 'Claude', 'OpenAI', 'Others'])
+  await expect(choices.getByRole('group', { name: 'OpenAI' }).getByRole('option')).toHaveText(/GPT-6.3 Astra/)
   await expect(choices.getByRole('group', { name: 'Grok' }).getByRole('option')).toHaveCount(2)
   await choices.getByRole('radio', { name: 'xHigh' }).click()
   await expect(page.getByTestId('model-menu')).toHaveText('Grok 5xHigh')

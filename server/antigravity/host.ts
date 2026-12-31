@@ -51,7 +51,7 @@ export function readModels(text: string): ModelOption[] {
     if (!id || !name || !/^[\w.:-]+$/.test(id)) continue
     const level = LEVEL.exec(id)?.[1] as Effort | undefined
     const value = level ? id.replace(LEVEL, '') : id
-    const from = value.startsWith('claude') ? 'claude' : value.startsWith('gemini') ? 'gemini' : 'other'
+    const from = value.startsWith('claude') ? 'claude' : value.startsWith('gemini') ? 'gemini' : value.startsWith('gpt') ? 'openai' : 'other'
     const m = all.get(value) ?? { value, id: value, displayName: level ? name.replace(/\s*\([^()]*\)$/, '') : name, description: '', from }
     if (level) m.supportedEffortLevels = ORDER.filter((l) => l === level || m.supportedEffortLevels?.includes(l))
     all.set(value, m)

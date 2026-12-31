@@ -5,6 +5,8 @@ export const FAKE_MODELS = [
   { modelId: 'grok-5', name: 'Grok 5', _meta: { totalContextTokens: 256_000, supportsReasoningEffort: true, reasoningEffort: 'high', reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] } },
   { modelId: 'grok-5-fast', name: 'Grok 5 Fast', _meta: { totalContextTokens: 256_000, supportsReasoningEffort: true, reasoningEffort: 'medium', reasoningEfforts: ['low', 'medium', 'high'] } },
   { modelId: 'composer-3', name: 'Composer 3', _meta: { totalContextTokens: 200_000 } },
+  { modelId: 'claude-opus-5-6', name: 'Claude Opus 5.6', _meta: { totalContextTokens: 200_000 } },
+  { modelId: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', _meta: { totalContextTokens: 200_000 } },
 ]
 
 /** A call by its two names: what Grok says, and what it writes down. */

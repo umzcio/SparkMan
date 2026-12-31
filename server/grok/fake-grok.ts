@@ -10,7 +10,7 @@ import { GrokRecords } from './records.ts'
 import type { AcpCommand, AcpOption } from './types.ts'
 
 const SPEAKS: AcpCommand[] = [...COMMANDS, { name: 'always-approve', description: 'Never ask' }, { name: 'context' }, { name: 'builtin:loop', description: 'Do it again and again', _meta: { scope: 'bundled' } }, { name: 'tidy-notes', description: 'A skill of the user', _meta: { scope: 'user' } }]
-const plan = (): PlanOfLogin[] => [{ profile: 'Grok', usage: toUsage({ period: 'weekly', usedPercent: 37, resetsAtMs: Date.now() + 3 * 86_400_000 }) }]
+const plan = (): PlanOfLogin[] => [{ profile: 'Grok', plan: 'Ultra', usage: toUsage({ period: 'weekly', usedPercent: 37, resetsAtMs: Date.now() + 3 * 86_400_000 }) }]
 
 /** Scripted stand-in for `grok agent stdio`, so that tests and the simulator need neither Grok nor a login. What it answers is in `FakeTalk`; "crash" is its end. */
 export function createFakeGrok(opts: { home?: string; delayMs?: number; seen?: (f: AcpFrame) => void; signedOut?: boolean; records?: FakeRecords } = {}): { host: GrokHost; records: FakeRecords } {

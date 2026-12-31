@@ -560,6 +560,8 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- SparkCode: the model list has a group for **OpenAI's models**, which stood under *Others* with the logo of the agent, and
+  begins with the agent's own models. The plan table names Grok's plan.
 - SparkCode: *Allow a retry* did nothing for a command that auto mode had blocked in a subagent, because Claude Code's own
   list doesn't have those. Claude now gets a message in your name that allows exactly this command. When something is in
   the way, the reason stands next to the button.

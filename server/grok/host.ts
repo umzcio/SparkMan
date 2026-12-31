@@ -49,7 +49,8 @@ export const isBuiltin = (c: AcpCommand): boolean => !['user', 'project', 'local
 const PASSED = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'SSH_AUTH_SOCK', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'GROK_HOME']
 
 /** whose model it is, by its name */
-const MAKERS = ['grok', 'claude', 'gemini', 'kimi'] as const
+const MAKERS = { grok: /grok/, claude: /claude/, openai: /\b(?:gpt|codex)\b/, gemini: /gemini/, kimi: /kimi/ }
+const makerOf = (name: string) => (Object.keys(MAKERS) as (keyof typeof MAKERS)[]).find((maker) => MAKERS[maker].test(name))
 
 export function toModel(m: GrokModel, usual?: string): ModelOption {
   const said = (m._meta?.reasoningEfforts ?? []).map((e) => (typeof e === 'string' ? e : (e.value ?? e.id))).filter(isEffort)
@@ -59,7 +60,7 @@ export function toModel(m: GrokModel, usual?: string): ModelOption {
     id: m.modelId,
     displayName: m.name || m.modelId,
     description: '',
-    from: MAKERS.find((maker) => `${m.modelId} ${m.name}`.toLowerCase().includes(maker)) ?? (m.modelId === 'default' ? 'grok' : 'other'),
+    from: makerOf(`${m.modelId} ${m.name}`.toLowerCase()) ?? (m.modelId === 'default' ? 'grok' : 'other'),
     ...(efforts.length > 0 ? { supportedEffortLevels: [...efforts] } : {}),
     ...(isEffort(m._meta?.reasoningEffort) ? { defaultEffort: m._meta.reasoningEffort } : {}),
     ...(m.modelId === usual ? { usual: true } : {}),
@@ -68,6 +69,8 @@ export function toModel(m: GrokModel, usual?: string): ModelOption {
 
 export interface Usage {
   kind?: string
+  /** what it is called: Ultra */
+  plan?: string
   period?: string
   usedPercent?: number
   resetsAtMs?: number
@@ -122,8 +125,9 @@ export function createGrokHost(opts: { version: string; cwd: string; records: Gr
       return (model === null ? undefined : sizes.get(model)) ?? 0
     },
     plans: async (fresh = false) => {
-      const its = toUsage(await usage(fresh ? FRESH_MS : USAGE_MS))
-      return its.available ? [{ profile: 'Grok', usage: its }] : []
+      const said = await usage(fresh ? FRESH_MS : USAGE_MS)
+      const its = toUsage(said)
+      return its.available ? [{ profile: 'Grok', ...(said?.plan ? { plan: said.plan } : {}), usage: its }] : []
     },
     commands: COMMANDS,
   }

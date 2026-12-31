@@ -1,7 +1,9 @@
+import { Box } from 'lucide-react'
 import type { ComponentType } from 'react'
 import type { Effort, ModelOption } from '@/host-sessions/protocol'
 import { BrandMark } from '@/components/brand-mark'
 import { ClaudeMark } from '@/components/claude-mark'
+import { CodexMark } from '@/components/codex-mark'
 import { GeminiMark } from '@/components/gemini-mark'
 import { GrokMark } from '@/components/grok-mark'
 import { KimiMark } from '@/components/kimi-mark'
@@ -13,9 +15,9 @@ import { useProvider } from './providers'
 const EFFORT_NAMES: Record<Effort, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'xHigh', max: 'Max' }
 export const effortName = (effort: string): string => EFFORT_NAMES[effort as Effort] ?? effort
 
-const FROM = { sparkman: 'SparkMan', ollama: 'Ollama', gemini: 'Gemini', claude: 'Claude', kimi: 'Kimi', grok: 'Grok', other: 'Others' } as const
+const FROM = { sparkman: 'SparkMan', ollama: 'Ollama', gemini: 'Gemini', claude: 'Claude', openai: 'OpenAI', kimi: 'Kimi', grok: 'Grok', other: 'Others' } as const
 const GROUPS = Object.keys(FROM) as (keyof typeof FROM)[]
-const MARKS: Record<Exclude<keyof typeof FROM, 'other'>, ComponentType<{ className?: string; label?: string | null }>> = { sparkman: BrandMark, ollama: OllamaMark, gemini: GeminiMark, claude: ClaudeMark, kimi: KimiMark, grok: GrokMark }
+const MARKS: Record<Exclude<keyof typeof FROM, 'other'>, ComponentType<{ className?: string; label?: string | null }>> = { sparkman: BrandMark, ollama: OllamaMark, gemini: GeminiMark, claude: ClaudeMark, openai: CodexMark, kimi: KimiMark, grok: GrokMark }
 /** those are only there while a machine serves them */
 const served = (models: ModelOption[] | undefined) => models?.some((m) => m.from === 'sparkman' || m.from === 'ollama') ?? false
 
@@ -27,17 +29,17 @@ const fits = (_: string, search: string, words: string[] = []) => {
 
 /** The models by where they come from, with a field to find one. */
 export function ModelList({ models, current, busy = false, onPick }: { models: ModelOption[]; current: ModelOption | undefined; busy?: boolean; onPick: (model: ModelOption) => void }) {
-  // whoever has models of others stands for them
-  const { Mark } = useProvider()
+  // an agent's own come first
+  const { id } = useProvider()
   return (
     <Command filter={fits} defaultValue={current?.value} className="h-auto min-h-0 flex-1 bg-transparent p-0" label="Find a model">
       <CommandInput placeholder="Find a model" />
       {/* it fades where it goes on */}
       <CommandList label="Models" className="mt-1 max-h-[min(26rem,45dvh)] min-h-16 flex-1 scroll-pb-6 mask-b-from-[calc(100%-1.75rem)] pb-5">
         <CommandEmpty className="py-4 text-muted-foreground">No model by that name{served(models) ? ' is being served right now' : ''}.</CommandEmpty>
-        {GROUPS.map((from) => {
+        {GROUPS.toSorted((a, b) => Number(b === id) - Number(a === id)).map((from) => {
           const of = models.filter((m) => m.from === from)
-          const Icon = from === 'other' ? Mark : MARKS[from]
+          const Icon = from === 'other' ? null : MARKS[from]
           return (
             of.length > 0 && (
               <CommandGroup key={from} heading={FROM[from]}>
@@ -45,7 +47,7 @@ export function ModelList({ models, current, busy = false, onPick }: { models: M
                   <CommandItem key={m.value} value={m.value} keywords={[m.displayName, m.id ?? '', FROM[from]]} data-checked={m === current} disabled={busy} className="min-h-11 gap-3 rounded-md" onSelect={() => onPick(m)}>
                     {/* in a span, a mark keeps its own color on the row under the pointer */}
                     <span className="shrink-0">
-                      <Icon className="size-6" label={null} />
+                      {Icon ? <Icon className="size-6" label={null} /> : <Box className="size-6 p-0.5 text-muted-foreground" strokeWidth={1.5} aria-hidden />}
                     </span>
                     <span className="min-w-0">
                       <span className="block wrap-anywhere">{m.displayName}</span>

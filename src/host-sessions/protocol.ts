@@ -597,7 +597,7 @@ export interface ModelOption {
   /** how hard it thinks when nobody picked anything */
   defaultEffort?: Effort
   /** the group it is listed in: who serves it here, or whose it is */
-  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'kimi' | 'grok' | 'other'
+  from?: 'sparkman' | 'ollama' | 'gemini' | 'claude' | 'openai' | 'kimi' | 'grok' | 'other'
   /** what a program asks for it by, where `displayName` is another one */
   id?: string
 }
