@@ -9,7 +9,7 @@ const ROW = 'relative flex min-h-14 items-center gap-4 px-4 py-3 md:px-5'
 
 export function RowText({ label, hint, htmlFor }: { label: ReactNode; hint?: ReactNode; htmlFor?: string }) {
   return (
-    <div className="min-w-0 flex-1">
+    <div className="min-w-0 flex-1 wrap-anywhere">
       {htmlFor ? (
         // all of the row switches it
         <Label htmlFor={htmlFor} className="block text-base leading-snug font-normal after:absolute after:inset-0 after:content-[''] md:text-sm md:font-medium">{label}</Label>

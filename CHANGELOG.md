@@ -560,6 +560,7 @@ match, and the commit is tagged `v<version>`.
 
 ### Fixed
 
+- Settings on a phone: a long login no longer runs into *Sign out*.
 - A phone no longer rings for an answer in the conversation that is open on it. An iPhone says that its page isn't in use
   until somebody taps it, and SparkMan believed it. It now also tells the host at once when what it hears about is on
   screen. An answer you read on a computer while the agent still had something running in the background rang, too.

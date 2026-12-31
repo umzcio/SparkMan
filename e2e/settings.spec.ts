@@ -126,6 +126,23 @@ test.describe('on a phone', () => {
     await expect(page.getByTestId('settings-nav-general')).toBeVisible()
   })
 
+  test('a long login, and the long name of a silent conversation, stay clear of the buttons beside them', async ({ page }) => {
+    await page.route('**/api/auth/session', (r) => r.fulfill({ json: { authEnabled: true, user: 'somebody.with-a-long-name@subdomain.example.com' } }))
+    const id = `muted-${'x'.repeat(60)}`
+    await page.route('**/api/notices/settings', async (r) => r.fulfill({ json: { ...((await (await r.fetch()).json()) as object), muted: [id] } }))
+    for (const [section, button] of [['', 'Sign out'], ['?section=notifications', 'Unmute']]) {
+      await page.goto(`/settings${section}`)
+      const control = page.getByRole('button', { name: button, exact: true })
+      await expect(control).toBeVisible()
+      const over = await control.evaluate((b) => {
+        const text = document.createRange()
+        text.selectNodeContents(b.parentElement!.previousElementSibling!)
+        return text.getBoundingClientRect().right - b.getBoundingClientRect().left
+      })
+      expect(over, button).toBeLessThanOrEqual(0)
+    }
+  })
+
   test('no section scrolls sideways', async ({ page }) => {
     for (const s of ['general', 'notifications', 'sparkcode', 'gateway', 'sparks', 'simulator', 'about']) {
       await page.goto(`/settings?section=${s}`)

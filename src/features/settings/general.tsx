@@ -14,11 +14,13 @@ export function Account() {
   const off = session.data?.authEnabled === false
   const health = useQuery({ queryKey: ['claude', 'health'], queryFn: claudeApi.health, retry: false, enabled: off })
   const user = session.data?.user ?? health.data?.user ?? null
+  // an address that is too long for a phone goes on below at its @
+  const at = user?.indexOf('@') ?? -1
   if (!session.data) return <Group><Row label="…" /></Group>
   return (
     <Group>
       <Row
-        label={<span className="font-medium" data-testid="account">{user ?? 'This host'}</span>}
+        label={<span className="font-medium" data-testid="account">{at > 0 ? <>{user!.slice(0, at)}<wbr />{user!.slice(at)}</> : (user ?? 'This host')}</span>}
         hint={off ? 'Sign-in is off on this host' : 'Signed in'}
         icon={<span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-semibold text-brand uppercase" aria-hidden>{(user ?? 'S').slice(0, 1)}</span>}
       >
