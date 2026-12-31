@@ -45,7 +45,7 @@ function setup() {
   })
   const gw = new GatewayDb(':memory:')
   const m = new DeploymentManager(host, new FleetDb(':memory:'), gw, { fetch: fetchMock as unknown as typeof fetch, now: () => t })
-  return { m, gw, sh, proc, nodes, fetchMock, serve: (on: boolean) => (serving = on), advance: (ms: number) => (t += ms) }
+  return { m, gw, sh, host, proc, nodes, fetchMock, serve: (on: boolean) => (serving = on), advance: (ms: number) => (t += ms) }
 }
 
 describe('launchers', () => {
@@ -207,6 +207,42 @@ describe('launchers', () => {
     for (let i = 0; i < 3; i++) await m.refresh()
     expect(m.launchers.list().find((x) => x.id === l.id)).toMatchObject({ state: 'down', detail: 'Not answering on :8888' })
     expect(k.state).toBe('idle')
+  })
+
+  it('says so when a Spark short of memory ended the model, also when its log comes late', async () => {
+    const { m, host, proc, serve, advance } = setup()
+    const why = 'spark-02 was almost out of memory'
+    let known = false
+    host.memoryStop = vi.fn(() => (known ? why : null))
+    const l = m.launchers.create(RING)
+    const now = () => m.launchers.list().find((x) => x.id === l.id)
+    await m.startLauncher(l.id)
+    serve(true)
+    advance(60_000)
+    await m.refresh()
+    Object.assign(proc, { alive: false, exit: '' })
+    serve(false)
+    for (let i = 0; i < 3; i++) await m.refresh()
+    expect(now()).toMatchObject({ state: 'down', detail: 'Stopped answering on :8888' })
+    // asked for all its nodes, from about when it last answered
+    expect(host.memoryStop).toHaveBeenLastCalledWith(RING.nodeIds, 1_030_000)
+    known = true
+    await m.refresh()
+    await m.refresh()
+    expect(now()).toMatchObject({ state: 'down', detail: why })
+    expect(vi.mocked(host.activity).mock.calls.filter(([text]) => text.includes(why))).toEqual([[`Why GLM ring went down: ${why}`, 'spark-01']])
+
+    // answering again clears it, and a start that ends that way says it too
+    serve(true)
+    await m.refresh()
+    expect(now()).toMatchObject({ state: 'serving', detail: null })
+    serve(false)
+    await m.launchers.stop(l.id)
+    await vi.waitFor(() => expect(now()!.state).toBe('idle'))
+    await m.startLauncher(l.id)
+    Object.assign(proc, { alive: false, exit: '137' })
+    await m.refresh()
+    expect(now()).toMatchObject({ state: 'failed', detail: why })
   })
 
   it('a failed start never turns serving because some other server answers on its port', async () => {

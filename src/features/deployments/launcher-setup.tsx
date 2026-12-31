@@ -41,7 +41,7 @@ export function SetUpOn({ places, current, fleet, act, now }: { places: Launcher
                     {nodes}
                   </Link>
                 )}
-                <span className="min-w-0 truncate text-xs text-muted-foreground max-md:max-w-full md:flex-1">
+                <span className="min-w-0 text-xs text-muted-foreground max-md:max-w-full md:flex-1 md:truncate" title={l.detail ?? undefined}>
                   {l.state !== 'idle' ? <span className="text-foreground">{STATE[l.state]}</span> : ok ? <span className="text-brand">Free</span> : 'by' in way ? `In use by ${way.by}` : way.state}
                   {l.detail && ` · ${l.detail}`}
                 </span>

@@ -11,6 +11,7 @@ import { singleReading } from '../../src/lib/node-metrics.ts'
 import type { FleetConfigResolved, FleetHost } from './config.ts'
 import type { FleetDb } from './db.ts'
 import { ARCHIVE_MAX_DAYS, LogCollector, searchArchive, type LogStore } from './logs.ts'
+import { memoryStop, memoryStopText } from './memory-stop.ts'
 import { AlertEngine, type NodeState } from './alerts.ts'
 import { UpdateManager } from './updates.ts'
 import { JobStore } from './jobs.ts'
@@ -225,6 +226,10 @@ export class FleetService {
           activity: (text, nodeId) => this.db.addActivity('deploy', text, nodeId),
           changed: (topic) => this.changed(topic),
           refreshed: () => this.uses?.watch(),
+          memoryStop: (nodeIds, since) => {
+            const stop = opts.logs ? memoryStop(opts.logs, nodeIds, since) : null
+            return stop && memoryStopText(stop)
+          },
         }, db, gw, {
           now: this.now,
           keys: opts.engineKeys ?? new EngineKeys(),

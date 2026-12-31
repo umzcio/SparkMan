@@ -18,6 +18,8 @@ export interface LaunchHost {
   sh(id: string, command: string, opts?: { timeoutMs?: number; input?: string }): Promise<{ code: number; stdout: string }>
   activity(text: string, nodeId: string | null): void
   changed(topic: 'deployments' | 'nodes' | 'activity'): void
+  /** in words, when one of these nodes ended a model for lack of memory since then */
+  memoryStop?(nodeIds: string[], since: number): string | null
 }
 
 /** a time its scripts ran, on the nodes it had then */
@@ -52,6 +54,10 @@ const RUNS_KEPT_MS = 60 * 60_000
 const MAX_NODES = 8
 const LOG_LINES = 400
 const PROBE_MS = 2500
+/** a Spark short of memory may send its log late: a model that went down is looked up this many probes long */
+const MISSES_LOOKED_UP = 60
+/** how far back to look for the reason when SparkMan hasn't seen the model answer itself */
+const LOOK_BACK_MS = 5 * 60_000
 
 /** what a running launcher can't change */
 const LOCKED = ['nodeIds', 'dir', 'startScript', 'stopScript', 'port', 'sudo', 'model', 'engineKey'] as const
@@ -138,6 +144,8 @@ export class LauncherManager {
   private fetch: typeof fetch
   /** ids with a start or stop in flight, so refresh leaves them alone */
   private busy = new Set<string>()
+  /** when each one last answered */
+  private answered = new Map<string, number>()
   /** copies from the models library; null = no library on this site */
   readonly deployer: ModelDeployer | null
   /** the last model deploy per launcher, and how to cancel one in flight */
@@ -535,6 +543,13 @@ echo "$rc"`
     return { ids: j.data.map((m) => m.id), engine, contextLength: ctx }
   }
 
+  /** Whether a node ended it for lack of memory: since it last answered, or since its start. */
+  private memoryStop(l: Stored): string | null {
+    // the engine may still answer for a moment after it was told to end
+    const since = l.state === 'starting' ? (l.startedAt ?? this.now() - LOOK_BACK_MS) : (this.answered.get(l.id) ?? this.now() - LOOK_BACK_MS) - 30_000
+    return this.host.memoryStop?.(l.nodeIds, Math.max(since, l.startedAt ?? 0)) ?? null
+  }
+
   /** Follow every launcher: is the start script alive, did it exit, does the port answer. */
   async refresh(): Promise<void> {
     const nodes = this.host.nodes()
@@ -563,23 +578,30 @@ echo "$rc"`
       const up = taken ? null : await this.models(head.ip, l.port, this.engineAuth(l))
       const patch: Partial<Stored> = {}
       if (up) {
+        this.answered.set(l.id, this.now())
         Object.assign(patch, { state: 'serving', detail: null, models: up.ids, engine: up.engine, contextLength: up.contextLength || l.contextWindow || 0, misses: 0 })
         if (l.state !== 'serving') this.host.activity(`${l.name} is serving ${up.ids.join(', ')}`, head.id)
       } else if (l.state === 'serving' || l.state === 'down') {
         const misses = l.misses + 1
         patch.misses = misses
         if (misses >= MISSES_DOWN && l.state !== 'down') {
-          Object.assign(patch, { state: 'down', detail: alive ? `Not answering on :${l.port}` : exit ? `${l.startScript} exited ${exit}` : `Stopped answering on :${l.port}` })
+          Object.assign(patch, { state: 'down', detail: this.memoryStop(l) ?? (alive ? `Not answering on :${l.port}` : exit ? `${l.startScript} exited ${exit}` : `Stopped answering on :${l.port}`) })
           this.host.activity(`${l.name} went down: ${patch.detail}`, head.id)
+        } else if (l.state === 'down' && misses <= MISSES_LOOKED_UP) {
+          const why = this.memoryStop(l)
+          if (why && why !== l.detail) {
+            Object.assign(patch, { detail: why })
+            this.host.activity(`Why ${l.name} went down: ${why}`, head.id)
+          }
         }
       } else if (!alive && exit !== null && exit !== 0) {
-        Object.assign(patch, { state: 'failed', detail: `${l.startScript} exited ${exit}`, models: [] })
-        if (l.state !== 'failed') this.host.activity(`${l.name} failed: ${l.startScript} exited ${exit}`, head.id)
+        Object.assign(patch, { state: 'failed', detail: this.memoryStop(l) ?? `${l.startScript} exited ${exit}`, models: [] })
+        this.host.activity(`${l.name} failed: ${patch.detail}`, head.id)
       } else if (!alive && !hasPid && l.state !== 'failed') {
         // its run files are gone (head reinstalled, cache wiped): nothing left to follow
         Object.assign(patch, { state: 'idle', detail: 'Lost track of the start script on the head', startedAt: null, models: [] })
       } else if (l.state === 'starting' && l.startedAt && this.now() - l.startedAt > LOAD_TIMEOUT_MS) {
-        Object.assign(patch, { state: 'failed', detail: `No answer on :${l.port} after ${LOAD_TIMEOUT_MS / 60_000} min` })
+        Object.assign(patch, { state: 'failed', detail: this.memoryStop(l) ?? `No answer on :${l.port} after ${LOAD_TIMEOUT_MS / 60_000} min` })
         this.host.activity(`${l.name} failed: ${patch.detail}`, head.id)
       } else if (l.state === 'idle' && alive) {
         Object.assign(patch, { state: 'starting', startedAt: l.startedAt ?? this.now() })

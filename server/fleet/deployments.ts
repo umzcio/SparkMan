@@ -20,6 +20,8 @@ export interface DeployHost {
   changed(topic: 'deployments' | 'nodes' | 'activity'): void
   /** every server and its engine has just been read again */
   refreshed?(): void
+  /** in words, when one of these nodes ended a model for lack of memory since then */
+  memoryStop?(nodeIds: string[], since: number): string | null
 }
 
 interface Discovered {
