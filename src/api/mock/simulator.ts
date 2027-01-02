@@ -24,6 +24,7 @@ import {
 } from './metrics'
 import { hash, mulberry32, noise } from './rng'
 import type { WorkOn } from '@/lib/deployment-work'
+import { publicId } from '@/lib/model-names'
 
 export const REBOOT_MS = 20_000
 export const DEPLOY_PENDING_MS = 3_000
@@ -63,6 +64,8 @@ interface SimDeployment extends DeploymentSpec {
   /** started by a launcher, shown under its name */
   launcherId?: string
   label?: string
+  title?: string
+  build?: string
 }
 
 interface SimKey extends ApiKey {
@@ -404,7 +407,8 @@ export class Simulator {
     if (!/^[\w.+-]+\.sh$/.test(startScript)) throw new SimError('invalid', 'Start script must be a file name ending in .sh, in that folder')
     const port = Number(input.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SimError('invalid', 'Port must be 1–65535')
-    return { name, nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), project: input.project?.trim() ?? '', model: input.model ?? null, engineKey: input.engineKey === true }
+    const words = (s?: string) => (s ?? '').trim()
+    return { name, title: words(input.title), build: words(input.build), maker: words(input.maker), nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), project: input.project?.trim() ?? '', model: input.model ?? null, engineKey: input.engineKey === true }
   }
 
   createLauncher(input: Partial<LauncherInput>): Launcher {
@@ -452,7 +456,7 @@ export class Simulator {
     const now = this.now()
     this.deployments.push({
       id: l.id, model: 'gpt-oss-20b', engine: 'TensorFold', replicas: [{ id: `${l.id}-r0`, nodeIds: [...l.nodeIds] }], memoryGBPerNode: 60,
-      trafficWeight: 0.3, peakTokensPerSec: 700, peakRps: 1, createdAgoMs: 0, status: 'pending', statusSince: now, createdAt: now, launcherId: l.id, label: l.name,
+      trafficWeight: 0.3, peakTokensPerSec: 700, peakRps: 1, createdAgoMs: 0, status: 'pending', statusSince: now, createdAt: now, launcherId: l.id, label: l.name, title: l.title, build: l.build,
     })
     this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, lastStartedAt: now, engineKeySet: x.engineKeySet || x.engineKey === true } : x))
     this.log('deploy', `Starting ${l.name} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
@@ -530,7 +534,7 @@ export class Simulator {
   }
 
   getGatewayInfo(): GatewayInfo {
-    return { keepDays: this.keepDays, baseUrl: GATEWAY_BASE_URL, defaultModel: 'qwen3-235b-a22b', models: [...new Set(this.getDeployments().filter((d) => d.status === 'serving' || d.status === 'degraded').map((d) => d.model))] }
+    return { keepDays: this.keepDays, baseUrl: GATEWAY_BASE_URL, defaultModel: 'qwen3-235b-a22b', models: [...new Set(this.getDeployments().filter((d) => d.status === 'serving' || d.status === 'degraded').map((d) => d.gatewayName ?? d.model))] }
   }
 
   getGatewaySeries(range: TimeRange): GatewayPoint[] {
@@ -1275,6 +1279,8 @@ export class Simulator {
       id: d.id,
       model: d.model,
       displayName: d.label ?? cat.displayName,
+      ...(d.title ? { title: d.title, gatewayName: publicId(d.title) } : {}),
+      ...(d.build ? { build: d.build } : {}),
       engine: d.engine,
       quant: cat.quant,
       replicas: clone(d.replicas),

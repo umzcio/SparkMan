@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { ChevronDown, ChevronRight, MoreHorizontal, Play, Plus } from 'lucide-react'
 import { useState } from 'react'
 import type { Launcher } from '@/api/types'
+import { MakerLogo } from '@/components/maker-logo'
 import { NodesChain } from '@/components/nodes-chain'
 import { EmptyState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { baseName, canStart, inTheWayText, matches, mayStart, setupsOf, type Fleet, type Setup } from './data'
+import { canStart, inTheWayText, makerFor, matches, mayStart, setupsOf, titleOf, type Fleet, type Setup } from './data'
 import { LauncherItems, type LauncherActions } from './launcher-actions'
 
 export interface LauncherFilter {
@@ -120,8 +121,12 @@ function SetupRow({ s, fleet, act, now }: { s: Setup; fleet: Fleet; act: Launche
   const says = ok ? note : inTheWayText(s.places, fleet)
   return (
     <div className={cn('grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b px-4 py-1.5 transition-colors last:border-0 hover:bg-muted/40 max-lg:py-2.5', GRID)} data-testid="launcher-row">
-      <Link to="/deployments/$deploymentId" params={{ deploymentId: s.id }} className="truncate text-sm font-medium hover:underline" title={s.places[0].name}>
-        {s.title}
+      <Link to="/deployments/$deploymentId" params={{ deploymentId: s.id }} className="group/name flex min-w-0 items-center gap-2.5" title={s.places[0].name}>
+        <MakerLogo maker={makerFor(s.places[0])} size="sm" />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium group-hover/name:underline">{s.title}</span>
+          {s.build && <span className="block truncate text-xs text-muted-foreground">{s.build}</span>}
+        </span>
       </Link>
       <div className="min-w-0 max-lg:order-3 max-lg:col-span-2">
         <Places places={s.places} fleet={fleet} />
@@ -170,7 +175,7 @@ export function LaunchersView({ launchers, fleet, act, now, filter, onFilter }: 
   const none = idle.length
     ? `Every launcher${filtered ? ' that matches' : ''} needs a node that isn’t free. Stop a model on the Running tab to make room.`
     : runs.length
-      ? `${baseName(runs[0].name)}${runs.length > 1 ? ` and ${runs.length - 1} more` : ''} ${runs.length > 1 ? 'are' : 'is'} on the Running tab.`
+      ? `${titleOf(runs[0])}${runs.length > 1 ? ` and ${runs.length - 1} more` : ''} ${runs.length > 1 ? 'are' : 'is'} on the Running tab.`
       : filtered ? 'No launcher matches.' : 'Every launcher is running or archived.'
   const list = (rows: Setup[], way: string, dim = false) => (
     <Card className={cn('gap-0 py-0', dim && 'text-muted-foreground')}>

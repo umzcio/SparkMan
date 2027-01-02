@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { makerOf, publicId } from '@/lib/model-names'
 import { canEdit, gb, modelLabel } from './launcher-text'
 
 /** a library entry by what people call it: the HF repo and short revision, or the folder */
@@ -19,7 +20,7 @@ const CAP_LABELS: [ModelCap, string][] = [
   ['images', 'Read images'],
 ]
 
-const EMPTY: LauncherInput = { name: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', project: '', model: null, engineKey: false }
+const EMPTY: LauncherInput = { name: '', title: '', build: '', maker: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', project: '', model: null, engineKey: false }
 const NO_MODEL = '__none__'
 
 /** where the server puts an entry when the form leaves the folder empty (HF snapshots into the HF cache) */
@@ -43,7 +44,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const nodes = useNodes()
   const save = useSaveLauncher()
   const init = editing === 'new' ? EMPTY : editing
-  const [form, setForm] = useState<LauncherInput>({ name: init.name, nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, project: init.project ?? '', model: init.model ?? null, engineKey: init.engineKey === true })
+  const [form, setForm] = useState<LauncherInput>({ name: init.name, title: init.title ?? '', build: init.build ?? '', maker: init.maker ?? '', nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, project: init.project ?? '', model: init.model ?? null, engineKey: init.engineKey === true })
   const library = useLibrary()
   // partial downloads can't be served, so they are never offered
   const entries = (library.data ?? []).filter((e) => !e.problem)
@@ -75,6 +76,30 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
           <Label htmlFor="ln-name">Name</Label>
           <Input id="ln-name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="GLM ring (TensorFold)" required />
         </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="ln-title">Title</Label>
+          <Input id="ln-title" value={form.title ?? ''} maxLength={60} onChange={(e) => set({ title: e.target.value })} placeholder="GLM 5.3 Flash" />
+          <p className="text-xs text-muted-foreground">
+            {publicId(form.title ?? '') ? (
+              <>
+                The gateway lists it as <span className="font-mono break-all">{publicId(form.title ?? '')}</span>. Its exact model name goes on working.
+              </>
+            ) : (
+              'For a model people use: what the pages and the gateway call it. Leave it empty for tests.'
+            )}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="ln-build">Build</Label>
+            <Input id="ln-build" value={form.build ?? ''} maxLength={80} onChange={(e) => set({ build: e.target.value })} placeholder="EXL3, 4-bit" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="ln-maker">Maker</Label>
+            <Input id="ln-maker" value={form.maker ?? ''} maxLength={96} onChange={(e) => set({ maker: e.target.value.trim() })} placeholder={makerOf(form.model?.key.split('__')[0], form.title, form.name) ?? 'zai-org'} />
+          </div>
+        </div>
+        <p className="-mt-3 text-xs text-muted-foreground">The build is the small line under the title. The maker is a Hugging Face organization, for the logo; it is filled in by itself when SparkMan knows the model.</p>
         <div className="flex flex-col gap-2">
           <Label htmlFor="ln-head">Head node</Label>
           <Select disabled={locked} value={head ?? ''} onValueChange={(v) => set({ nodeIds: [v, ...form.nodeIds.filter((x) => x !== v)] })}>

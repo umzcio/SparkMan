@@ -1,5 +1,6 @@
 import type { Deployment, DeploymentUse, FleetNode, Launcher, LauncherState } from '@/api/types'
 import { formatDuration } from '@/lib/format'
+import { makerOf } from '@/lib/model-names'
 
 /** a model on the fleet, with the launcher that started it when one did */
 export interface Up {
@@ -11,7 +12,13 @@ export interface Up {
 /** A launcher's name without what follows in brackets: people put the engine and the nodes there, which the page shows anyway. */
 export const baseName = (name: string): string => name.replace(/\s*\(.*$/, '').trim() || name
 
-export const nameOf = ({ d, l }: Up): string => baseName(l?.name ?? d.displayName)
+/** what people call what a launcher serves: its title, or its name when it has none */
+export const titleOf = (l: Launcher): string => l.title || baseName(l.name)
+
+export const nameOf = ({ d, l }: Up): string => (l ? titleOf(l) : baseName(d.displayName))
+
+/** Who made its model: as its launcher says, else told from the library folder (the surest) and the names. */
+export const makerFor = (l: Launcher | null | undefined, d?: Deployment): string | null => l?.maker || makerOf(l?.model?.key.split('__')[0], l?.title, l?.name, d?.model)
 
 export type UpState = Exclude<LauncherState, 'idle'>
 
@@ -95,6 +102,7 @@ export const inTheWayText = (places: Launcher[], fleet: Fleet): string => {
 export interface Setup {
   id: string
   title: string
+  build: string
   places: Launcher[]
 }
 
@@ -106,16 +114,16 @@ const latestFirst = (a: Launcher, b: Launcher) => started(b) - started(a) || a.n
 export function setupsOf(launchers: Launcher[]): Setup[] {
   const by = new Map<string, Launcher[]>()
   for (const l of [...launchers].sort(latestFirst)) by.set(setupKey(l), [...(by.get(setupKey(l)) ?? []), l])
-  const setups = [...by.values()].map((places) => ({ id: places[0].id, title: baseName(places[0].name), places }))
-  // two setups of the same name differ in what their brackets say
-  return setups.map((s) => (setups.some((x) => x !== s && x.title === s.title) ? { ...s, title: s.places[0].name } : s))
+  const setups = [...by.values()].map((places) => ({ id: places[0].id, title: titleOf(places[0]), build: places[0].build ?? '', places }))
+  // two setups of the same title differ in their build, or else in what their names say
+  return setups.map((s) => (setups.some((x) => x !== s && x.title === s.title && x.build === s.build) ? { ...s, title: s.places[0].name } : s))
 }
 
 /** a launcher's setup, everywhere it is set up for */
 export const setupOf = (l: Launcher, all: Launcher[]): Launcher[] => all.filter((x) => x.id === l.id || (!x.archived && setupKey(x) === setupKey(l))).sort(latestFirst)
 
 export const matches = (l: Launcher, words: string[]): boolean => {
-  const text = [l.name, l.notes, l.dir, l.startScript, ...l.nodeIds].join('\n').toLowerCase()
+  const text = [l.name, l.title, l.build, l.notes, l.dir, l.startScript, ...l.nodeIds].join('\n').toLowerCase()
   return words.every((w) => text.includes(w))
 }
 

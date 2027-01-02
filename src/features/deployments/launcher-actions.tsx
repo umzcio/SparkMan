@@ -6,7 +6,7 @@ import type { Launcher } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { baseName, listed, mayStart, type Fleet } from './data'
+import { titleOf, listed, mayStart, type Fleet } from './data'
 import { LauncherSheet } from './launcher-form'
 import { LauncherLogSheet } from './launcher-log'
 import { canEdit } from './launcher-text'
@@ -77,7 +77,7 @@ export function useLauncherActions(fleet: Fleet | null, onShow?: () => void): La
   // the launcher stays while its question fades out
   const [asking, setAsking] = useState<{ what: 'start' | 'rotate' | 'remove'; l: Launcher; open: boolean } | null>(null)
   const start = (l: Launcher) =>
-    startIt.mutate(l.id, { onSuccess: (x) => void toast.success(`Starting ${baseName(x.name)}`, onShow && { action: { label: 'Show', onClick: onShow } }) })
+    startIt.mutate(l.id, { onSuccess: (x) => void toast.success(`Starting ${titleOf(x)}`, onShow && { action: { label: 'Show', onClick: onShow } }) })
   const ask = (what: 'start' | 'rotate' | 'remove') => (l: Launcher) => setAsking({ what, l, open: true })
   const l = asking?.l
   const question = (what: 'start' | 'rotate' | 'remove') => ({ open: asking?.what === what && asking.open, onClose: () => setAsking((a) => a && { ...a, open: false }) })
@@ -97,7 +97,7 @@ export function useLauncherActions(fleet: Fleet | null, onShow?: () => void): La
         <LauncherLogSheet launcher={logOf} onClose={() => setLogOf(null)} />
         {l && (
           <>
-            <Confirm {...question('start')} title={`Start ${baseName(l.name)} anyway?`} action="Start anyway" onConfirm={() => start(l)}>
+            <Confirm {...question('start')} title={`Start ${titleOf(l)} anyway?`} action="Start anyway" onConfirm={() => start(l)}>
               {fleet && besides(l, fleet)}
             </Confirm>
             <Confirm {...question('rotate')} title={`New engine key for ${l.name}?`} action="Make a new key" onConfirm={() => rotateIt.mutate(l.id)}>

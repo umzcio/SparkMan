@@ -103,7 +103,7 @@ import { mountOtherHosts } from './other-hosts/routes.ts'
 import { mountFleet } from './fleet/routes.ts'
 import type { FleetService } from './fleet/service.ts'
 import { opencodeManifest, publicBase } from './gateway/proxy.ts'
-import type { GatewayDb } from './gateway/store.ts'
+import { listedModels, type GatewayDb } from './gateway/store.ts'
 
 export interface AppConfig {
   store: SessionStore
@@ -1385,7 +1385,7 @@ export function createApp(cfg: AppConfig): Hono<Env> {
   if (gw) {
     app.get('/.well-known/opencode', (c) => {
       if (!isLoopback(c) || !hostAllowed(new URL(c.req.url).hostname.toLowerCase())) return c.json({ error: 'Forbidden' }, 403)
-      return c.json(opencodeManifest(publicBase(c).replace(/\/v1$/, ''), gw.routes().models))
+      return c.json(opencodeManifest(publicBase(c).replace(/\/v1$/, ''), listedModels(gw.routes().models)))
     })
   }
 

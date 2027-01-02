@@ -377,7 +377,7 @@ export class OmpSession implements HostSession {
       commands: commands.map((c) => ({ name: c.name, description: c.description ?? '', argumentHint: c.input?.hint ?? '', ...(c.aliases ? { aliases: c.aliases } : {}), ...(c.source === 'builtin' ? { builtin: true } : {}) })),
       terminalCommands: [],
       skills: commands.filter((c) => c.source === 'skill').map((c) => c.name),
-      models: models.map(toOption),
+      models: models.filter((m) => !m.unlisted || m.ref === this.summary.model).map(toOption),
       agents: [],
       account: null,
       outputStyle: null,
@@ -533,7 +533,7 @@ export class OmpSession implements HostSession {
     const { summary } = this
     // a fork begins with a copy of the conversation it comes from
     if (summary.forkAt && !existsSync(summary.threadId ?? '')) throw new Error('omp’s own record of the conversation this comes from is gone, so it can’t be forked.')
-    const model = summary.model === null ? models[0] : models.find((m) => m.ref === summary.model)
+    const model = summary.model === null ? models.find((m) => !m.unlisted) : models.find((m) => m.ref === summary.model)
     if (!model) throw new Error(summary.model === null ? 'No model is being served right now that omp could use.' : `${summary.model.replace(/^\w+\//, '')} isn’t being served right now. Pick another model, or start it again.`)
     const kept = summary.threadId
     const resume = kept && existsSync(kept) ? kept : undefined

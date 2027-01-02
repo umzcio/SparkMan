@@ -51,6 +51,26 @@ test('stop a model, start another on the node it leaves', async ({ page }) => {
   await expect(row(page, 'Orion 120B')).toContainText('Starting')
   await expect(row(page, 'Orion 120B')).toContainText(/tok\/s/, { timeout: 30_000 })
   await expect(page.getByTestId('free-row')).toHaveCount(0)
+  // what people call it, the build small under it, and the name the gateway lists it under
+  await expect(row(page, 'Orion 120B').getByTestId('build')).toHaveText('MXFP4, one node')
+  await expect(row(page, 'Orion 120B').getByTitle('Copy the model name for your client')).toHaveText('Orion-120B')
+  await row(page, 'Orion 120B').getByRole('link', { name: 'Orion 120B' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Orion 120B')
+  await expect(page.getByTestId('build')).toHaveText('MXFP4, one node')
+  await expect(page.getByTestId('setup')).toContainText('Orion 120B (vLLM, dell-02)')
+  await expect(page.getByTestId('setup')).toContainText('gpt-oss-20b')
+})
+
+test('a launcher gets a title, which is the name the gateway lists', async ({ page }) => {
+  await page.goto('/deployments?view=launchers')
+  await setup(page, 'Atlas 400B 4x').getByRole('button', { name: 'Atlas 400B 4x actions' }).click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  await page.getByLabel('Title').fill('Atlas 400B (new)')
+  await expect(page.getByRole('dialog')).toContainText('The gateway lists it as Atlas-400B-new.')
+  await page.getByLabel('Build').fill('FP8, 4 nodes')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(setup(page, 'Atlas 400B (new)')).toContainText('FP8, 4 nodes')
+  await expect(setup(page, 'Atlas 400B 4x')).toHaveCount(0)
 })
 
 test('find a launcher by name, notes and node; the archived ones are tucked away', async ({ page }) => {

@@ -13,6 +13,14 @@ match, and the commit is tagged `v<version>`.
 
 ### Added
 
+- Deployments: a launcher can have a **title**, a **build** and a **maker**. For a model people use, the title ("DeepSeek
+  V4.1 Flash") takes the place of the launcher's name on the pages, and the build ("EXL3, 4-bit") stands small under it. All
+  three can be changed while the model runs. A launcher without a title, such as one for a test, looks as before.
+- The **gateway lists a model under its title**: `DeepSeek-V4.1-Flash` instead of the engine's long name. The engine's own name
+  still answers, always with that build, so scripts, saved settings and keys limited to it go on working. Two different
+  builds never share a name: the one that started first has it. `/v1/models` also says each model's `name`, `build` and, as `root`,
+  the engine's own name. Restart `sparkman-gateway` once after the update; until then both names are in the list.
+- Deployments shows the **logo of who made a model**, told from its library folder or its name, or set on the launcher.
 - On a phone's Home Screen, **drag down from the top to load SparkMan anew**. When the host can't be reached, it says so, and
   the page stays.
 - Settings > Gateway: **how long request logs are kept**, 7, 14, 30 or 90 days. Fewer days ask before they delete anything.

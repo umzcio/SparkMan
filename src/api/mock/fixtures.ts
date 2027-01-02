@@ -123,15 +123,15 @@ export const CALLERS: Record<string, string[]> = {
   'dep-qwen36': ['key-codex', 'key-cursor'],
 }
 
-export type LauncherSpec = Pick<LauncherInput, 'name' | 'nodeIds' | 'dir' | 'notes'> & Partial<Pick<LauncherInput, 'stopScript' | 'port' | 'sudo' | 'model' | 'engineKey'>> & { id: string; lastStartedAgoMs: number | null; archived?: boolean }
+export type LauncherSpec = Pick<LauncherInput, 'name' | 'nodeIds' | 'dir' | 'notes'> & Partial<Pick<LauncherInput, 'title' | 'build' | 'maker' | 'stopScript' | 'port' | 'sudo' | 'model' | 'engineKey'>> & { id: string; lastStartedAgoMs: number | null; archived?: boolean }
 
 /** example launchers; two of the setups are there once per place they can run on */
 export const LAUNCHER_SPECS: LauncherSpec[] = [
   { id: 'ln-nova-a', name: 'Nova 70B 2x (TensorFold, spark-01 + spark-02)', nodeIds: ['spark-01', 'spark-02'], dir: '~/nova', notes: 'Fastest at one request at a time.\nThe first start on a node copies 42 GB.', model: { key: 'Example__example-70B-NVFP4', dir: '~/models/example-70B-NVFP4' }, engineKey: true, lastStartedAgoMs: 2 * DAY },
   { id: 'ln-nova-b', name: 'Nova 70B 2x (TensorFold, dell-01 + dell-02)', nodeIds: ['dell-01', 'dell-02'], dir: '~/nova', notes: '', model: { key: 'Example__example-70B-NVFP4', dir: '~/models/example-70B-NVFP4' }, engineKey: true, lastStartedAgoMs: 9 * DAY },
-  { id: 'ln-orion-a', name: 'Orion 120B (vLLM, spark-05)', nodeIds: ['spark-05'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: 5 * DAY },
-  { id: 'ln-orion-b', name: 'Orion 120B (vLLM, spark-06)', nodeIds: ['spark-06'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: 6 * DAY },
-  { id: 'ln-orion-c', name: 'Orion 120B (vLLM, dell-02)', nodeIds: ['dell-02'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: null },
+  { id: 'ln-orion-a', name: 'Orion 120B (vLLM, spark-05)', title: 'Orion 120B', build: 'MXFP4, one node', nodeIds: ['spark-05'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: 5 * DAY },
+  { id: 'ln-orion-b', name: 'Orion 120B (vLLM, spark-06)', title: 'Orion 120B', build: 'MXFP4, one node', nodeIds: ['spark-06'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: 6 * DAY },
+  { id: 'ln-orion-c', name: 'Orion 120B (vLLM, dell-02)', title: 'Orion 120B', build: 'MXFP4, one node', nodeIds: ['dell-02'], dir: '~/orion', notes: 'Reads images. 128K context.', port: 8000, lastStartedAgoMs: null },
   { id: 'ln-atlas', name: 'Atlas 400B 4x (vLLM)', nodeIds: ['gx10-01', 'gx10-02', 'gx10-03', 'gx10-04'], dir: '~/atlas-vllm', notes: 'Takes about 9 minutes to load.', port: 8000, lastStartedAgoMs: 4 * DAY + 3_600_000 },
   { id: 'ln-swap', name: 'Small models (llama-swap)', nodeIds: ['spark-04'], dir: '/opt/llama-swap', notes: 'Loads each model when it is asked for.', stopScript: null, port: 9090, sudo: true, lastStartedAgoMs: 21 * DAY },
   { id: 'ln-nova-old', name: 'Nova 70B 2x, first build', nodeIds: ['spark-01', 'spark-02'], dir: '~/nova-old', notes: '', lastStartedAgoMs: 40 * DAY, archived: true },

@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { LogLine } from '../../src/api/types.ts'
 import { patternOf } from '../fleet/logs.ts'
 import { Balance, conversationOf } from './balance.ts'
-import type { GatewayDb, RequestRow, RouteTable, RouteTarget } from './store.ts'
+import { isListed, type GatewayDb, type RequestRow, type RouteTable, type RouteTarget } from './store.ts'
 
 export interface Usage {
   promptTokens: number
@@ -149,10 +149,10 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
     opts.log?.(requestLogLine(row, keyName))
   }
 
-  /** the routed models this key may see and call */
+  /** the models this key is shown: with a scope of its own, the names in it, whichever of a model's names those are */
   const visible = (key: { models: string[] | null }): RouteTable['models'] => {
     const all = db.routes().models
-    return key.models === null ? all : Object.fromEntries(Object.entries(all).filter(([m]) => key.models!.includes(m)))
+    return Object.fromEntries(Object.entries(all).filter(([m, targets]) => (key.models === null ? isListed(m, targets) : key.models.includes(m))))
   }
 
   const models = (c: Context) => {
@@ -162,7 +162,9 @@ export function createGatewayApp(db: GatewayDb, opts: GatewayOptions = {}): Hono
     const data = Object.entries(visible(key)).sort(([a], [b]) => a.localeCompare(b)).map(([id, targets]) => {
       const ctx = Math.max(0, ...targets.map((t) => t.contextLength ?? 0))
       // vLLM's field name, which most clients already read
-      return { id, object: 'model', created, owned_by: 'sparkman', ...(ctx ? { max_model_len: ctx } : {}) }
+      // `root` is vLLM's word for the engine's own name
+      const { label: name, build, upstreamModel: engine } = targets[0] ?? {}
+      return { id, object: 'model', created, owned_by: 'sparkman', ...(name ? { name } : {}), ...(build ? { build } : {}), ...(engine && engine !== id ? { root: engine } : {}), ...(ctx ? { max_model_len: ctx } : {}) }
     })
     return c.json({ object: 'list', data })
   }

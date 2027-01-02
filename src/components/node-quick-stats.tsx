@@ -35,7 +35,7 @@ export function NodeQuickStats({ node, deployment, now }: { node: FleetNode; dep
         <span className="text-xs text-muted-foreground">{STATUS_LABEL[node.status]}</span>
       </div>
       <div className="truncate rounded-md bg-surface-2 px-2 py-1 font-mono text-xs">
-        {deployment ? `${deployment.model} · ${deployment.engine}` : live ? 'idle — no deployment' : 'unreachable'}
+        {deployment ? `${deployment.title ?? deployment.model} · ${deployment.engine}` : live ? 'idle — no deployment' : 'unreachable'}
         {(node.maintenance || node.drained) && <span className="ml-2 text-level-warn">{node.maintenance ? 'maintenance' : 'drained'}</span>}
       </div>
       {live ? (

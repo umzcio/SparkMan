@@ -80,7 +80,7 @@ function NodeCard({ node, deployment, index }: { node: FleetNode; deployment?: D
           <span className="truncate">{node.id}</span>
         </span>
         <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
-          {deployment ? `${deployment.model} · ${deployment.engine}` : node.live ? 'idle' : 'unreachable'}
+          {deployment ? `${deployment.title ?? deployment.model} · ${deployment.engine}` : node.live ? 'idle' : 'unreachable'}
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2">
           <UsageBar label="GPU" value={node.live?.gpuUtil ?? null} />

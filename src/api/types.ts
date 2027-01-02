@@ -95,6 +95,11 @@ export interface Deployment {
   id: string
   model: string
   displayName: string
+  /** its launcher's title and build, when it has them */
+  title?: string
+  build?: string
+  /** the name the gateway lists it under, when that isn't `model` */
+  gatewayName?: string
   engine: Engine
   quant: string
   replicas: Replica[]
@@ -267,6 +272,15 @@ export interface ModelDeploy {
 
 export interface LauncherInput {
   name: string
+  /**
+   * What people call the model, for one that is there for normal use ("Atlas 70B"): pages show it in place of the name, and the
+   * gateway lists the model under it (see `publicId`). '' or absent = a test or an experiment, shown by its name.
+   */
+  title?: string
+  /** which build of it, in a few words ("4-bit, 2 nodes"): a small line under the title */
+  build?: string
+  /** who made the model, as a Hugging Face organization, for its logo; '' or absent = told from the library entry or the name */
+  maker?: string
   /** every node the model occupies, head first; start/stop run on the head */
   nodeIds: string[]
   /** absolute, or ~/ for the SSH user's home on the head */

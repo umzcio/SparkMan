@@ -1,8 +1,9 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Boxes, Clock, Gauge, Hourglass, MemoryStick, Pencil, Play, Recycle, ScrollText, Sparkles } from 'lucide-react'
+import { Clock, Gauge, Hourglass, MemoryStick, Pencil, Play, Recycle, ScrollText, Sparkles } from 'lucide-react'
 import { useDeploymentHistory, useDeployments, useLaunchers, useNodes } from '@/api/hooks'
 import type { Deployment, DeploymentHistory, TimeRange } from '@/api/types'
 import { LiveBadge } from '@/components/live-badge'
+import { MakerLogo } from '@/components/maker-logo'
 import { MetricChart } from '@/components/metric-chart'
 import { NodesChain } from '@/components/nodes-chain'
 import { PageBody, PageHeader } from '@/components/page-header'
@@ -18,7 +19,7 @@ import { formatCompact, formatDateTime, formatDuration, formatNumber, formatPerc
 import { stagger } from '@/lib/motion'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
-import { baseName, canStart, fleetOf, mayStart, setupOf, stateOf } from './data'
+import { canStart, fleetOf, makerFor, mayStart, setupOf, stateOf, titleOf } from './data'
 import { DeploymentStatusText } from './deployment-status'
 import { Doing } from './doing'
 import { useLauncherActions } from './launcher-actions'
@@ -113,7 +114,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
   const d = deployments.data?.find((x) => x.id === id)
   const l = launchers.data?.find((x) => x.id === id)
   const known = deployments.isSuccess && launchers.isSuccess && history.isSuccess
-  const name = l ? baseName(l.name) : (d?.displayName ?? id)
+  const name = l ? titleOf(l) : (d?.displayName ?? id)
   const crumbs = [{ label: 'AI Gateway', to: '/gateway' as const }, { label: 'Deployments', to: '/deployments' as const }, { label: name }]
   const fleet = nodes.data && deployments.data && launchers.data ? fleetOf(nodes.data, deployments.data, launchers.data) : null
   const act = useLauncherActions(fleet, () => void navigate({ to: '/deployments' }))
@@ -144,7 +145,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
   }
 
   const facts = [
-    d?.engine ?? null, d && d.model !== d.displayName ? d.model : null, d?.quant || null, d ? `:${d.port}` : null,
+    d?.engine ?? null, d && d.model !== d.displayName ? (d.gatewayName ?? d.model) : null, d?.quant || null, d ? `:${d.port}` : null,
     d?.contextLength ? `${formatCompact(d.contextLength)} context` : null, d?.memoryGBPerNode ? `${d.memoryGBPerNode} GB per node` : null, d ? `since ${formatDateTime(d.createdAt)}` : null,
   ].filter(Boolean)
   // these have no metrics for SparkMan to read
@@ -157,9 +158,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
         crumbs={crumbs}
         title={
           <span className="flex flex-wrap items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-xl border bg-card">
-              <Boxes className="size-5" />
-            </span>
+            <MakerLogo maker={makerFor(l, d)} size="lg" />
             <span className="min-w-0 break-words">{name}</span>
             {idle ? (
               <Badge variant="outline">{idle.archived ? 'Archived' : 'Idle'}</Badge>
@@ -174,6 +173,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
         }
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {l?.build && <span className="basis-full text-foreground/80" data-testid="build">{l.build}</span>}
             {facts.length > 0 && <span className="font-mono text-xs">{facts.join(' · ')}</span>}
             {chains.map((ids) => (
               <NodesChain key={ids.join()} ids={ids} linked />

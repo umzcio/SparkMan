@@ -25,6 +25,10 @@ export interface RouteTarget {
   caps?: ModelCap[]
   /** a friendlier name than the model id, for client model pickers */
   label?: string
+  /** which build of the model it is, in a few words */
+  build?: string
+  /** the public name it is listed under, when it answers to the engine's own name as well */
+  listedAs?: string
   /** answers /v1/embeddings only; chat clients' model lists leave it out */
   embedding?: boolean
 }
@@ -34,6 +38,11 @@ export interface RouteTable {
   /** public model name → copies */
   models: Record<string, RouteTarget[]>
 }
+
+/** Whether a model list has this name: not when every copy behind it is listed under a better one. It answers all the same. */
+export const isListed = (id: string, targets: RouteTarget[]): boolean => targets.some((t) => (t.listedAs ?? id) === id)
+
+export const listedModels = (models: RouteTable['models']): RouteTable['models'] => Object.fromEntries(Object.entries(models).filter(([id, targets]) => isListed(id, targets)))
 
 export interface RequestRow {
   ts: number

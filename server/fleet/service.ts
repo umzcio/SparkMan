@@ -867,7 +867,7 @@ export class FleetService {
     if (!routes.length) throw new FleetError('conflict', `${dep.model} has no route (drained or offline nodes?)`)
     const base = { deploymentId: dep.id, engine: dep.engine, quant: dep.quant, contextLength: dep.contextLength }
     if (input.scope === 'gateway') {
-      return { ...base, baseUrl: `http://127.0.0.1:${process.env.SPARKMAN_GATEWAY_PORT ?? 4200}/v1`, model: routes[0].name, apiKey: this.benchKey(), nodeId: 'gateway', nodeIds: dep.replicas.flatMap((r) => r.nodeIds) }
+      return { ...base, baseUrl: `http://127.0.0.1:${process.env.SPARKMAN_GATEWAY_PORT ?? 4200}/v1`, model: (routes.find((r) => r.name === r.t.upstreamModel) ?? routes[0]).name, apiKey: this.benchKey(), nodeId: 'gateway', nodeIds: dep.replicas.flatMap((r) => r.nodeIds) }
     }
     const replica = dep.replicas.find((r) => r.nodeIds.includes(input.nodeId)) ?? dep.replicas[0]
     const route = routes.find((r) => r.t.nodeIds[0] === replica.nodeIds[0]) ?? routes[0]

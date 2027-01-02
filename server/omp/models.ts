@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { ModelOption } from '../../src/host-sessions/protocol.ts'
-import type { RouteTable } from '../gateway/store.ts'
+import { isListed, type RouteTable } from '../gateway/store.ts'
 
 /** A model omp can use here: one the gateway serves, or one of an Ollama server. */
 export interface OmpModel {
@@ -14,6 +14,9 @@ export interface OmpModel {
   maxOutput: number
   images: boolean
   thinking: boolean
+  build?: string
+  /** another name of one that is in the list: a conversation that began with it goes on, nobody is offered it */
+  unlisted?: boolean
 }
 
 export interface OmpSources {
@@ -41,7 +44,7 @@ export const toOption = (m: OmpModel): ModelOption => ({
   displayName: m.name,
   from: m.provider,
   ...(m.provider === 'sparkman' && m.id !== m.name ? { id: m.id } : {}),
-  description: [`${formatContext(m.context)} context`, ...(m.images ? ['sees pictures'] : [])].join(' · '),
+  description: [...(m.build ? [m.build] : []), `${formatContext(m.context)} context`, ...(m.images ? ['sees pictures'] : [])].join(' · '),
   ...(m.thinking ? { supportedEffortLevels: [...LEVELS], defaultEffort: USUAL } : {}),
 })
 
@@ -61,7 +64,7 @@ function gatewayModels(table: RouteTable): OmpModel[] {
     .map(([id, targets]) => {
       const context = Math.max(0, ...targets.map((t) => t.contextLength ?? 0)) || FALLBACK_CONTEXT
       const caps = targets[0].caps ?? []
-      return { ref: `sparkman/${id}`, provider: 'sparkman' as const, id, name: shortName(targets[0].label ?? id), context, maxOutput: output(context, targets.find((t) => t.maxOutput)?.maxOutput), images: caps.includes('images'), thinking: caps.includes('thinking') }
+      return { ref: `sparkman/${id}`, provider: 'sparkman' as const, id, name: shortName(targets[0].label ?? id), context, maxOutput: output(context, targets.find((t) => t.maxOutput)?.maxOutput), images: caps.includes('images'), thinking: caps.includes('thinking'), ...(targets[0].build ? { build: targets[0].build } : {}), ...(isListed(id, targets) ? {} : { unlisted: true }) }
     })
     .sort((a, b) => a.name.localeCompare(b.name))
 }

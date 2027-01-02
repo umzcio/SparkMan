@@ -3,7 +3,8 @@ import type { Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { KEEP_DAYS, type BenchKind, type StartSuiteInput, type GatewayInfo, type LauncherInput, type StartBenchInput, type GatewayRoute, type LogQueryInput, type SavedLogSearch, type ShowcaseInput, type SimEvent, type StartRolloutInput, type TimeRange, type UpdateRing } from '../../src/api/types.ts'
 import { gatewaySeries, usageReport } from '../gateway/stats.ts'
-import type { GatewayDb } from '../gateway/store.ts'
+import { KNOWN_MAKERS } from '../../src/lib/model-names.ts'
+import { listedModels, type GatewayDb } from '../gateway/store.ts'
 import { FleetError, type FleetService } from './service.ts'
 import { CoolingError, type CoolingManager } from './cooling.ts'
 import { JOB_PAGE } from '../../src/lib/jobs.ts'
@@ -310,8 +311,10 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     app.get(`${base}/launchers/:id/log`, wrap(async (c) => ({ text: await conflict(() => deps.launchers.log(nid(c))) })))
     app.get(`${base}/gateway/info`, wrap((c): GatewayInfo => {
       const url = new URL(c.req.url)
-      const models = Object.keys(gateway.routes().models).sort()
-      const busiest = usageReport(gateway, '24h', Date.now()).modelTotals[0]?.model
+      const routes = gateway.routes().models
+      const models = Object.keys(listedModels(routes)).sort()
+      const used = usageReport(gateway, '24h', Date.now()).modelTotals[0]?.model
+      const busiest = used && (Object.hasOwn(routes, used) ? (routes[used][0]?.listedAs ?? used) : used)
       // through tailscale serve the Host is the tailnet name; on the box itself point at the gateway port
       const baseUrl = url.hostname.endsWith('.ts.net') ? `https://${url.host}/v1` : `http://127.0.0.1:${process.env.SPARKMAN_GATEWAY_PORT ?? 4200}/v1`
       return { baseUrl, defaultModel: busiest && models.includes(busiest) ? busiest : (models[0] ?? ''), models, keepDays: gateway.keepDays() }
@@ -407,8 +410,11 @@ export function mountFleet(app: Hono<any>, fleet: FleetService, gateway?: Gatewa
     const logos = fleet.logos
     app.get(`${base}/leaderboard`, wrap(() => lb.get()))
     app.get(`${base}/leaderboard/results`, wrap((c) => fleet.results.list(c.req.query('build') || undefined)))
-    app.get(`${base}/leaderboard/logos/:id`, (c) => {
-      const f = logos?.file(nid(c))
+    app.get(`${base}/leaderboard/logos/:id`, async (c) => {
+      const org = nid(c)
+      // one nobody has asked for yet is fetched once: for the makers SparkMan knows, and those set on a launcher
+      if (logos && !logos.has(org) && (KNOWN_MAKERS.has(org) || fleet.deployments?.launchers.list().some((l) => l.maker === org))) await logos.ensure(org)
+      const f = logos?.file(org)
       if (!f) return c.json({ error: 'No cached logo for that organization' }, 404)
       return new Response(new Uint8Array(readFileSync(f.path)), {
         headers: { 'content-type': f.contentType, 'cache-control': 'private, max-age=604800', 'x-content-type-options': 'nosniff' },

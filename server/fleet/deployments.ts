@@ -1,4 +1,5 @@
 import type { Deployment, DeploymentHistory, DeploymentStatus, Engine, Launcher, LauncherState, ModelCap, TimeRange } from '../../src/api/types.ts'
+import { publicId } from '../../src/lib/model-names.ts'
 import { decodeSpeeds } from '../gateway/stats.ts'
 import type { GatewayDb, RouteTable, RouteTarget } from '../gateway/store.ts'
 import type { FleetDb } from './db.ts'
@@ -217,6 +218,29 @@ export class DeploymentManager {
     return out
   }
 
+  /**
+   * The public name of each launcher that has a title and holds it, by launcher id. A name is one build: of several with
+   * the same title the one that started first has it, along with other copies of the same build; the rest, and one whose
+   * title is the name of another server's model, keep the engine's own name.
+   */
+  private publicNames(targets: { name: string; target: RouteTarget }[]): Map<string, { id: string; title: string; build: string }> {
+    const own = new Map<string, Set<string>>()
+    for (const { name, target } of targets) own.set(name, (own.get(name) ?? new Set()).add(target.deploymentId))
+    const holds = new Map<string, string>()
+    const out = new Map<string, { id: string; title: string; build: string }>()
+    // a launcher in front of several models has no one name for them
+    const titled = this.launchers.active().filter((l) => l.title && l.state === 'serving' && l.models.length === 1)
+    for (const l of titled.sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0) || a.id.localeCompare(b.id))) {
+      const id = publicId(l.title!)
+      const model = l.models[0]
+      if (id !== model && own.has(id)) continue
+      if ((holds.get(id) ?? model) !== model) continue
+      holds.set(id, model)
+      out.set(l.id, { id, title: l.title!, build: l.build ?? '' })
+    }
+    return out
+  }
+
   /** Each server's "address:port" and the deployments behind it: more than one where a port fronts several loaded models. */
   servers(): Map<string, string[]> {
     const unloaded = new Set(this.discovered.filter((d) => d.dep.status === 'stopped').map((d) => d.dep.id))
@@ -259,7 +283,15 @@ export class DeploymentManager {
     const drained = new Set(this.host.nodes().filter((n) => n.drained || (n.status !== 'online' && n.status !== 'degraded' && !(settling && n.reported === false))).map((n) => n.id))
     // no prototype: an engine reporting a model called `constructor` or `__proto__` is just a name
     const models: RouteTable['models'] = Object.create(null) as RouteTable['models']
-    for (const { name, target } of this.targets()) if (!target.nodeIds.some((id) => drained.has(id))) (models[name] ??= []).push(target)
+    const targets = this.targets()
+    const names = this.publicNames(targets)
+    for (const { name, target } of targets) {
+      if (target.nodeIds.some((id) => drained.has(id))) continue
+      const pub = names.get(target.deploymentId)
+      const t: RouteTarget = pub ? { ...target, label: pub.title, ...(pub.build ? { build: pub.build } : {}), listedAs: pub.id } : target
+      // the engine's own name goes on answering: scripts, limited keys and saved settings have it
+      for (const id of new Set([name, pub?.id ?? name])) (models[id] ??= []).push(t)
+    }
     this.gw.setRoutes({ updatedAt: this.now(), models })
   }
 
@@ -276,7 +308,8 @@ export class DeploymentManager {
       }
     }
     const mem = new Map(this.host.nodes().map((n) => [n.id, n.memUsedGB ?? 0]))
-    const launched = this.launchers.active().map((l) => launcherDeployment(l, l.startedAt ?? this.now(), Math.round(mem.get(l.nodeIds[0]) ?? 0)))
+    const names = this.publicNames(this.targets())
+    const launched = this.launchers.active().map((l) => launcherDeployment(l, l.startedAt ?? this.now(), Math.round(mem.get(l.nodeIds[0]) ?? 0), names.get(l.id)?.id))
     // llama-swap's unloaded models are routable but not deployments
     const found = this.discovered.map((d) => d.dep).filter((d) => d.status !== 'stopped')
     return [...found.map((d) => (d.engine === 'llama-swap' ? d : { ...d, stoppable: false })), ...launched].map(withRates)
@@ -344,9 +377,10 @@ const LAUNCHER_STATUS: Record<LauncherState, DeploymentStatus> = {
 }
 
 /** A launcher that holds its nodes, as a deployment row. */
-function launcherDeployment(l: Launcher, createdAt: number, memoryGBPerNode: number): Deployment {
+function launcherDeployment(l: Launcher, createdAt: number, memoryGBPerNode: number, gatewayName?: string): Deployment {
   return {
     id: l.id, model: l.models[0] ?? l.name, displayName: l.name, engine: l.engine, quant: '', replicas: [{ id: `${l.id}-r0`, nodeIds: l.nodeIds }],
     status: LAUNCHER_STATUS[l.state], contextLength: l.contextLength, port: l.port, memoryGBPerNode, createdAt, tokensPerSec: 0, requestsPerSec: 0, launcherId: l.id,
+    ...(l.title ? { title: l.title } : {}), ...(l.build ? { build: l.build } : {}), ...(gatewayName && gatewayName !== l.models[0] ? { gatewayName } : {}),
   }
 }

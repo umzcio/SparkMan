@@ -157,7 +157,7 @@ function servingLines(d: Deployment, use: DeploymentUse | undefined, now: number
   const speed = real(use?.speed ?? []).filter((v) => v > 0)
   const rate = d.tokensPerSecFrom === 'pending' ? 'speed not known yet' : `${num(d.tokensPerSec, 1)} tokens/s, all requests together`
   return [
-    `${d.displayName} (model name ${d.model}): ${d.status} on ${servedOn(d)}, port ${d.port}; ${d.engine}${d.quant ? `, ${d.quant}` : ''}${d.contextLength ? `; context window ${num(d.contextLength)}` : ''}; since ${when(d.createdAt)}`,
+    `${d.title ? `${d.title}${d.build ? ` [${d.build}]` : ''}, launcher ` : ''}${d.displayName} (model name ${d.gatewayName ? `${d.gatewayName}, exactly ${d.model}` : d.model}): ${d.status} on ${servedOn(d)}, port ${d.port}; ${d.engine}${d.quant ? `, ${d.quant}` : ''}${d.contextLength ? `; context window ${num(d.contextLength)}` : ''}; since ${when(d.createdAt)}`,
     `  now: ${rate}${typeof d.running === 'number' ? `; ${plural(d.running, 'request')} running, ${num(d.waiting ?? 0)} waiting` : ''}${typeof d.kvPct === 'number' ? `; KV cache ${num(d.kvPct)}% full` : ''}${typeof d.decodeTokensPerSec === 'number' ? `; one request gets ${num(d.decodeTokensPerSec, 1)} tokens/s` : ''}`,
     ...(use
       ? [
@@ -178,11 +178,11 @@ async function models(view: FleetView, { show = 'serving', name }: { show?: 'ser
   const launchers = view.launchers()
   if (show === 'launchers') {
     // archived ones only for who asks by name
-    const all = launchers.filter((l) => (name ? has(name, l.name, ...l.nodeIds, ...l.models, l.model?.key) : !l.archived)).sort((a, b) => (b.lastStartedAt ?? 0) - (a.lastStartedAt ?? 0))
+    const all = launchers.filter((l) => (name ? has(name, l.name, l.title, ...l.nodeIds, ...l.models, l.model?.key) : !l.archived)).sort((a, b) => (b.lastStartedAt ?? 0) - (a.lastStartedAt ?? 0))
     return some(all, (l) => `${l.name}: ${l.state}${l.detail ? ` (${oneLine(l.detail, 300)})` : ''}; on ${l.nodeIds.join(' + ')}; last started ${l.lastStartedAt ? when(l.lastStartedAt) : 'never'}${l.archived ? '; archived' : ''}`, 'launchers')
   }
   const uses = new Map((await view.uses()).map((u) => [u.deploymentId, u]))
-  const served = view.deployments().filter((d) => has(name, d.displayName, d.model, servedOn(d)))
+  const served = view.deployments().filter((d) => has(name, d.title, d.gatewayName, d.displayName, d.model, servedOn(d)))
   const shown = new Set(view.deployments().map((d) => d.launcherId))
   const trouble = launchers.filter((l) => l.state !== 'idle' && l.state !== 'serving' && !shown.has(l.id) && has(name, l.name, ...l.nodeIds))
   return [

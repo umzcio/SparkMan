@@ -114,7 +114,7 @@ function People({ d, use, now }: { d: Deployment; use: DeploymentUse; now: numbe
         {direct && <Name name="Direct to engine" {...direct} now={now} />}
       </ul>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <CopyName model={d.model} />
+        <CopyName model={d.gatewayName ?? d.model} />
         {d.decodeTokensPerSec != null && (
           <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums" title="How fast one request generates, from the last 20 streamed requests through the gateway">
             {Math.round(d.decodeTokensPerSec)} tok/s per chat
@@ -155,7 +155,7 @@ export function UsedBy({ d, use, now }: { d: Deployment; use: DeploymentUse | nu
         <span className="text-xs text-muted-foreground tabular-nums">{busy ? ` · first request${d.running === 1 ? '' : 's'} in over an hour` : use.lastUsedAt ? ` · last used ${formatRelative(use.lastUsedAt, now)}` : ''}</span>
       </div>
       <div className="mt-1.5">
-        <CopyName model={d.model} />
+        <CopyName model={d.gatewayName ?? d.model} />
       </div>
     </Fact>
   )

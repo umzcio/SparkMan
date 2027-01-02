@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Copy, MoreHorizontal, Play, Square } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { DeploymentUse, FleetNode } from '@/api/types'
+import { MakerLogo } from '@/components/maker-logo'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -9,7 +10,7 @@ import { formatCompact, formatNumber } from '@/lib/format'
 import { stagger } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { copyText } from './copy'
-import { nameOf, ordered, span, stateOf, type Fleet, type Up } from './data'
+import { makerFor, nameOf, ordered, span, stateOf, type Fleet, type Up } from './data'
 import { Doing } from './doing'
 import { Fronts } from './fronts'
 import { LauncherItems, type LauncherActions } from './launcher-actions'
@@ -85,13 +86,17 @@ function RunningRow({ u, use, fleet, now, act, onStop, index }: { u: Up; use: De
           <Fronts key={r.id} ids={r.nodeIds} nodes={fleet.nodes} deployment={d} now={now} />
         ))}
       </span>
-      <div className="min-w-0">
-        <Link to="/deployments/$deploymentId" params={{ deploymentId: d.id }} className="text-[15px] leading-snug font-medium break-words hover:underline" title={u.l?.name ?? d.displayName}>
-          {nameOf(u)}
-        </Link>
-        <div className="mt-0.5 font-mono text-xs text-muted-foreground">{d.replicas.map((r) => r.nodeIds.join(' + ')).join(', ')}</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">
-          {[d.engine === 'Script' ? null : d.engine, d.contextLength ? `${formatCompact(d.contextLength)} context` : null, d.stoppable === false ? 'started outside SparkMan' : null].filter(Boolean).join(' · ')}
+      <div className="flex min-w-0 items-start gap-2.5 lg:gap-3">
+        <MakerLogo maker={makerFor(u.l, d)} className="mt-0.5 max-lg:size-7 max-lg:rounded-md" />
+        <div className="min-w-0">
+          <Link to="/deployments/$deploymentId" params={{ deploymentId: d.id }} className="text-[15px] leading-snug font-medium break-words hover:underline" title={u.l?.name ?? d.displayName}>
+            {nameOf(u)}
+          </Link>
+          {u.l?.build && <div className="mt-0.5 text-xs text-muted-foreground" data-testid="build">{u.l.build}</div>}
+          <div className="mt-0.5 font-mono text-xs text-muted-foreground">{d.replicas.map((r) => r.nodeIds.join(' + ')).join(', ')}</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            {[d.engine === 'Script' ? null : d.engine, d.contextLength ? `${formatCompact(d.contextLength)} context` : null, d.stoppable === false ? 'started outside SparkMan' : null].filter(Boolean).join(' · ')}
+          </div>
         </div>
       </div>
       {/* phones: the buttons sit beside the name */}

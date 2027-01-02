@@ -69,9 +69,9 @@ export function CommandMenu() {
           </CommandGroup>
           <CommandGroup heading="Deployments">
             {deployments?.map((d) => (
-              <CommandItem key={d.id} value={`deployment ${d.model} ${d.engine}`} onSelect={() => run(() => void navigate({ to: '/deployments' }))}>
+              <CommandItem key={d.id} value={`deployment ${d.title ?? ''} ${d.model} ${d.engine}`} onSelect={() => run(() => void navigate({ to: '/deployments' }))}>
                 <Boxes />
-                <span className="font-mono">{d.model}</span>
+                <span className={d.title ? undefined : 'font-mono'}>{d.title ?? d.model}</span>
                 <span className="ml-auto text-xs text-muted-foreground">{d.engine}</span>
               </CommandItem>
             ))}

@@ -6,6 +6,7 @@ import { NodesChain } from '@/components/nodes-chain'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatNumber, formatRelative } from '@/lib/format'
+import { publicId } from '@/lib/model-names'
 import { baseName, canStart, inTheWay, mayStart, type Fleet } from './data'
 import type { LauncherActions } from './launcher-actions'
 import { canEdit, modelLabel } from './launcher-text'
@@ -79,11 +80,12 @@ export function SetupAndNotes({ l }: { l: Launcher }) {
       <Section title="Setup">
         <Card className="gap-0 py-0" data-testid="setup">
           <dl>
-            {baseName(l.name) !== l.name && (
+            {(l.title || baseName(l.name) !== l.name) && (
               <Row label="Full name" mono={false}>
                 {l.name}
               </Row>
             )}
+            {l.title && l.models.length === 1 && l.models[0] !== publicId(l.title) && <Row label="Exact model name"><span title="The engine’s own name for it. The gateway answers to this one too, and always with this build.">{l.models[0]}</span></Row>}
             <Row label="Folder">{l.dir}</Row>
             <Row label="Start script">{l.startScript}</Row>
             {l.stopScript && <Row label="Stop script">{l.stopScript}</Row>}
