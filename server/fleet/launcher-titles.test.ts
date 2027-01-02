@@ -87,9 +87,10 @@ describe('a launcher with a title', () => {
 
   it('can get one while it runs, and keeps it when a client that doesn’t know titles saves it', async () => {
     const { m, ids } = await serving(['atlas-a', {}])
-    const { title: _, build: _b, maker: _m, ...old } = launcher('build 1', 'n1')
-    m.launchers.update(ids[0], { ...old, title: ' Atlas  70B ', build: '4-bit', maker: 'atlas-ai' })
-    expect(m.launchers.update(ids[0], old)).toMatchObject({ title: 'Atlas 70B', build: '4-bit', maker: 'atlas-ai' })
+    const { title: _, build: _b, version: _v, maker: _m, ...old } = launcher('build 1', 'n1')
+    m.launchers.update(ids[0], { ...old, title: ' Atlas  70B ', build: '4-bit', version: ' v1.7.2', maker: 'atlas-ai' })
+    expect(m.list().find((d) => d.id === ids[0])).toMatchObject({ version: 'v1.7.2' })
+    expect(m.launchers.update(ids[0], old)).toMatchObject({ title: 'Atlas 70B', build: '4-bit', version: 'v1.7.2', maker: 'atlas-ai' })
     expect(m.launchers.update(ids[0], { ...old, title: '' }).title).toBe('')
     expect(() => m.launchers.update(ids[0], { ...old, title: '!!' })).toThrow(/letters or digits/)
     expect(() => m.launchers.update(ids[0], { ...old, maker: '../x' })).toThrow(/Hugging Face/)

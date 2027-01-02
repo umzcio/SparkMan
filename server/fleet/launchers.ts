@@ -123,10 +123,11 @@ export function validateLauncher(input: Partial<LauncherInput>, known: (id: stri
   const title = words(input.title, 'Title', 60)
   if (title && !publicId(title)) throw new Error('Title needs letters or digits')
   const build = words(input.build, 'Build', 80)
+  const version = words(input.version, 'Version', 60)
   const maker = words(input.maker, 'Maker', 96)
   if (maker && !ORG_RE.test(maker)) throw new Error('Maker must be the name of a Hugging Face organization')
   const caps = CAPS.filter((c) => Array.isArray(input.caps) && input.caps.includes(c))
-  return { name, title, build, maker, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, project, model: validateModel(input.model), engineKey: input.engineKey === true }
+  return { name, title, build, version, maker, nodeIds, dir, startScript, stopScript: stop || null, port, sudo: input.sudo === true, caps, maxOutput, contextWindow, notes, project, model: validateModel(input.model), engineKey: input.engineKey === true }
 }
 
 /** an entry key as people say it: org/name@rev for HF snapshots, the folder otherwise */
@@ -278,7 +279,7 @@ export class LauncherManager {
   update(id: string, input: Partial<LauncherInput>): Launcher {
     const cur = this.get(id)
     // what a client that doesn't know these leaves out stays as it is
-    const v = validateLauncher({ title: cur.title, build: cur.build, maker: cur.maker, ...input }, this.known)
+    const v = validateLauncher({ title: cur.title, build: cur.build, version: cur.version, maker: cur.maker, ...input }, this.known)
     if (this.all().some((l) => l.id !== id && l.name === v.name)) throw new Error(`A launcher named ${v.name} exists`)
     // while it runs, only what describes the model may change; how it starts and stops is fixed
     const running = cur.state !== 'idle' && cur.state !== 'failed'

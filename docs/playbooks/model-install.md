@@ -154,17 +154,19 @@ SparkMan's settings for a model (context window, capabilities, max output) apply
 started itself; a server started by hand shows up as "discovered" with no capabilities and a 128k fallback context.
 
 1. Create the launcher (Deployments → Launchers, or `POST /api/fleet/launchers` with `content-type: application/json`):
-   `name`, `title`, `build` and `maker` (below), `nodeIds` (head first, every node it occupies), `dir`, `startScript` (the wrapper), `stopScript`
+   `name`, `title`, `build`, `version` and `maker` (below), `nodeIds` (head first, every node it occupies), `dir`, `startScript` (the wrapper), `stopScript`
    (the recipe's stop), `port`, `sudo` (false unless the scripts need root), `model` (`{key, dir}`: the library
    entry and its folder on every node, §3), `caps` (`tools`, `thinking`, `images`), `maxOutput`, `contextWindow`,
-   `notes` (recipe, commit, revision, layout), `project` (the same word its jobs have: a full suite then doesn't wait
+   `notes` (for the operator, in plain words: what this model is for and what to know when using it; commits, flags and
+   layouts go in the project's log), `project` (the same word its jobs have: a full suite then doesn't wait
    for GPU load from launchers and jobs of its own project), `engineKey` (true for an engine that needs an API key, below).
    **Names**: a model for normal use gets a `title`, what people call it: maker or family, model, version, and nothing
    about the build ("DeepSeek V4.1 Flash", "Mistral Small 3.2"). The rest goes into `build`, a few words for the small line
-   under it ("own EXL3 2.97 bpw, 2 nodes"). The gateway then lists the model under the title, with dashes for spaces, and
+   under it ("own EXL3 2.97 bpw, 2 nodes"). `version` says which version of that build runs, as its author counts them
+   ("v1.7.2", "our build, Dec 28"): set it on every launcher, and change it with every new version. The gateway then lists the model under the title, with dashes for spaces, and
    still answers to the exact served name: evals and checks use that one, so they always get this build. Launchers for tests,
    evals and controls get no title. `maker` is the Hugging Face organization whose logo is shown (`deepseek-ai`); leave it out when
-   the page already shows the right one. All three can be changed while the model runs (`PUT /api/fleet/launchers/<id>`).
+   the page already shows the right one. All four can be changed while the model runs (`PUT /api/fleet/launchers/<id>`).
    **Engine API key**: some engines refuse to listen beyond loopback without a key, and then answer only requests
    that carry it. With `engineKey` on, SparkMan makes a key, writes it (0600) on the head at each start and passes
    its path to the start script as `SPARKMAN_ENGINE_KEY_FILE`; the script hands that file to the engine (its key-file

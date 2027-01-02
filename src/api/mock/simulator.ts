@@ -66,6 +66,7 @@ interface SimDeployment extends DeploymentSpec {
   label?: string
   title?: string
   build?: string
+  version?: string
 }
 
 interface SimKey extends ApiKey {
@@ -408,7 +409,7 @@ export class Simulator {
     const port = Number(input.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SimError('invalid', 'Port must be 1–65535')
     const words = (s?: string) => (s ?? '').trim()
-    return { name, title: words(input.title), build: words(input.build), maker: words(input.maker), nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), project: input.project?.trim() ?? '', model: input.model ?? null, engineKey: input.engineKey === true }
+    return { name, title: words(input.title), build: words(input.build), version: words(input.version), maker: words(input.maker), nodeIds, dir, startScript, stopScript: input.stopScript?.trim() || null, port, sudo: input.sudo === true, caps: input.caps ?? ['tools'], maxOutput: input.maxOutput ?? null, notes: String(input.notes ?? ''), project: input.project?.trim() ?? '', model: input.model ?? null, engineKey: input.engineKey === true }
   }
 
   createLauncher(input: Partial<LauncherInput>): Launcher {
@@ -456,7 +457,7 @@ export class Simulator {
     const now = this.now()
     this.deployments.push({
       id: l.id, model: 'gpt-oss-20b', engine: 'TensorFold', replicas: [{ id: `${l.id}-r0`, nodeIds: [...l.nodeIds] }], memoryGBPerNode: 60,
-      trafficWeight: 0.3, peakTokensPerSec: 700, peakRps: 1, createdAgoMs: 0, status: 'pending', statusSince: now, createdAt: now, launcherId: l.id, label: l.name, title: l.title, build: l.build,
+      trafficWeight: 0.3, peakTokensPerSec: 700, peakRps: 1, createdAgoMs: 0, status: 'pending', statusSince: now, createdAt: now, launcherId: l.id, label: l.name, title: l.title, build: l.build, version: l.version,
     })
     this.launchers = this.launchers.map((x) => (x.id === id ? { ...x, lastStartedAt: now, engineKeySet: x.engineKeySet || x.engineKey === true } : x))
     this.log('deploy', `Starting ${l.name} on ${l.nodeIds.join(' + ')}`, l.nodeIds[0])
@@ -1281,6 +1282,7 @@ export class Simulator {
       displayName: d.label ?? cat.displayName,
       ...(d.title ? { title: d.title, gatewayName: publicId(d.title) } : {}),
       ...(d.build ? { build: d.build } : {}),
+      ...(d.version ? { version: d.version } : {}),
       engine: d.engine,
       quant: cat.quant,
       replicas: clone(d.replicas),

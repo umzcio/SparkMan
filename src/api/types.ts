@@ -95,9 +95,10 @@ export interface Deployment {
   id: string
   model: string
   displayName: string
-  /** its launcher's title and build, when it has them */
+  /** its launcher's title, build and version, when it has them */
   title?: string
   build?: string
+  version?: string
   /** the name the gateway lists it under, when that isn't `model` */
   gatewayName?: string
   engine: Engine
@@ -279,6 +280,8 @@ export interface LauncherInput {
   title?: string
   /** which build of it, in a few words ("4-bit, 2 nodes"): a small line under the title */
   build?: string
+  /** which version of it runs, as its author counts them ("v1.7.2", "our build, Dec 28"); '' or absent = not said */
+  version?: string
   /** who made the model, as a Hugging Face organization, for its logo; '' or absent = told from the library entry or the name */
   maker?: string
   /** every node the model occupies, head first; start/stop run on the head */

@@ -16,6 +16,8 @@ match, and the commit is tagged `v<version>`.
 - Deployments: a launcher can have a **title**, a **build** and a **maker**. For a model people use, the title ("DeepSeek
   V4.1 Flash") takes the place of the launcher's name on the pages, and the build ("EXL3, 4-bit") stands small under it. All
   three can be changed while the model runs. A launcher without a title, such as one for a test, looks as before.
+- A launcher can say its **version** ("v1.7.2"). It stands beside the build under the model's name, and first in the Setup
+  box of a deployment's page; it can be changed while the model runs.
 - The **gateway lists a model under its title**: `DeepSeek-V4.1-Flash` instead of the engine's long name. The engine's own name
   still answers, always with that build, so scripts, saved settings and keys limited to it go on working. Two different
   builds never share a name: the one that started first has it. `/v1/models` also says each model's `name`, `build` and, as `root`,

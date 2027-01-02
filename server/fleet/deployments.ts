@@ -381,6 +381,6 @@ function launcherDeployment(l: Launcher, createdAt: number, memoryGBPerNode: num
   return {
     id: l.id, model: l.models[0] ?? l.name, displayName: l.name, engine: l.engine, quant: '', replicas: [{ id: `${l.id}-r0`, nodeIds: l.nodeIds }],
     status: LAUNCHER_STATUS[l.state], contextLength: l.contextLength, port: l.port, memoryGBPerNode, createdAt, tokensPerSec: 0, requestsPerSec: 0, launcherId: l.id,
-    ...(l.title ? { title: l.title } : {}), ...(l.build ? { build: l.build } : {}), ...(gatewayName && gatewayName !== l.models[0] ? { gatewayName } : {}),
+    ...(l.title ? { title: l.title } : {}), ...(l.build ? { build: l.build } : {}), ...(l.version ? { version: l.version } : {}), ...(gatewayName && gatewayName !== l.models[0] ? { gatewayName } : {}),
   }
 }

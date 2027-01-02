@@ -157,7 +157,7 @@ function servingLines(d: Deployment, use: DeploymentUse | undefined, now: number
   const speed = real(use?.speed ?? []).filter((v) => v > 0)
   const rate = d.tokensPerSecFrom === 'pending' ? 'speed not known yet' : `${num(d.tokensPerSec, 1)} tokens/s, all requests together`
   return [
-    `${d.title ? `${d.title}${d.build ? ` [${d.build}]` : ''}, launcher ` : ''}${d.displayName} (model name ${d.gatewayName ? `${d.gatewayName}, exactly ${d.model}` : d.model}): ${d.status} on ${servedOn(d)}, port ${d.port}; ${d.engine}${d.quant ? `, ${d.quant}` : ''}${d.contextLength ? `; context window ${num(d.contextLength)}` : ''}; since ${when(d.createdAt)}`,
+    `${d.title ? `${d.title}${d.build ? ` [${d.build}]` : ''}, launcher ` : ''}${d.displayName}${d.version ? `, version ${d.version}` : ''} (model name ${d.gatewayName ? `${d.gatewayName}, exactly ${d.model}` : d.model}): ${d.status} on ${servedOn(d)}, port ${d.port}; ${d.engine}${d.quant ? `, ${d.quant}` : ''}${d.contextLength ? `; context window ${num(d.contextLength)}` : ''}; since ${when(d.createdAt)}`,
     `  now: ${rate}${typeof d.running === 'number' ? `; ${plural(d.running, 'request')} running, ${num(d.waiting ?? 0)} waiting` : ''}${typeof d.kvPct === 'number' ? `; KV cache ${num(d.kvPct)}% full` : ''}${typeof d.decodeTokensPerSec === 'number' ? `; one request gets ${num(d.decodeTokensPerSec, 1)} tokens/s` : ''}`,
     ...(use
       ? [

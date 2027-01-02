@@ -19,7 +19,7 @@ import { formatCompact, formatDateTime, formatDuration, formatNumber, formatPerc
 import { stagger } from '@/lib/motion'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
-import { canStart, fleetOf, makerFor, mayStart, setupOf, stateOf, titleOf } from './data'
+import { buildLine, canStart, fleetOf, makerFor, mayStart, setupOf, stateOf, titleOf } from './data'
 import { DeploymentStatusText } from './deployment-status'
 import { Doing } from './doing'
 import { useLauncherActions } from './launcher-actions'
@@ -173,7 +173,7 @@ export function DeploymentDetailPage({ id, range, onRange }: { id: string; range
         }
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            {l?.build && <span className="basis-full text-foreground/80" data-testid="build">{l.build}</span>}
+            {buildLine(l) && <span className="basis-full text-foreground/80" data-testid="build">{buildLine(l)}</span>}
             {facts.length > 0 && <span className="font-mono text-xs">{facts.join(' · ')}</span>}
             {chains.map((ids) => (
               <NodesChain key={ids.join()} ids={ids} linked />

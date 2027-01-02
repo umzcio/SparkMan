@@ -80,6 +80,9 @@ export function SetupAndNotes({ l }: { l: Launcher }) {
       <Section title="Setup">
         <Card className="gap-0 py-0" data-testid="setup">
           <dl>
+            <Row label="Version" mono={false}>
+              {l.version || <Muted>Not set</Muted>}
+            </Row>
             {(l.title || baseName(l.name) !== l.name) && (
               <Row label="Full name" mono={false}>
                 {l.name}

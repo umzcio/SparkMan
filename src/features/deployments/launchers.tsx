@@ -125,7 +125,7 @@ function SetupRow({ s, fleet, act, now }: { s: Setup; fleet: Fleet; act: Launche
         <MakerLogo maker={makerFor(s.places[0])} size="sm" />
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium group-hover/name:underline">{s.title}</span>
-          {s.build && <span className="block truncate text-xs text-muted-foreground">{s.build}</span>}
+          {s.line && <span className="block truncate text-xs text-muted-foreground">{s.line}</span>}
         </span>
       </Link>
       <div className="min-w-0 max-lg:order-3 max-lg:col-span-2">

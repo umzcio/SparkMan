@@ -20,7 +20,7 @@ const CAP_LABELS: [ModelCap, string][] = [
   ['images', 'Read images'],
 ]
 
-const EMPTY: LauncherInput = { name: '', title: '', build: '', maker: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', project: '', model: null, engineKey: false }
+const EMPTY: LauncherInput = { name: '', title: '', build: '', version: '', maker: '', nodeIds: [], dir: '~/', startScript: 'start.sh', stopScript: 'stop.sh', port: 8888, sudo: false, caps: ['tools'], maxOutput: null, contextWindow: null, notes: '', project: '', model: null, engineKey: false }
 const NO_MODEL = '__none__'
 
 /** where the server puts an entry when the form leaves the folder empty (HF snapshots into the HF cache) */
@@ -44,7 +44,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   const nodes = useNodes()
   const save = useSaveLauncher()
   const init = editing === 'new' ? EMPTY : editing
-  const [form, setForm] = useState<LauncherInput>({ name: init.name, title: init.title ?? '', build: init.build ?? '', maker: init.maker ?? '', nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, project: init.project ?? '', model: init.model ?? null, engineKey: init.engineKey === true })
+  const [form, setForm] = useState<LauncherInput>({ name: init.name, title: init.title ?? '', build: init.build ?? '', version: init.version ?? '', maker: init.maker ?? '', nodeIds: init.nodeIds, dir: init.dir, startScript: init.startScript, stopScript: init.stopScript, port: init.port, sudo: init.sudo, caps: init.caps ?? [], maxOutput: init.maxOutput, contextWindow: init.contextWindow ?? null, notes: init.notes, project: init.project ?? '', model: init.model ?? null, engineKey: init.engineKey === true })
   const library = useLibrary()
   // partial downloads can't be served, so they are never offered
   const entries = (library.data ?? []).filter((e) => !e.problem)
@@ -67,7 +67,7 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
   return (
     <form onSubmit={submit} className="flex min-h-full flex-col">
       <SheetHeader>
-        <SheetTitle>{editing === 'new' ? 'Add launcher' : `Edit ${editing.name}`}</SheetTitle>
+        <SheetTitle className="pr-8">{editing === 'new' ? 'Add launcher' : `Edit ${editing.name}`}</SheetTitle>
         <SheetDescription>SparkMan runs the start script on the head over SSH, detached, and the model counts as serving once the port answers /v1/models.</SheetDescription>
       </SheetHeader>
       <div className="flex flex-col gap-5 px-4">
@@ -95,11 +95,16 @@ function LauncherForm({ editing, onClose }: { editing: Launcher | 'new'; onClose
             <Input id="ln-build" value={form.build ?? ''} maxLength={80} onChange={(e) => set({ build: e.target.value })} placeholder="EXL3, 4-bit" />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="ln-maker">Maker</Label>
-            <Input id="ln-maker" value={form.maker ?? ''} maxLength={96} onChange={(e) => set({ maker: e.target.value.trim() })} placeholder={makerOf(form.model?.key.split('__')[0], form.title, form.name) ?? 'zai-org'} />
+            <Label htmlFor="ln-version">Version</Label>
+            <Input id="ln-version" value={form.version ?? ''} maxLength={60} onChange={(e) => set({ version: e.target.value })} placeholder="v1.7.2" />
           </div>
         </div>
-        <p className="-mt-3 text-xs text-muted-foreground">The build is the small line under the title. The maker is a Hugging Face organization, for the logo; it is filled in by itself when SparkMan knows the model.</p>
+        <p className="-mt-3 text-xs text-muted-foreground">Both stand small under the title.</p>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="ln-maker">Maker</Label>
+          <Input id="ln-maker" value={form.maker ?? ''} maxLength={96} onChange={(e) => set({ maker: e.target.value.trim() })} placeholder={makerOf(form.model?.key.split('__')[0], form.title, form.name) ?? 'zai-org'} />
+        </div>
+        <p className="-mt-3 text-xs text-muted-foreground">The maker is a Hugging Face organization, for the logo; it is filled in by itself when SparkMan knows the model.</p>
         <div className="flex flex-col gap-2">
           <Label htmlFor="ln-head">Head node</Label>
           <Select disabled={locked} value={head ?? ''} onValueChange={(v) => set({ nodeIds: [v, ...form.nodeIds.filter((x) => x !== v)] })}>

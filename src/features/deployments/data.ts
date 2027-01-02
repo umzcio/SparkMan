@@ -98,11 +98,15 @@ export const inTheWayText = (places: Launcher[], fleet: Fleet): string => {
   return 'by' in way ? way.by : way.state
 }
 
+/** the small line under a model's name: which build of it, and its version */
+export const buildLine = (l: Launcher | null | undefined): string => [l?.build, l?.version].filter(Boolean).join(' · ')
+
 /** one setup and the places it is set up for: a launcher each, the latest started first */
 export interface Setup {
   id: string
   title: string
-  build: string
+  /** the small line under it, see `buildLine` */
+  line: string
   places: Launcher[]
 }
 
@@ -114,16 +118,16 @@ const latestFirst = (a: Launcher, b: Launcher) => started(b) - started(a) || a.n
 export function setupsOf(launchers: Launcher[]): Setup[] {
   const by = new Map<string, Launcher[]>()
   for (const l of [...launchers].sort(latestFirst)) by.set(setupKey(l), [...(by.get(setupKey(l)) ?? []), l])
-  const setups = [...by.values()].map((places) => ({ id: places[0].id, title: titleOf(places[0]), build: places[0].build ?? '', places }))
-  // two setups of the same title differ in their build, or else in what their names say
-  return setups.map((s) => (setups.some((x) => x !== s && x.title === s.title && x.build === s.build) ? { ...s, title: s.places[0].name } : s))
+  const setups = [...by.values()].map((places) => ({ id: places[0].id, title: titleOf(places[0]), line: buildLine(places[0]), places }))
+  // two setups of the same title differ in their build or version, or else in what their names say
+  return setups.map((s) => (setups.some((x) => x !== s && x.title === s.title && x.line === s.line) ? { ...s, title: s.places[0].name } : s))
 }
 
 /** a launcher's setup, everywhere it is set up for */
 export const setupOf = (l: Launcher, all: Launcher[]): Launcher[] => all.filter((x) => x.id === l.id || (!x.archived && setupKey(x) === setupKey(l))).sort(latestFirst)
 
 export const matches = (l: Launcher, words: string[]): boolean => {
-  const text = [l.name, l.title, l.build, l.notes, l.dir, l.startScript, ...l.nodeIds].join('\n').toLowerCase()
+  const text = [l.name, l.title, l.build, l.version, l.notes, l.dir, l.startScript, ...l.nodeIds].join('\n').toLowerCase()
   return words.every((w) => text.includes(w))
 }
 

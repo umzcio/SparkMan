@@ -10,7 +10,7 @@ import { formatCompact, formatNumber } from '@/lib/format'
 import { stagger } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { copyText } from './copy'
-import { makerFor, nameOf, ordered, span, stateOf, type Fleet, type Up } from './data'
+import { buildLine, makerFor, nameOf, ordered, span, stateOf, type Fleet, type Up } from './data'
 import { Doing } from './doing'
 import { Fronts } from './fronts'
 import { LauncherItems, type LauncherActions } from './launcher-actions'
@@ -92,7 +92,7 @@ function RunningRow({ u, use, fleet, now, act, onStop, index }: { u: Up; use: De
           <Link to="/deployments/$deploymentId" params={{ deploymentId: d.id }} className="text-[15px] leading-snug font-medium break-words hover:underline" title={u.l?.name ?? d.displayName}>
             {nameOf(u)}
           </Link>
-          {u.l?.build && <div className="mt-0.5 text-xs text-muted-foreground" data-testid="build">{u.l.build}</div>}
+          {buildLine(u.l) && <div className="mt-0.5 text-xs text-muted-foreground" data-testid="build">{buildLine(u.l)}</div>}
           <div className="mt-0.5 font-mono text-xs text-muted-foreground">{d.replicas.map((r) => r.nodeIds.join(' + ')).join(', ')}</div>
           <div className="mt-0.5 text-xs text-muted-foreground">
             {[d.engine === 'Script' ? null : d.engine, d.contextLength ? `${formatCompact(d.contextLength)} context` : null, d.stoppable === false ? 'started outside SparkMan' : null].filter(Boolean).join(' · ')}
